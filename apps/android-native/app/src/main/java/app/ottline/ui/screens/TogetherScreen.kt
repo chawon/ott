@@ -31,12 +31,15 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -62,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -407,18 +412,6 @@ fun TogetherScreen(
                                         tr("댓글 ${item.commentCount}개", "${item.commentCount} comments")
                                     ).joinToString(" · ")
                                     Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.mutedInk)
-                                }
-                                IconButton(
-                                    onClick = {
-                                        onReportContent("[함께 대화방 신고] ${item.titleName} (ID: ${item.id})")
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Flag,
-                                        contentDescription = tr("신고", "Report"),
-                                        tint = palette.subtleInk,
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
                             }
 
@@ -796,18 +789,26 @@ private fun TogetherDetailPane(
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    onReportContent("[함께 대화방 신고] ${discussion.titleName} (ID: ${discussion.id})")
+                            ReportOverflowMenuButton(
+                                moreContentDescription = ReportMenuSupport.discussionOverflowDescription(
+                                    titleName = discussion.titleName,
+                                    locale = locale
+                                ),
+                                actionLabel = ReportMenuSupport.discussionReportActionLabel(locale),
+                                actionAccessibilityLabel = ReportMenuSupport.discussionReportAccessibilityLabel(
+                                    titleName = discussion.titleName,
+                                    locale = locale
+                                ),
+                                onReport = {
+                                    onReportContent(
+                                        ReportMenuSupport.buildDiscussionReportDraft(
+                                            titleName = discussion.titleName,
+                                            discussionId = discussion.id,
+                                            locale = locale
+                                        )
+                                    )
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Flag,
-                                    contentDescription = tr("신고", "Report"),
-                                    tint = palette.subtleInk,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            )
                         }
 
                         val isBook = discussion.titleType == TitleType.BOOK
@@ -1116,7 +1117,7 @@ fun DiscussionDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(16.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.Top) {
                             PosterImage(
                                 posterUrl = d.posterUrl,
                                 titleName = d.titleName,
@@ -1142,6 +1143,26 @@ fun DiscussionDetailScreen(
                                     Text(tr("작품 상세 · 내 기록 보기 →", "View title & my record →"), color = palette.brandNavy)
                                 }
                             }
+                            ReportOverflowMenuButton(
+                                moreContentDescription = ReportMenuSupport.discussionOverflowDescription(
+                                    titleName = d.titleName,
+                                    locale = locale
+                                ),
+                                actionLabel = ReportMenuSupport.discussionReportActionLabel(locale),
+                                actionAccessibilityLabel = ReportMenuSupport.discussionReportAccessibilityLabel(
+                                    titleName = d.titleName,
+                                    locale = locale
+                                ),
+                                onReport = {
+                                    onReportContent(
+                                        ReportMenuSupport.buildDiscussionReportDraft(
+                                            titleName = d.titleName,
+                                            discussionId = d.id,
+                                            locale = locale
+                                        )
+                                    )
+                                }
+                            )
                         }
 
                         DiscussionReactionChipsBar(
@@ -1552,12 +1573,144 @@ fun CommentsSection(
     }
 }
 
+internal object ReportMenuSupport {
+    fun resolveCommentAuthor(authorName: String, locale: String): String {
+        val cleaned = authorName.trim()
+        if (cleaned.isNotEmpty()) return cleaned
+        return if (locale == "en") "Anonymous reader" else "익명의 기록가"
+    }
+
+    fun discussionOverflowDescription(titleName: String, locale: String): String {
+        val cleaned = titleName.trim()
+        return if (locale == "en") {
+            if (cleaned.isEmpty()) "More options for discussion" else "More options for $cleaned discussion"
+        } else {
+            if (cleaned.isEmpty()) "대화방 더보기" else "$cleaned 대화방 더보기"
+        }
+    }
+
+    fun discussionReportActionLabel(locale: String): String =
+        if (locale == "en") "Report discussion" else "대화방 신고"
+
+    fun discussionReportAccessibilityLabel(titleName: String, locale: String): String {
+        val cleaned = titleName.trim()
+        val action = discussionReportActionLabel(locale)
+        return if (cleaned.isEmpty()) action else "$action ($cleaned)"
+    }
+
+    fun buildDiscussionReportDraft(titleName: String, discussionId: String, locale: String): String {
+        val cleaned = titleName.trim()
+        return if (locale == "en") {
+            "[Discussion report] $cleaned (ID: $discussionId)"
+        } else {
+            "[함께 대화방 신고] $cleaned (ID: $discussionId)"
+        }
+    }
+
+    fun commentOverflowDescription(authorName: String, body: String, locale: String): String {
+        val author = resolveCommentAuthor(authorName, locale)
+        val preview = body.trim().replace(Regex("\\s+"), " ").take(24)
+        return if (locale == "en") {
+            if (preview.isEmpty()) {
+                "More options for comment by $author"
+            } else {
+                "More options for comment by $author, $preview"
+            }
+        } else {
+            if (preview.isEmpty()) {
+                "$author 댓글 더보기"
+            } else {
+                "$author 댓글 더보기, $preview"
+            }
+        }
+    }
+
+    fun commentReportActionLabel(locale: String): String =
+        if (locale == "en") "Report comment" else "댓글 신고"
+
+    fun commentReportAccessibilityLabel(authorName: String, locale: String): String {
+        val author = resolveCommentAuthor(authorName, locale)
+        val action = commentReportActionLabel(locale)
+        return "$action ($author)"
+    }
+
+    fun buildCommentReportDraft(comment: Comment, locale: String): String {
+        val author = resolveCommentAuthor(comment.authorName, locale)
+        val snippet = comment.body.trim().take(120)
+        return if (locale == "en") {
+            "[Comment report] Author: $author / ID: ${comment.id}\nComment: $snippet"
+        } else {
+            "[댓글 신고] 작성자: $author / ID: ${comment.id}\n내용: $snippet"
+        }
+    }
+}
+
 @Composable
-private fun CommentItemCard(
+internal fun ReportOverflowMenuButton(
+    moreContentDescription: String,
+    actionLabel: String,
+    actionAccessibilityLabel: String,
+    onReport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOttlinePalette.current
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.MoreVert,
+                contentDescription = moreContentDescription,
+                tint = palette.subtleInk,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.card
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.ink
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Flag,
+                        contentDescription = null,
+                        tint = palette.subtleInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onReport()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        contentDescription = actionAccessibilityLabel
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CommentItemCard(
     comment: Comment,
     onReportComment: (String) -> Unit
 ) {
+    val locale = LocalAppLocale.current
     val palette = LocalOttlinePalette.current
+    val displayAuthor = ReportMenuSupport.resolveCommentAuthor(comment.authorName, locale)
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = palette.paperStrong,
@@ -1565,7 +1718,7 @@ private fun CommentItemCard(
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(12.dp)
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1573,35 +1726,42 @@ private fun CommentItemCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = comment.authorName.ifBlank { tr("익명의 기록가", "Anonymous reader") },
+                    text = displayAuthor,
                     style = MaterialTheme.typography.labelMedium,
-                    color = palette.brandNavy
+                    color = palette.brandNavy,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = RecordDate.formatDisplayDate(comment.createdAt, LocalAppLocale.current),
+                        text = RecordDate.formatDisplayDate(comment.createdAt, locale),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.subtleInk
                     )
-                    IconButton(
-                        onClick = {
-                            onReportComment("[댓글 신고] 작성자: ${comment.authorName} / ID: ${comment.id}\n내용: ${comment.body.take(120)}")
-                        },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Flag,
-                            contentDescription = tr("신고", "Report"),
-                            tint = palette.subtleInk,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
+                    ReportOverflowMenuButton(
+                        moreContentDescription = ReportMenuSupport.commentOverflowDescription(
+                            authorName = comment.authorName,
+                            body = comment.body,
+                            locale = locale
+                        ),
+                        actionLabel = ReportMenuSupport.commentReportActionLabel(locale),
+                        actionAccessibilityLabel = ReportMenuSupport.commentReportAccessibilityLabel(
+                            authorName = comment.authorName,
+                            locale = locale
+                        ),
+                        onReport = {
+                            onReportComment(ReportMenuSupport.buildCommentReportDraft(comment, locale))
+                        }
+                    )
                 }
             }
             Text(
                 text = comment.body,
                 style = MaterialTheme.typography.bodyMedium,
-                color = palette.ink
+                color = palette.ink,
+                modifier = Modifier.padding(end = 8.dp)
             )
         }
     }
