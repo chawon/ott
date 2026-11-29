@@ -1,6 +1,9 @@
 package com.watchlog.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
+import java.util.Map;
 
 public record SeasonalRecapDto(
         String key,
@@ -12,5 +15,6 @@ public record SeasonalRecapDto(
         String topOccasion,
         double doneRatePct,
         double noteFillPct,
-        List<SeasonalRecapPosterDto> posters
+        List<SeasonalRecapPosterDto> posters,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Integer> typeCounts
 ) {}
