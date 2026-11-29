@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import app.ottline.data.OttlineRepository
 import app.ottline.data.local.PreferencesSnapshot
 import app.ottline.data.local.TitleEntity
-import app.ottline.data.local.WatchLogHistoryEntity
 import app.ottline.domain.RecordDate
 import app.ottline.model.TitleType
 import app.ottline.model.WatchLog
@@ -60,6 +59,7 @@ import app.ottline.ui.i18n.OttlineStrings
 import app.ottline.ui.i18n.tr
 import app.ottline.ui.layout.LocalAdaptiveLayoutMetrics
 import app.ottline.ui.theme.LocalOttlinePalette
+import kotlinx.coroutines.CancellationException
 
 /**
  * Story & Personal Moment screen.
@@ -86,13 +86,13 @@ fun TitleDetailScreen(
         allLogs.firstOrNull { it.title.id == titleId }
     }
     var title by remember(titleId, reactiveLog) { mutableStateOf(reactiveLog?.title) }
-    var history by remember { mutableStateOf<List<WatchLogHistory>>(emptyList()) }
+    var history by remember(titleId) { mutableStateOf<List<WatchLogHistory>>(emptyList()) }
     var loading by remember { mutableStateOf(title == null) }
     var shareCardLog by remember { mutableStateOf<WatchLog?>(null) }
     var spoilerRevealed by rememberSaveable(titleId) { mutableStateOf(false) }
 
-    LaunchedEffect(titleId, reactiveLog?.id, reactiveLog?.updatedAt) {
-        // 1. Load local Room cache first
+    LaunchedEffect(titleId, reactiveLog?.id, reactiveLog?.updatedAt, reactiveLog?.syncStatus) {
+        // 1. Load local Room cache first (sorted by actual epoch instant descending)
         val localTitle = repository.db.titleDao().getById(titleId)?.toModel()
         if (localTitle != null) {
             title = localTitle
@@ -101,13 +101,11 @@ fun TitleDetailScreen(
         val activeLogId = reactiveLog?.id
             ?: repository.db.watchLogDao().getActiveByTitleId(titleId).firstOrNull()?.id
         val localHist = if (activeLogId != null) {
-            repository.db.watchLogHistoryDao().getByLogId(activeLogId, 50).map { it.toModel() }
+            repository.getLocalHistoryForLog(activeLogId, 50)
         } else {
             emptyList()
         }
-        if (localHist.isNotEmpty()) {
-            history = localHist
-        }
+        history = localHist
 
         // 2. Refresh from server safely without overwriting local pending/failed changes (F02)
         runCatching { repository.api.getTitle(titleId) }
@@ -116,7 +114,10 @@ fun TitleDetailScreen(
                 repository.db.titleDao().upsert(TitleEntity.fromModel(remoteTitle))
                 loading = false
             }
-            .onFailure { loading = false }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                loading = false
+            }
 
         if (!prefsSnapshot.userId.isNullOrBlank()) {
             runCatching { repository.api.getLogsByTitle(titleId, 1) }
@@ -124,17 +125,24 @@ fun TitleDetailScreen(
                     repository.upsertLogsFromServerPage(logs)
                     val first = logs.firstOrNull()
                     if (first != null) {
-                        runCatching { repository.api.getLogHistory(first.id, 50) }
-                            .onSuccess { remoteHist ->
-                                repository.db.watchLogHistoryDao().upsertAll(
-                                    remoteHist.map { WatchLogHistoryEntity.fromModel(it) }
-                                )
-                                val mergedHist = (localHist + remoteHist)
-                                    .distinctBy { it.id }
-                                    .sortedByDescending { RecordDate.parseInstantMillis(it.recordedAt) }
-                                history = mergedHist
-                            }
+                        val targetLogId = repository.db.watchLogDao()
+                            .getActiveByTitleId(titleId)
+                            .firstOrNull()?.id ?: first.id
+                        runCatching {
+                            repository.reconcileRemoteHistoryForLog(
+                                logId = targetLogId,
+                                limit = 50,
+                                remoteLogId = first.id
+                            )
+                        }.onSuccess { reconciled ->
+                            history = reconciled
+                        }.onFailure { err ->
+                            if (err is CancellationException) throw err
+                        }
                     }
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
                 }
         }
     }
