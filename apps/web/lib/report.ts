@@ -1,4 +1,5 @@
 import type { WatchLog } from "./types";
+import type { YearEndRecap } from "./yearEndRecap";
 
 type CounterMap = Record<string, number>;
 
@@ -55,7 +56,7 @@ export type PersonalReport = {
   continueSeriesTitle: string | null;
   continueSeriesSeasonNumber: number | null;
   continueSeriesEpisodeNumber: number | null;
-  seasonalRecap?: SeasonalRecap | null;
+  seasonalRecap?: SeasonalRecap | YearEndRecap | null;
 };
 
 function pct(numerator: number, denominator: number): number {
