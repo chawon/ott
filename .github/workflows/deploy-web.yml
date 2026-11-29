@@ -114,9 +114,53 @@ jobs:
           WEB_RUNTIME_URL=http://127.0.0.1:3000 npm run test:store-acquisition-runtime --workspace ott
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-year-end-recap.mjs
 
+      - name: Compare rendered year-end cards with the previous PR revision
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        env:
+          RECAP_BASELINE: ${{ github.event.before }}
+          BACKEND_URL: http://127.0.0.1:8080
+          WEB_RECAP_QA_OUTPUT: /tmp/ottline-year-end-recap/comparison
+        run: |
+          renderer='apps/web/app/[locale]/og/share-card/yearEndCard.tsx'
+          if [ -z "$RECAP_BASELINE" ]; then exit 0; fi
+          git fetch --no-tags --depth=1 origin "$RECAP_BASELINE"
+          if ! git cat-file -e "$RECAP_BASELINE:$renderer"; then exit 0; fi
+          if git diff --quiet "$RECAP_BASELINE" HEAD -- ":(literal)$renderer"; then exit 0; fi
+
+          baseline="$RUNNER_TEMP/recap-baseline"
+          art="$RUNNER_TEMP/recap-artwork"
+          matrix="$GITHUB_WORKSPACE/apps/web/scripts/test-year-end-card-layout.mjs"
+          preload="$GITHUB_WORKSPACE/apps/web/scripts/recap-artwork-fixtures.mjs"
+          git worktree add --detach "$baseline" "$RECAP_BASELINE"
+          npm --prefix "$baseline" ci --workspace ott --include-workspace-root=false --no-audit --no-fund
+          npm --prefix "$baseline" run build --workspace ott
+          node "$matrix" --download-covers "$art"
+
+          start_runtime() {
+            (
+              cd "$1/apps/web"
+              export RECAP_ARTWORK_FIXTURE_DIR="$art"
+              exec node --import "$preload" ../../node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$2"
+            ) &
+            runtime_pid=$!
+          }
+          start_runtime "$baseline" 3101
+          before_pid=$runtime_pid
+          start_runtime "$GITHUB_WORKSPACE" 3102
+          after_pid=$runtime_pid
+          trap 'kill "$before_pid" "$after_pid" 2>/dev/null || true' EXIT
+          for port in 3101 3102; do
+            curl --silent --output /dev/null --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/en/og/share-card"
+          done
+
+          WEB_RUNTIME_URL=http://127.0.0.1:3101 WEB_RECAP_CAPTURE_STAGE=before node "$matrix"
+          WEB_RUNTIME_URL=http://127.0.0.1:3102 node "$matrix"
+
       - name: Upload year-end recap card renders
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: year-end-recap-renders
-          path: /tmp/ottline-year-end-recap/*.png
+          path: |
+            /tmp/ottline-year-end-recap/*.png
+            /tmp/ottline-year-end-recap/comparison/**/*.png
