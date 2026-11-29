@@ -1,5 +1,12 @@
 # Wiki Log
 
+## [2026-11-29] release(android): Google Play `2.0.6`·`오티티라인` 공개 확인 및 PR #202·#205 통합 `2.0.7 (31)` 프로덕션 업로드
+
+- **공개 반영 확인(`2026-11-29`)**: 한국(`hl=ko&gl=KR`)·미국(`hl=en&gl=US`) Google Play 공개판이 **`2.0.6 (30)`**으로 전환됐고, 한국 공개 페이지(`hl=ko&gl=KR`)에 **`ottline(오티티라인)`** 병기 짧은 설명(`영화·드라마·OTT 시청 기록과 책·독서 기록을 가입 없이 타임라인으로 남기는 개인 기록장 ottline(오티티라인)`) 및 v2 상세 설명(`‘기록 남기기’`, `‘내 공간’의 기록 연결 코드`)이 반영된 것을 확인했다([#187](https://github.com/chawon/ott/issues/187)).
+- **`2.0.7 (31)` 통합 병합 및 프로덕션 업로드**: [PR #202](https://github.com/chawon/ott/pull/202)(`fd2d4e4`, [#201](https://github.com/chawon/ott/issues/201) 작품 상세 다듬기 수정 이력 중복 제거·자가 치유)와 [PR #205](https://github.com/chawon/ott/pull/205)(`383df99`, [#192](https://github.com/chawon/ott/issues/192) 휴대폰 목록 깃발 제거 및 대화방·댓글 `48dp` `⋮ 더보기 → 대화방/댓글 신고` 전환)를 `main` `383df99`에 병합하고, [native-android-release.yml 실행 `46253645968`](https://github.com/chawon/ott/actions/runs/46253645968)을 통해 **`app.ottline 2.0.7 (versionCode=31)`**을 Google Play `production` 트랙(`status=completed`, `rollout=1.0`, `editId=03627120200961988785`)에 업로드했다.
+- **검증 근거**: `:app:testDebugUnitTest`(통합 70건), `:app:lintDebug`, `:app:bundleRelease`, `scripts/verify-release-aab.sh`(`Verified ottline Native release startup & R8 contract.`) 통과, 서명 AAB SHA-256 `b5b4214359bb3a202c581d8fafdfa5adc3e0735953c366fcb2a2d9abca22d0f4`, 아티팩트 `ottline-native-release-2.0.7-31`(`14,681,875` bytes).
+- **남은 확인**: `2.0.7 (31)` Play 심사·공개 게시 후 실기기에서 수정 이력 단건 추가·기존 중복 정리([#201](https://github.com/chawon/ott/issues/201)), 대화방·댓글 `⋮ 더보기` 및 TalkBack([#192](https://github.com/chawon/ott/issues/192)), Chrome 복귀·재시도([#149](https://github.com/chawon/ott/issues/149))를 확인한다. [Android Wiki](pages/platforms/android-native.md) · [플랫폼 현황](../docs/platforms.md)
+
 ## [2026-11-29] release(apple): PR #203 병합 및 iOS·iPadOS · macOS `2.0.2 (29)` App Store 심사 제출 ([#187](https://github.com/chawon/ott/issues/187))
 
 - [PR #203](https://github.com/chawon/ott/pull/203)(코드 `d4c8629`)을 `main` `2026028`에 병합해 `SpotlightIndexManager` 한글 브랜드 별칭(`오티티라인`, `오티티 라인` 우선 + `오트라인` 호환) 및 0건 브랜드 항목(`ottline-app:home`) 색인, iOS/iPadOS·macOS 소개·가이드·개인정보 v2 문구 정렬(미출시 `ChatGPT` 제거)을 반영했다.
