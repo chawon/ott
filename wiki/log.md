@@ -1,5 +1,10 @@
 # Wiki Log
 
+## [2026-11-29] verify(apple): 공개 스토어 `2.0.1 (28)` 실기기 검증 완료 및 `#163` 종결
+
+- `macOS 15.8.3`에서 `/Applications/ottline.app`을 Mac App Store 공개 **`2.0.1 (28)`**(`_MASReceipt/receipt`, App Sandbox + App Group `3Z9ULN66D4.group.app.ottline`, `OttlineMacWidgetExtension.appex` `pluginkit` 등록, 임시 로컬본 제거 후 `ottline://quick`·`ottline://open?handoff=1` 단독 해석)으로 업데이트·확인하고, 사용자 실기기(Mac·iPhone·iPad 공개 `2.0.1`) 최종 확인을 완료했다.
+- 앞선 운영 API 격리 검증(`#163`·`#147`·`#22`·`#27`·`#142`·`#2`/`#171`, 전 합성 계정 `401` 정리)과 결합해 [`#163`](https://github.com/chawon/ott/issues/163#issuecomment-7251997105)을 종결하고 프로젝트 #1의 Apple 검증 카드 6건(`#2`·`#13`·`#22`·`#27`·`#31`·`#46`)을 모두 **`완료`**로 전환했으며, 결과를 [`#158`](https://github.com/chawon/ott/issues/158#issuecomment-7251997689) 및 [`#175`](https://github.com/chawon/ott/issues/175#issuecomment-7251997929)에 공유했다. [플랫폼 현황](../docs/platforms.md) · [후속 작업](../docs/changes/v2-follow-up.md#2-apple-v2-업데이트-검증) · [삭제 정책](pages/features/delete-sync.md) · [iOS Wiki](pages/platforms/native.md) · [macOS Wiki](pages/platforms/macos-native.md)
+
 ## [2026-11-29] release(android): 웹 기록 이어받기 복구 PR #154 기준 Google Play 2.0.6 (30) 프로덕션 업로드
 
 - [PR #154](https://github.com/chawon/ott/pull/154)([#149](https://github.com/chawon/ott/issues/149)) 병합 커밋 `392d0b7`과 Android 소스가 바이트 단위로 동일한 `main` `dc0df52`에서 [native-android-release.yml 실행 `46215052317`](https://github.com/chawon/ott/actions/runs/46215052317)을 통해 **`app.ottline 2.0.6 (versionCode=30)`**을 Google Play `production` 트랙(`status=completed`, `rollout=1.0`, `editId=05230197093817276921`)에 업로드했다.

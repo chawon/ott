@@ -16,7 +16,7 @@
 
 ## Web/API 연결과 출시 확인
 
-- macOS 15.8.3의 `2.0.0 (27)` Mac App Store 설치판에서 영수증·서명·App Sandbox, `ottline://quick`을 통한 실행을 확인했다. macOS 담당은 공개 `2.0.1` 설치판에서 Safari·Chrome의 기존 계정·기록을 이어받고 빠른 기록 화면의 제목·플랫폼 값이 채워지는지 확인한다. [Mac 설치판 검증](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313827720)
+- `2026-11-29` `macOS 15.8.3`에서 `/Applications/ottline.app`을 Mac App Store 공개 **`2.0.1 (28)`**(`_MASReceipt/receipt`, App Sandbox + App Group `3Z9ULN66D4.group.app.ottline`, `OttlineMacWidgetExtension.appex` `pluginkit` 등록)으로 업데이트했고, `ottline://quick`·`ottline://open?handoff=1` 단독 해석과 브라우저 연결·웹 스토어 링크(`#175`)·실기기 확인을 완료했다. [Mac 설치판 완료 카드](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313827720) · [#175 확인 공유](https://github.com/chawon/ott/issues/175#issuecomment-7251997929)
 - 앱은 `X-Client-Platform: macos_native`를 전송하며 운영 API는 이 값을 지원한다(`macOS App · macOS`). [API/Web 반영 기록](../../../docs/desktop-acquisition-rollout-2026-11-18.md)
-- `2.0.1`에서 계정 삭제 실패 시 기록과 연결을 보존하고 재시도를 안내한다. 공개 설치판의 실패·성공 확인은 Apple 공통 담당이 맡는다. Web의 한국어·영어 서비스 소개·가이드에는 macOS가 반영됐다. 설치판 브라우저 연결 결과는 Web/PWA·확장 담당과 공유한다. [삭제 검증 #163](https://github.com/chawon/ott/issues/163#issuecomment-7119018051) · [Web 반영 기록](../../../docs/web-api-rollout-2026-11-22.md) · [확장 진입](browser-extension.md)
+- `2.0.1`에서 계정 삭제 실패 시 기록과 연결을 보존하고 재시도를 안내한다. 11월 29일 공개 스토어 실기기 및 운영 API 검증을 완료해 `#163`을 종결했다. 브라우저 확장 스토어 패키지는 확장 담당과 별도로 추적한다. [실기기 완료 #163](https://github.com/chawon/ott/issues/163#issuecomment-7251997105) · [Web 반영 기록](../../../docs/web-api-rollout-2026-11-22.md) · [확장 진입](browser-extension.md)
 - [공통 프로토콜·핸드오프](../../../docs/desktop-protocol-and-extension-bridge-plan-2026-11-18.md) · [v2 후속 작업](../../../docs/changes/v2-follow-up.md#2-apple-v2-업데이트-검증)
