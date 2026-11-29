@@ -1,5 +1,11 @@
 # Wiki Log
 
+## [2026-11-29] release(android): 웹 기록 이어받기 복구 PR #154 기준 Google Play 2.0.6 (30) 프로덕션 업로드
+
+- [PR #154](https://github.com/chawon/ott/pull/154)([#149](https://github.com/chawon/ott/issues/149)) 병합 커밋 `392d0b7`과 Android 소스가 바이트 단위로 동일한 `main` `dc0df52`에서 [native-android-release.yml 실행 `46215052317`](https://github.com/chawon/ott/actions/runs/46215052317)을 통해 **`app.ottline 2.0.6 (versionCode=30)`**을 Google Play `production` 트랙(`status=completed`, `rollout=1.0`, `editId=05230197093817276921`)에 업로드했다.
+- 검증 근거: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:bundleRelease`, `scripts/verify-release-aab.sh`(`Verified ottline Native release startup & R8 contract.`) 통과, 서명 AAB SHA-256 `5ad9b9d9b5d5f94f81c05ce7d7f350c1059bca17b94d6f5a97919841019c13f6`(본부 승인 후보 [`45750274521`](https://github.com/chawon/ott/actions/runs/45750274521)과 해시 일치), 아티팩트 `ottline-native-release-2.0.6-30`(`14,656,414` bytes).
+- 업로드 시점 한국·미국 Google Play 공개판은 `2.0.5 (29)`이며, 남은 확인은 `2.0.6 (30)` Play 심사·공개 반영, 실제 Play 설치판 + Chrome 프로필 복귀·재시도 검증([#149](https://github.com/chawon/ott/issues/149)), `ko-KR` 기본 스토어 등록정보 `오티티라인` 반영 및 공개 페이지(`hl=ko&gl=KR`) 확인([#187](https://github.com/chawon/ott/issues/187))이다. [Android Wiki](pages/platforms/android-native.md) · [플랫폼 현황](../docs/platforms.md)
+
 ## [2026-11-29] release(windows): PR #186 병합본 Microsoft Store `v2.0.4.0` 심사 제출 (`Certification`) 및 `오티티라인` 등록정보 반영
 
 - [PR #186](https://github.com/chawon/ott/pull/186)([#185](https://github.com/chawon/ott/issues/185), [#187](https://github.com/chawon/ott/issues/187)) 병합본 `main` `e333197`(`Ottline.Tests` **73/73**, `main` CI [`46150384221`](https://github.com/chawon/ott/actions/runs/46150384221))에서 `ottline-2.0.4.0.msixbundle`(`x64` `81.51 MB`, SHA-256 `AEC33B9757159BDBB87070A8E7314173919BA6B7402A282B6703EC61A218DA6E` + `arm64` `77.56 MB`, SHA-256 `D96025677C72CF14DB4BBC05A508AE6CC93A6D41A28B0E8F9496685D7D880D44`, 총 `159.07 MB`, SHA-256 `309D01AA6B049A57B333BE06DCD0EB709B3057F97869776EF8ABAAF0DA676CD6`)을 빌드·무결성 검증해 `-ApplyDefaultListing`과 함께 Partner Center `9NSVNZGDMGF5`에 제출했다.
