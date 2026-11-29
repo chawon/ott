@@ -778,7 +778,13 @@ fun FeedbackScreen(
         mutableStateOf(if (!prefilledReportBody.isNullOrBlank()) FeedbackCategory.BUG else FeedbackCategory.IDEA)
     }
     var subject by remember {
-        mutableStateOf(if (!prefilledReportBody.isNullOrBlank()) "콘텐츠 신고" else "")
+        mutableStateOf(
+            if (!prefilledReportBody.isNullOrBlank()) {
+                if (locale == "en") "Content report" else "콘텐츠 신고"
+            } else {
+                ""
+            }
+        )
     }
     var body by remember { mutableStateOf(prefilledReportBody.orEmpty()) }
     var replyBody by remember { mutableStateOf("") }
@@ -787,7 +793,7 @@ fun FeedbackScreen(
     LaunchedEffect(prefilledReportBody) {
         if (!prefilledReportBody.isNullOrBlank()) {
             category = FeedbackCategory.BUG
-            subject = if (locale == "en") "Content Report" else "콘텐츠 신고"
+            subject = if (locale == "en") "Content report" else "콘텐츠 신고"
             body = prefilledReportBody
             onConsumePrefill()
         }
