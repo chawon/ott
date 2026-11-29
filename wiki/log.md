@@ -1,5 +1,11 @@
 # Wiki Log
 
+## [2026-11-29] release(apple): PR #203 병합 및 iOS·iPadOS · macOS `2.0.2 (29)` App Store Connect 업로드 ([#187](https://github.com/chawon/ott/issues/187))
+
+- [PR #203](https://github.com/chawon/ott/pull/203)(코드 `d4c8629`)을 `main` `2026028`에 병합해 `SpotlightIndexManager` 한글 브랜드 별칭(`오티티라인`, `오티티 라인` 우선 + `오트라인` 호환) 및 0건 브랜드 항목(`ottline-app:home`) 색인, iOS/iPadOS·macOS 소개·가이드·개인정보 v2 문구 정렬(미출시 `ChatGPT` 제거)을 반영했다.
+- 검증 근거: `verify-ios-project.sh`·`OttlineTests` 20/20 + 시뮬레이터 `KO`/`EN` 소개 화면, `verify-macos-project.sh`·`OttlineMacTests` 6/6, PR CI([iOS `46237555502`](https://github.com/chawon/ott/actions/runs/46237555502)·[macOS `46237555490`](https://github.com/chawon/ott/actions/runs/46237555490)) 및 `main` [macOS CI `46239216327`](https://github.com/chawon/ott/actions/runs/46239216327) 통과.
+- Release 아카이브·업로드 완료: `Ottline 2.0.2 (29).xcarchive`(`OttlineApp.ipa`, Widget·Share 익스텐션 포함) 및 `OttlineMac 2.0.2 (29).xcarchive`(`ottline.pkg`, `OttlineMacWidgetExtension`·App Sandbox 포함) 모두 `Upload succeeded` / `EXPORT SUCCEEDED`. 현재 공개판은 `2.0.1`이며, App Store Connect `2.0.2 (29)` 한·영 키워드(97/100 UTF-8 bytes)·분리 설명 입력 및 심사 제출 후 공개 페이지와 실기기 Spotlight 검색 확인을 이어간다. [플랫폼 현황](../docs/platforms.md) · [후속 작업](../docs/changes/v2-follow-up.md#ios--ipados--macos-202-29-오티티라인-spotlight문구-반영-및-업로드-2026-11-29) · [iOS Wiki](pages/platforms/native.md) · [macOS Wiki](pages/platforms/macos-native.md)
+
 ## [2026-11-29] verify(apple): 공개 스토어 `2.0.1 (28)` 실기기 검증 완료 및 `#163` 종결
 
 - `macOS 15.8.3`에서 `/Applications/ottline.app`을 Mac App Store 공개 **`2.0.1 (28)`**(`_MASReceipt/receipt`, App Sandbox + App Group `3Z9ULN66D4.group.app.ottline`, `OttlineMacWidgetExtension.appex` `pluginkit` 등록, 임시 로컬본 제거 후 `ottline://quick`·`ottline://open?handoff=1` 단독 해석)으로 업데이트·확인하고, 사용자 실기기(Mac·iPhone·iPad 공개 `2.0.1`) 최종 확인을 완료했다.
