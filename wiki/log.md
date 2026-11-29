@@ -4,8 +4,8 @@
 
 - [PR #154](https://github.com/chawon/ott/pull/154)([#149](https://github.com/chawon/ott/issues/149)) 병합 커밋 `392d0b7`과 Android 소스가 바이트 단위로 동일한 `main` `dc0df52`에서 [native-android-release.yml 실행 `46215052317`](https://github.com/chawon/ott/actions/runs/46215052317)을 통해 **`app.ottline 2.0.6 (versionCode=30)`**을 Google Play `production` 트랙(`status=completed`, `rollout=1.0`, `editId=05230197093817276921`)에 업로드했다.
 - 검증 근거: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:bundleRelease`, `scripts/verify-release-aab.sh`(`Verified ottline Native release startup & R8 contract.`) 통과, 서명 AAB SHA-256 `5ad9b9d9b5d5f94f81c05ce7d7f350c1059bca17b94d6f5a97919841019c13f6`(본부 승인 후보 [`45750274521`](https://github.com/chawon/ott/actions/runs/45750274521)과 해시 일치), 아티팩트 `ottline-native-release-2.0.6-30`(`14,656,414` bytes).
-- Play Console `스토어 설정` 반영(`2026-11-29`): 앱 / 카테고리 `라이프스타일` 유지, 기존 `TV 가이드`를 제거하고 태그 5종(`노트`, `도서/참고자료`, `라이프스타일`, `영화`, `영화 티켓, 후기, 평점`)으로 정비했다([#187](https://github.com/chawon/ott/issues/187)).
-- 업로드 시점 한국·미국 Google Play 공개판은 `2.0.5 (29)`이며, 남은 확인은 `2.0.6 (30)` Play 심사·공개 반영, 실제 Play 설치판 + Chrome 프로필 복귀·재시도 검증([#149](https://github.com/chawon/ott/issues/149)), `ko-KR` 기본 스토어 등록정보 `오티티라인` 반영 및 공개 페이지(`hl=ko&gl=KR`) 확인([#187](https://github.com/chawon/ott/issues/187))이다. [Android Wiki](pages/platforms/android-native.md) · [플랫폼 현황](../docs/platforms.md)
+- Play Console `스토어 설정`·`기본 스토어 등록정보(ko-KR)` 게시 제출(`2026-11-29`): 앱 / 카테고리 `라이프스타일` 유지, 기존 `TV 가이드` 제거 후 태그 5종(`노트`, `도서/참고자료`, `라이프스타일`, `영화`, `영화 티켓, 후기, 평점`) 반영, `ottline(오티티라인)` 병기 짧은 설명(65자)·상세 설명 v2 정렬본을 게시 제출했다([#187](https://github.com/chawon/ott/issues/187)).
+- 제출 시점(`2026-11-29`) 한국·미국 Google Play 공개판은 `2.0.5 (29)`(구 설명 노출)이며, 남은 확인은 Play 심사·전파 완료 후 공개 페이지(`hl=ko&gl=KR`)의 `오티티라인` 문구·반영일 확인([#187](https://github.com/chawon/ott/issues/187))과 `2.0.6 (30)` 실제 Play 설치판 + Chrome 프로필 복귀·재시도 검증([#149](https://github.com/chawon/ott/issues/149))이다. [Android Wiki](pages/platforms/android-native.md) · [플랫폼 현황](../docs/platforms.md)
 
 ## [2026-11-29] release(windows): PR #186 병합본 Microsoft Store `v2.0.4.0` 심사 제출 (`Certification`) 및 `오티티라인` 등록정보 반영
 
