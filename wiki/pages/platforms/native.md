@@ -1,6 +1,6 @@
 # iOS·iPadOS 네이티브 v2
 
-2026년 11월 24일 기준 iPhone·iPad의 App Store 공개 버전은 SwiftUI `2.0.1`이다. 기존 Expo `1.0.4 (24)`에서 공개 앱으로 업데이트할 때의 계정·기록·미동기화 변경 보존은 Apple 담당이 확인한다. [업데이트 검증](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=312000240)
+2026년 11월 24일 기준 iPhone·iPad의 App Store 공개 버전은 SwiftUI `2.0.1`이며, 11월 29일 운영 API 격리 검증과 공개 `2.0.1 (28)` 실기기 확인을 완료했다. [업데이트 검증 완료](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=312000240) · [#163 종결](https://github.com/chawon/ott/issues/163#issuecomment-7251997105)
 
 ## 운영 앱
 
@@ -22,7 +22,9 @@
 - `2026-11-21` `OttlineTests` 18/18·[iOS SwiftUI CI](https://github.com/chawon/ott/actions/runs/44897582945) 통과 및 실기기(iPhone X `iOS 16.7.16`, iPad 10세대) 검증을 마쳤다. Release `2.0.0 (27)`(`OttlineWidgetExtension`·`OttlineShareExtension` 포함)과 한·영 스크린샷을 App Store Connect에 제출했다.
 - `2026-11-22` 사용자 출시 확인을 반영했다. 공개 스토어판의 기존 Expo 인플레이스 업데이트 시 계정·기록·미동기화 변경 보존은 [출시 후 검증](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=312000240)에서 확인한다.
 - `2026-11-23` **`2.0.1 (28)`**([PR #173](https://github.com/chawon/ott/pull/173), `main` `5567dd5`, 코드 `49e62c3`)을 병합해 서버 계정 삭제 오류 보존([#163](https://github.com/chawon/ott/issues/163))·함께 AI 큐레이터 제거·iPad 함께 2단 정합성(가로/세로/Split View 선택 연속성·직접 링크·오류/재시도·반응 레이스 가드)을 반영했다. `OttlineTests` 20/20·[PR iOS CI `45183376281`](https://github.com/chawon/ott/actions/runs/45183376281) 통과 후 Release **`2.0.1 (28)`**을 App Store Connect에 **심사 제출 완료**했다(당시 `Waiting for Review`).
-- `2026-11-24` 공개를 확인했다. 병합본 iOS 테스트 20개가 통과했다. 공개 설치판의 삭제 실패·성공, 큐레이터 제거와 iPad 창 너비 전환을 확인한다. [병합본 CI](https://github.com/chawon/ott/actions/runs/45190943521) · [삭제 검증 #163](https://github.com/chawon/ott/issues/163#issuecomment-7119018051) · [담당 업무와 완료 조건](../../../docs/changes/v2-follow-up.md#2-apple-v2-업데이트-검증)
+- `2026-11-24` 공개를 확인했다. 병합본 iOS 테스트 20개가 통과했다. [병합본 CI](https://github.com/chawon/ott/actions/runs/45190943521)
+- `2026-11-29` `iPhone 17 Pro`(`iOS 26.3`)·`iPad Pro 11-inch (M5)`(`iPadOS 26.3`) 시뮬레이터 + 운영 API(`https://ottline.app`) 격리 검증(`#163` 삭제 보존·재시도, `#22` 큐레이터 `0`호출, `#27` iPad 2단 직접 링크·폭 전환, `#142` 단절 복구 `quota.used 0→1`, `#2`/`#171` 구 Expo `1.0.4` 마이그레이션 및 과거 시각 오프라인 편집 증분 수신)과 공개 App Store `2.0.1` 실기기 최종 확인을 완료해 `#163`을 종결했다. [운영 API 검증](https://github.com/chawon/ott/issues/163#issuecomment-7248092045) · [실기기 완료 #163](https://github.com/chawon/ott/issues/163#issuecomment-7251997105) · [후속 작업](../../../docs/changes/v2-follow-up.md#2-apple-v2-업데이트-검증)
+- `2026-11-29` 후속 **`2.0.2 (29)`**([PR #203](https://github.com/chawon/ott/pull/203), `main` `2026028`, 코드 `d4c8629`, [#187](https://github.com/chawon/ott/issues/187))을 병합해 Spotlight 한글 브랜드 별칭(`오티티라인`, `오티티 라인`) 및 0건 브랜드 항목(`ottline-app:home`) 색인, 소개·가이드·개인정보 v2 문구 정렬(미출시 `ChatGPT` 제거)을 반영했다. `OttlineTests` 20/20·[PR iOS CI `46237555502`](https://github.com/chawon/ott/actions/runs/46237555502) 통과 후 Release **`2.0.2 (29)`**(`OttlineApp.ipa`)을 업로드하고 KR/US 키워드(97바이트)·iPhone/iPad 분리 설명을 입력해 **심사 제출 완료**(`16:58 KST`, `Waiting for Review`)했다. 공개 후 스토어 페이지와 실기기 Spotlight 확인을 이어간다.
 
 ## 이전 Expo 설치판
 

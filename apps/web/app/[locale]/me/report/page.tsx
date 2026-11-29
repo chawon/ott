@@ -3,16 +3,15 @@
 import { Download, Share2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import YearEndRecapSection from "@/components/YearEndRecapSection";
 import { Link } from "@/i18n/routing";
 import { trackEvent } from "@/lib/analytics";
-import { api } from "@/lib/api";
-import { listAllLogsLocal } from "@/lib/localStore";
-import { isProfileComplete } from "@/lib/profile";
+import { getUserId } from "@/lib/localStore";
 import {
-  buildPersonalReport,
-  isH1RecapVisible,
-  type PersonalReport,
-} from "@/lib/report";
+  loadPersonalReport,
+  type LoadedReport,
+} from "@/lib/personalReportSource";
+import { isProfileComplete } from "@/lib/profile";
 import {
   buildWeeklyRecapSharePayload,
   downloadBlob,
@@ -22,7 +21,9 @@ import {
 } from "@/lib/share";
 import type { Occasion, Place } from "@/lib/types";
 import { useUserProfile } from "@/lib/useUserProfile";
+import { useYearEndRecapClock } from "@/lib/useYearEndRecapClock";
 import { occasionLabel, placeLabel, tmdbResize } from "@/lib/utils";
+import { yearEndRecapPeriod } from "@/lib/yearEndRecap";
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : null;
@@ -34,8 +35,15 @@ export default function MyReportPage() {
   const tQuick = useTranslations("QuickLogCard");
   const tProfile = useTranslations("Profile");
   const locale = useLocale();
-  const [report, setReport] = useState<PersonalReport | null>(null);
+  const [data, setData] = useState<LoadedReport | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
   const { profile } = useUserProfile();
+  const now = useYearEndRecapClock();
+  const period = now ? yearEndRecapPeriod(now) : null;
+  const report = data?.report;
+  const source = data?.source ?? "server";
+  const h1Recap =
+    report?.seasonalRecap?.key === "2026-H1" ? report.seasonalRecap : null;
 
   function typeLabel(type: string) {
     if (type === "movie") return tQuick("typeMovie");
@@ -44,7 +52,6 @@ export default function MyReportPage() {
     return "-";
   }
 
-  const [source, setSource] = useState<"server" | "local">("server");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState<
@@ -53,43 +60,59 @@ export default function MyReportPage() {
   const h1ImpressionTracked = useRef(false);
 
   useEffect(() => {
-    (async () => {
-      setLoading(true);
-      setError(null);
+    if (!now) return;
+    let active = true;
+    let request = 0;
+    let owner = getUserId();
+    async function load(at: Date) {
+      const current = ++request;
       try {
-        const serverReport = await api<PersonalReport>("/nalytic/me/report");
-        setReport(
-          isH1RecapVisible()
-            ? serverReport
-            : { ...serverReport, seasonalRecap: null },
-        );
-        setSource("server");
-      } catch (e) {
-        try {
-          const items = await listAllLogsLocal();
-          setReport(buildPersonalReport(items));
-          setSource("local");
-        } catch (fallbackError) {
-          setError(
-            errorMessage(fallbackError) ?? errorMessage(e) ?? t("loadError"),
-          );
+        const result = await loadPersonalReport(at);
+        if (active && current === request) {
+          setData(result);
+          setError(null);
         }
+      } catch (error) {
+        if (active && current === request)
+          setError(errorMessage(error) ?? t("loadError"));
       } finally {
-        setLoading(false);
+        if (active && current === request) setLoading(false);
       }
-    })();
-  }, [t]);
+    }
+    function onSync() {
+      void load(new Date());
+    }
+    function onAuthChange() {
+      const next = getUserId();
+      if (owner && owner !== next) {
+        setData(null);
+        setLoading(true);
+      }
+      owner = next;
+      onSync();
+    }
+    void load(now);
+    if (yearEndRecapPeriod(now))
+      window.addEventListener("sync:updated", onSync);
+    window.addEventListener("auth:changed", onAuthChange);
+    window.addEventListener("auth:revoked", onAuthChange);
+    return () => {
+      active = false;
+      window.removeEventListener("sync:updated", onSync);
+      window.removeEventListener("auth:changed", onAuthChange);
+      window.removeEventListener("auth:revoked", onAuthChange);
+    };
+  }, [now, t, refreshCount]);
 
-  const seasonalRecapForTracking = report?.seasonalRecap ?? null;
   useEffect(() => {
-    if (!seasonalRecapForTracking || h1ImpressionTracked.current) return;
+    if (!h1Recap || h1ImpressionTracked.current) return;
     h1ImpressionTracked.current = true;
     void trackEvent("h1_recap_impression", {
-      recapKey: seasonalRecapForTracking.key,
-      totalLogs: seasonalRecapForTracking.totalLogs,
-      posterCount: seasonalRecapForTracking.posters.length,
+      recapKey: h1Recap.key,
+      totalLogs: h1Recap.totalLogs,
+      posterCount: h1Recap.posters.length,
     });
-  }, [seasonalRecapForTracking]);
+  }, [h1Recap]);
 
   if (loading) {
     return (
@@ -97,10 +120,10 @@ export default function MyReportPage() {
     );
   }
 
-  if (error) {
+  if (error && !report) {
     return <div className="text-sm text-red-500">{error}</div>;
   }
-  if (!report) {
+  if (!data || !report) {
     return <div className="text-sm text-muted-foreground">{t("noData")}</div>;
   }
 
@@ -127,8 +150,7 @@ export default function MyReportPage() {
   const shareable = {
     weekly: report.totalLogs > 0 && previousWeekLogs > 0,
     monthly: report.totalLogs > 0 && report.thisMonthLogs > 0,
-    "half-year":
-      report.totalLogs > 0 && (report.seasonalRecap?.totalLogs ?? 0) > 0,
+    "half-year": report.totalLogs > 0 && (h1Recap?.totalLogs ?? 0) > 0,
   };
   const monthlyTopGenre = report.monthlyTopGenre ?? "-";
   const monthlyTopGenreCount = report.monthlyTopGenreCount ?? 0;
@@ -163,8 +185,8 @@ export default function MyReportPage() {
       }
       if (kind === "half-year") {
         await trackEvent("h1_recap_share", {
-          totalLogs: report.seasonalRecap?.totalLogs ?? 0,
-          posterCount: report.seasonalRecap?.posters.length ?? 0,
+          totalLogs: h1Recap?.totalLogs ?? 0,
+          posterCount: h1Recap?.posters.length ?? 0,
           source,
         });
       }
@@ -181,7 +203,7 @@ export default function MyReportPage() {
       throw new Error("Report is not ready");
     }
     if (kind === "half-year") {
-      const recap = currentReport.seasonalRecap;
+      const recap = h1Recap;
       if (!recap) throw new Error("Seasonal recap is not ready");
       return {
         cardType: "recap",
@@ -272,14 +294,22 @@ export default function MyReportPage() {
         </p>
       </section>
 
-      {report.seasonalRecap ? (
+      {period ? (
+        <YearEndRecapSection
+          data={data}
+          period={period}
+          refresh={() => setRefreshCount((count) => count + 1)}
+        />
+      ) : null}
+
+      {h1Recap ? (
         <section
           id="seasonal-recap"
           className="scroll-mt-40 overflow-hidden rounded-lg bg-[#FEF9EE] shadow-sm"
         >
           <div className="grid gap-0 md:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
             <div className="grid min-h-[280px] grid-cols-3 gap-1 bg-[#ECEBE9] p-1 sm:min-h-[320px]">
-              {report.seasonalRecap.posters.slice(0, 6).map((item) => (
+              {h1Recap.posters.slice(0, 6).map((item) => (
                 <div
                   key={item.titleId}
                   className="relative overflow-hidden rounded-md bg-[#0F0F0F]"
@@ -312,7 +342,7 @@ export default function MyReportPage() {
                   </h2>
                   <p className="text-sm leading-6 text-[#4A4A4A]">
                     {t("h1RecapDesc", {
-                      count: report.seasonalRecap.totalLogs,
+                      count: h1Recap.totalLogs,
                     })}
                   </p>
                 </div>
@@ -323,13 +353,13 @@ export default function MyReportPage() {
                     {t("h1TotalRecords")}
                   </div>
                   <div className="mt-1 text-xl font-semibold text-[#0F0F0F]">
-                    {report.seasonalRecap.totalLogs}
+                    {h1Recap.totalLogs}
                   </div>
                 </div>
                 <div className="rounded-lg bg-white p-3">
                   <div className="text-xs text-[#4A4A4A]">{t("h1TopType")}</div>
                   <div className="mt-1 text-base font-semibold text-[#0F0F0F]">
-                    {typeLabel(report.seasonalRecap.topType)}
+                    {typeLabel(h1Recap.topType)}
                   </div>
                 </div>
                 <div className="rounded-lg bg-white p-3">
@@ -337,7 +367,7 @@ export default function MyReportPage() {
                     {t("h1NoteRate")}
                   </div>
                   <div className="mt-1 text-xl font-semibold text-[#0F0F0F]">
-                    {report.seasonalRecap.noteFillPct}%
+                    {h1Recap.noteFillPct}%
                   </div>
                 </div>
               </div>

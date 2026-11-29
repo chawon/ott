@@ -1,7 +1,7 @@
 # 검색 콘솔 진단 기반 웹 SEO 개선안 및 외부 채널 시딩 실행안 (2026-11-29)
 
 - **기준일**: `2026-11-29` (`main` [`da54cf0`](https://github.com/chawon/ott/commit/da54cf0), `11/29` 본부·기획 리뷰 및 [`96b89eb`](https://github.com/chawon/ott/commit/96b89eb) 시즌 우선순위 결정 반영)
-- **실제 공개 버전 기준**: Web·API 운영 `33942ae` · iPhone·iPad·macOS `2.0.1` · Android 공개 `2.0.5` *(2.0.6 심사 대기)* · Windows 공개 `2.0.3.0` *(2.0.4.0 심사 대기)* · Chrome·Edge 확장 `0.1.0` *(소스 `0.1.1`)*
+- **실제 공개 버전 기준**: Web·API 운영 `33942ae` · iPhone·iPad·macOS `2.0.1` · Android `2.0.6` · Windows `2.0.3.0` · Chrome 확장 `0.1.0`. 제출 후보와 Edge·Whale 게시 버전 확인 상태는 [플랫폼 현황](../platforms.md)을 따릅니다.
 - **담당 역할**: 마케팅 담당 (`플랫폼=공통`)
 - **연결 카드·이슈**: [채널별 기준선 카드 `313863452`](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313863452) · [출시 안내·실험 카드 `313863479`](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313863479) · [스토어 ASO #187](https://github.com/chawon/ott/issues/187) · [웹 SEO·가이드 확장 #190](https://github.com/chawon/ott/issues/190) · [2026 연말 결산 공통 #194](https://github.com/chawon/ott/issues/194) · [연말 결산 마케팅 #197](https://github.com/chawon/ott/issues/197)
 - **기준 문서**: [채널별 기준선 (2026-11-24)](acquisition-baseline-2026-11-24.md) · [Apple v2 출시 안내·첫 실험안 (2026-11-24)](apple-v2-launch-and-first-experiment-2026-11-24.md) · [스토어 노출 점검·오티티라인 ASO (2026-11-28)](store-search-visibility-and-ko-brand-aso-2026-11-28.md) · [경쟁 리서치](../research/competitor-landscape-2026-11.md) · [플랫폼 현황](../platforms.md) · [마케팅 운영](../marketing-operations.md) · [DESIGN.md](../../DESIGN.md)
@@ -26,7 +26,7 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
 ## 2. 실행 1 — 웹 On-Page SEO 개선 및 신규 검색 의도형 가이드 2편 초안 ([#190](https://github.com/chawon/ott/issues/190))
 
 > **실행 우선순위 및 단계 분리 (`11월 29일` 본부 결정 반영)**:
-> 1. **시즌 우선순위**: Web/PWA 담당은 12월 신규 기능 1순위인 [**2026 연말 결산·공유 카드 (#196)**](https://github.com/chawon/ott/issues/196)을 `#190`보다 먼저 진행합니다.
+> 1. **시즌 우선순위**: Web/PWA 담당은 [**2026 연말 결산·공유 카드 (#196)**](https://github.com/chawon/ott/issues/196)의 운영 공개를 마친 뒤 `#190`에 착수합니다.
 > 2. **`#190` 내부 2단계 배포**: 기존 페이지 문구 개선 효과를 신규 가이드·외부 유입 효과와 구분하기 위해, **1단계(기존 6개 공개 경로 `<title>`·`metaDescription`, `guides.ts` 구 용어/어휘 정리, `/about`·`/guide` 5대 OS 연결 안내 정비)**를 먼저 반영한 뒤 **2단계(신규 통합 가이드 2편 추가)**를 이어갑니다.
 > 3. **기존 클릭 페이지 기준선 보존**: 변경 전 실제 검색 클릭이 있었던 `/guide/movie-series-log`의 배포 전 성과는 비공개 기준선 카드([`313863452`](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313863452))에 별도 기록해 두었으며, 변경 후 클릭 손실 여부를 분리 추적합니다.
 > 4. **색인·제목 계약 유지**: 개인 타임라인·설정 등 7개 화면의 `noindex` 경계는 유지하며([`test-seo-runtime.mjs`](../../apps/web/scripts/test-seo-runtime.mjs#L299-L330)), Next.js [`layout.tsx`](../../apps/web/app/%5Blocale%5D/layout.tsx#L35-L38)의 `titleTemplate: "%s | ottline"` 및 `<title> === og:title === twitter:title` 계약에 맞춰 자식 페이지 제목에는 `| ottline`을 중복 기재하지 않습니다. 영문 제목은 [`DESIGN.md`](../../DESIGN.md#L47) 기준에 따라 고유명사(`ottline`, `TV`, `OTT`, OS명)를 제외한 **sentence case**를 적용합니다.
@@ -112,7 +112,7 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
   - `cardAction`: `기기 연결 안내 보기`
   - `image`: `src: "/guides/v2-brand-ko-space.png"` (`2560×1600`) · `alt`: `ottline 내 공간 화면에 내 기록 이어보기와 연결된 기기 영역이 보이는 모습` · `caption`: `첫 기록이 동기화되면 ‘내 공간’에 기록 연결 코드가 생겨요. 다른 기기에서 같은 코드를 입력해 이어볼 수 있어요.`
   - **섹션 4단 구성**:
-    1. **웹에서 시작해 내 기기에 맞는 앱으로 확장해요**: Web/PWA, iPhone·iPad(`2.0.1`), Mac(`2.0.1`), Android(`2.0.5`), Windows(`2.0.3.0`)를 모두 지원해요.
+    1. **웹에서 시작해 내 기기에 맞는 앱으로 확장해요**: Web/PWA, iPhone·iPad, Mac, Android, Windows를 모두 지원해요.
     2. **기기별 위젯과 빠른 기록으로 가까이 둬요**: iPhone·iPad는 홈 화면(소형·중형)·잠금 화면 위젯 3종과 공유 시트를, Mac은 데스크톱·알림 센터 위젯 3종(소형·중형·대형)과 `⌘N`을, Windows는 Windows 11 위젯과 `Ctrl+Shift+O`를, Android는 홈 화면 빠른 기록 위젯을 지원해요.
     3. **‘내 공간’의 기록 연결 코드로 안전하게 이어가요**: 첫 기록이 동기화되면 `내 공간`에 `기록 연결 코드`가 생겨요. 다른 기기의 `내 공간`에 같은 코드를 입력하면 기존 타임라인을 그대로 불러와요.
     4. **로컬 우선 저장과 CSV 내보내기로 안심해요**: 웹에서 이미 열려 있는 화면에서는 연결이 잠시 끊겨도 새 기록이 이 기기에 먼저 저장되고 온라인 연결 시 동기화돼요. 오프라인 상태에서 웹 페이지를 새로 열 때는 오프라인 안내 화면이 표시되며, 설치된 네이티브 앱은 오프라인에서도 기존 기록을 바로 열어볼 수 있어요. `내 공간`에서는 `복구 카드` 보관, 동기화 완료 후 이 기기에 저장된 기록을 CSV로 내보내기, 로컬 데이터 초기화와 서버 데이터 전체 삭제 구분을 지원해요.
@@ -128,7 +128,7 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
   - `cardAction`: `Read the device sync guide`
   - `image`: `src: "/guides/v2-brand-en-space.png"` (`2560×1600`) · `alt`: `ottline My space showing record connection guidance and the Connected devices section` · `caption`: `After your first record syncs, enter your record connection code in My space on another device to continue the same timeline.`
   - **4 sections**:
-    1. **Start on the web, continue in native apps**: Available on Web/PWA, iPhone & iPad (`2.0.1`), macOS (`2.0.1`), Android (`2.0.5`), and Windows (`2.0.3.0`) with no sign-up required to start.
+    1. **Start on the web, continue in native apps**: Available on Web/PWA, iPhone & iPad, macOS, Android, and Windows with no sign-up required to start.
     2. **Widgets built for each platform**: iPhone & iPad include Small/Medium Home Screen widgets, Lock Screen widgets, and Share Sheet logging; macOS includes Small/Medium/Large desktop and Notification Center widgets (`⌘N`); Windows includes Windows 11 widgets (`Ctrl+Shift+O`); Android includes a Home Screen quick-record widget.
     3. **Link devices with your record connection code**: Open *My space* to find your `record connection code` and enter it on another device to carry the same timeline forward.
     4. **Local-first storage and CSV export for your device**: On an already-open web screen, new records save to this device first and sync when you are back online; reopening the web app while offline shows an offline notice screen, while installed native apps open directly offline. In *My space*, you can keep a private `recovery card`, export the records saved on this device as CSV after syncing, and choose between resetting local device data or deleting all server data.
@@ -150,7 +150,7 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
 
 ## 3. 실행 2 — 외부 채널별 맞춤 시딩 원고 및 단계형 실험안 (비용 0원)
 
-> **공개 버전·프라이버시·계측 가드레일**: 아래 모든 원고는 `2026-11-29` 현재 스토어에 실제 공개된 버전(**Web/PWA, iPhone·iPad `2.0.1`, macOS `2.0.1`, Android `2.0.5`, Windows `2.0.3.0`**)의 기능만 담았습니다. 심사 대기 버전(Android `2.0.6` · Windows `2.0.4.0`), 미검증 Mac 브라우저 자동 이어받기, 미운영 ChatGPT 앱은 포함하지 않습니다. 모든 링크는 [`AcquisitionAnalyticsQuery.java`](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java#L178-L295)와 [`analytics.ts`](../../apps/web/lib/analytics.ts#L187-L191)의 허용 UTM 파라미터만 사용하며 식별자·연결 코드를 넣지 않습니다. 자체 유입 집계는 `bySource`와 `byCampaign`을 각각 별도 합계로 반환하므로, **채널마다 구별되는 `utm_campaign` 값**을 써서 게시물별 웹 세션·첫 기록 세션을 분리 관찰합니다.
+> **공개 버전·프라이버시·계측 가드레일**: 원고에는 `2026-11-29` 기준 [공개 버전](../platforms.md)의 핵심 기능을 담았습니다. 게시 전 공개 설치판에서 문구와 이미지가 설명하는 기능을 확인합니다. 모든 링크는 [`AcquisitionAnalyticsQuery.java`](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java#L178-L295)와 [`analytics.ts`](../../apps/web/lib/analytics.ts#L187-L191)의 허용 UTM 파라미터만 사용하며 식별자·연결 코드를 넣지 않습니다. 자체 유입 집계는 `bySource`와 `byCampaign`을 각각 별도 합계로 반환하므로, **채널마다 구별되는 `utm_campaign` 값**을 써서 게시물별 웹 세션·첫 기록 세션을 분리 관찰합니다.
 
 ### 3-0. 채널별 고유 캠페인 링크 및 첨부 이미지 규격
 
@@ -329,7 +329,7 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
 기존 합의([Apple v2 출시 안내·첫 실험안](apple-v2-launch-and-first-experiment-2026-11-24.md#L170-L182))에 따라 6개 채널을 한 주에 일괄 개시하지 않고, **선행 게이트 통과 → 1차 실험(커뮤니티 1곳 + 디렉터리 1곳) → 후속 후보 순차 판단**으로 운영합니다.
 
 - **착수 전 필수 게이트**:
-  1. [Windows `#161`](https://github.com/chawon/ott/issues/161)(공개 설치판 교차 동기화) 및 [Apple `#163`](https://github.com/chawon/ott/issues/163)(공개 설치판 삭제 실패 보존) 실기기 인수 확인
+  1. [Windows `#161`](https://github.com/chawon/ott/issues/161)의 공개 설치판 교차 동기화 실기기 인수 확인. [Apple `#163`](https://github.com/chawon/ott/issues/163#issuecomment-7251997105)의 공개 설치판 삭제 실패 보존 검증은 완료했습니다.
   2. 공개 스크린샷·OG 자산 검수 확인
   3. 계정 소유자의 원고 최종 확인 및 게시 승인(직접 게시 또는 명시적 실행 지시)
 
@@ -355,5 +355,5 @@ Google Search Console(최근 3개월 웹 텍스트 검색)과 네이버 서치�
 `2026-11-29` 본부 결정([`96b89eb`](https://github.com/chawon/ott/commit/96b89eb) · [#194](https://github.com/chawon/ott/issues/194))에 따라 **2026 연말 결산·공유 카드**가 12월 신규 기능 1순위로 승격되어 **API([#195](https://github.com/chawon/ott/issues/195))·Web/PWA([#196](https://github.com/chawon/ott/issues/196)) 우선 출시**로 진행됩니다.
 
 1. **1건부터 시작하는 첫 공개 흐름 (`#194` 확정)**: 여러 작품을 한꺼번에 고르는 다작품 선선택 화면이나 `인생 작품 4선`은 후속 후보로 두고, 첫 공개에서는 **2026년 감상 기록 한 건부터** 연말 결산과 공유 카드를 엽니다. 기록이 없는 신규 방문자는 작품 하나를 찾아 **‘기록 남기기’**로 첫 기록을 저장한 뒤 원할 때 카드를 만들고 공유합니다.
-2. **한국어 카드 서명 및 프라이버시 경계 (`#187` 연계)**: 승인된 `ottline` 워드마크는 유지하고 한국어 공유 카드 하단 서명은 `ottline.app · 오티티라인`, 영어는 `ottline.app`을 씁니다. 장소·상황은 당사자가 선택한 경우에만 포함하며 비공개 메모·기록 연결 코드·계정/기기 식별자는 이미지와 링크에서 제외합니다.
+2. **카드 구성·서명 및 프라이버시**: [확정 시안](../changes/year-end-recap-2026-11-29.md)대로 미리보기에서 B(시네마 필름)와 C(오픈 엽서 & 티켓)를 선택합니다. 승인된 `ottline` 로고와 한국어 `오티티라인` 또는 영어 `2026 RECAP` 서명을 씁니다. 장소·상황은 당사자가 선택한 경우에만 포함하며 비공개 메모·기록 연결 코드·계정/기기 식별자는 이미지와 링크에서 제외합니다.
 3. **상세 문구·분리 측정안 이관**: 12월(‘올해 지금까지’)·1월(`2026년 감상일` 확인) 한·영 캠페인 문구, 채널별 고유 `recap_2026_*` 링크, 3단 분리 측정(연말 카드 경유 웹 방문 / 첫 기록 저장 세션 / 카드 열람·생성·저장·공유 실행)과 `12월 1일` 점검·`#175`(`~12/09` KST) 공존 운영안은 긴급 이슈 [**#197**](https://github.com/chawon/ott/issues/197) 전용 실행 문서에서 관리합니다.

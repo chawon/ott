@@ -493,5 +493,27 @@ final class OttlineMacTests: XCTestCase {
             OttlineDeepLinkParser.parse(URL(string: "https://ottline.app/ko/public/disc-42")!),
             .overlay(.publicDiscussion("disc-42"))
         )
+
+        // 6. Spotlight Korean brand aliases (`오티티라인`, `오티티 라인`) & zero-log brand entry (#187)
+        let macLog = WatchLog(
+            id: "mac-spot-1",
+            title: Title(id: "t-mac-spot", type: .movie, name: "컨택트"),
+            status: .done,
+            note: "언어와 시간의 여운",
+            ott: "넷플릭스",
+            watchedAt: "2026-11-29T10:00:00Z"
+        )
+        let macSpotPayload = SpotlightIndexManager.makePayload(for: macLog, locale: "ko")
+        XCTAssertTrue(macSpotPayload.keywords.contains("ottline"))
+        XCTAssertTrue(macSpotPayload.keywords.contains("오티티라인"))
+        XCTAssertTrue(macSpotPayload.keywords.contains("오티티 라인"))
+        XCTAssertTrue(macSpotPayload.keywords.contains("오트라인"))
+        let brandPayload = SpotlightIndexManager.makeBrandEntryPayload(locale: "ko")
+        XCTAssertEqual(brandPayload.title, "ottline")
+        XCTAssertEqual(brandPayload.uniqueIdentifier, SpotlightIndexManager.brandUniqueIdentifier)
+        XCTAssertNil(SpotlightIndexManager.parseTitleId(from: brandPayload.uniqueIdentifier))
+        XCTAssertTrue(brandPayload.contentDescription.contains("오티티라인"))
+        XCTAssertTrue(brandPayload.keywords.contains("오티티라인"))
+        XCTAssertTrue(brandPayload.keywords.contains("오티티 라인"))
     }
 }

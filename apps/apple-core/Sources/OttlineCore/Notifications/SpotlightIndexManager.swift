@@ -30,9 +30,32 @@ public struct SpotlightSearchablePayload: Equatable, Sendable {
 public final class SpotlightIndexManager: @unchecked Sendable {
     public static let shared = SpotlightIndexManager()
     public static let domainIdentifier = "app.ottline.logs"
+    public static let brandDomainIdentifier = "app.ottline.brand"
+    public static let brandUniqueIdentifier = "ottline-app:home"
+    public static let brandSearchKeywords: [String] = [
+        "ottline",
+        "오티티라인",
+        "오티티 라인",
+        "오트라인"
+    ]
     private static let identifierPrefix = "ottline-title:"
 
     private init() {}
+
+    public static func makeBrandEntryPayload(locale: String) -> SpotlightSearchablePayload {
+        let isEn = locale == "en"
+        let localizedKeywords = isEn
+            ? ["movie log", "tv tracker", "book log", "timeline"]
+            : ["영화 기록", "드라마 기록", "독서 기록", "시청 기록", "책 기록", "타임라인"]
+        return SpotlightSearchablePayload(
+            uniqueIdentifier: brandUniqueIdentifier,
+            title: "ottline",
+            contentDescription: isEn
+                ? "Personal movie, series, and book timeline"
+                : "오티티라인 · 영화, 시리즈, 책 개인 타임라인 기록장",
+            keywords: brandSearchKeywords + localizedKeywords
+        )
+    }
 
     public static func makePayload(for log: WatchLog, locale: String) -> SpotlightSearchablePayload {
         let isEn = locale == "en"
@@ -65,10 +88,8 @@ public final class SpotlightIndexManager: @unchecked Sendable {
             log.title.publisher?.trimmingCharacters(in: .whitespacesAndNewlines),
             trimmedOtt.isEmpty ? nil : trimmedOtt,
             typeLabel,
-            statusLabel,
-            "ottline",
-            "오트라인"
-        ]
+            statusLabel
+        ] + brandSearchKeywords.map { Optional($0) }
         for raw in candidates {
             if let k = raw, !k.isEmpty, !keywordSet.contains(k) {
                 keywordSet.append(k)
@@ -95,7 +116,18 @@ public final class SpotlightIndexManager: @unchecked Sendable {
     public func syncLogs(_ logs: [WatchLog], locale: String) {
         #if canImport(CoreSpotlight) && canImport(UniformTypeIdentifiers)
         guard CSSearchableIndex.isIndexingAvailable() else { return }
-        let items: [CSSearchableItem] = logs.prefix(300).map { log in
+        let brandPayload = Self.makeBrandEntryPayload(locale: locale)
+        let brandAttr = CSSearchableItemAttributeSet(contentType: .content)
+        brandAttr.title = brandPayload.title
+        brandAttr.contentDescription = brandPayload.contentDescription
+        brandAttr.keywords = brandPayload.keywords
+        let brandItem = CSSearchableItem(
+            uniqueIdentifier: brandPayload.uniqueIdentifier,
+            domainIdentifier: Self.brandDomainIdentifier,
+            attributeSet: brandAttr
+        )
+
+        let logItems: [CSSearchableItem] = logs.prefix(300).map { log in
             let payload = Self.makePayload(for: log, locale: locale)
             let attr = CSSearchableItemAttributeSet(contentType: .content)
             attr.title = payload.title
@@ -107,10 +139,10 @@ public final class SpotlightIndexManager: @unchecked Sendable {
                 attributeSet: attr
             )
         }
+        let allItems = [brandItem] + logItems
         let index = CSSearchableIndex.default()
-        index.deleteSearchableItems(withDomainIdentifiers: [Self.domainIdentifier]) { _ in
-            guard !items.isEmpty else { return }
-            index.indexSearchableItems(items, completionHandler: nil)
+        index.deleteSearchableItems(withDomainIdentifiers: [Self.domainIdentifier, Self.brandDomainIdentifier]) { _ in
+            index.indexSearchableItems(allItems, completionHandler: nil)
         }
         #endif
     }
