@@ -35,7 +35,7 @@
 
 | 업무 | 추적 위치 | 이번 제안과의 경계 |
 | --- | --- | --- |
-| 2026 연말 결산·공유 카드 | [본부 #194](https://github.com/chawon/ott/issues/194) · [API #195](https://github.com/chawon/ott/issues/195) · [Web/PWA #196](https://github.com/chawon/ott/issues/196) · [마케팅 #197](https://github.com/chawon/ott/issues/197) | 12월 신규 기능 1순위. 12월 1일에 범위와 일정을 점검하고 첫 주 Web 공개를 목표로 한다. |
+| 2026 연말 결산·공유 카드 | [본부 #194](https://github.com/chawon/ott/issues/194) · [상세 변경안](year-end-recap-2026-11-29.md) · [API #195](https://github.com/chawon/ott/issues/195) · [Web/PWA #196](https://github.com/chawon/ott/issues/196) · [마케팅 #197](https://github.com/chawon/ott/issues/197) | 12월 신규 기능 1순위. 12월 1일에 범위와 일정을 점검하고 첫 주 Web 공개를 목표로 한다. |
 | 공통 데이터 안전성 복구 (병행) | 공개 설치판 검증 중인 [Windows #161](https://github.com/chawon/ott/issues/161)·[Apple #163](https://github.com/chawon/ott/issues/163). 운영 검증을 마친 [API #171](https://github.com/chawon/ott/issues/171)·[Web #162](https://github.com/chawon/ott/issues/162)·[API 및 설치 PWA #182](api-active-log-lists-182-2026-11-26.md) | Windows와 Apple의 남은 인수 결과로 달력 착수를 판단한다. [본부 #158](https://github.com/chawon/ott/issues/158#issuecomment-7183368172) |
 | 공통 계측 정합성 검증 (측정 기반) | [#169](https://github.com/chawon/ott/issues/169) (API 담당 조율 · 공통 · 보통 · 대기) | 첫 기록·기기 연결·다중 기기 실사용 정의와 귀속 검증. **2순위 달력 계측 정합 및 3순위 QR 페어링(`#165`) 효과 측정의 선행 기반** |
 | 월간 달력 기술 검토 (2순위 선행) | [#179](https://github.com/chawon/ott/issues/179)(API 과거 월 조회·계측 검토) · [#180](https://github.com/chawon/ott/issues/180)(Web/PWA 부분 캐시·회상 동작 검토) | 11월 25일 두 기술 검토 완료. 구현 착수 판단은 [#158](https://github.com/chawon/ott/issues/158)에서 추적 |
@@ -89,4 +89,4 @@
 | --- | --- | --- | --- |
 | **외부 기록 가져오기 (Import)** | [#164](https://github.com/chawon/ott/issues/164) · [external-record-import-2026-11-22.md](external-record-import-2026-11-22.md) | **후순위 / 보류로 하향** (사용자 방향 확정: 현재 해외 이용자가 극소수이므로 Letterboxd·Goodreads 등 해외 포맷 우선 추진은 실효성이 낮고, 현재 자체 Web CSV도 작품 ID·ISBN·시즌/회차 부재로 완전 복원 한계가 존재) | ① 해외 유입이 유의미하게 증가하거나, ② 국내 주요 서비스의 공식 내보내기 포맷 확인·자체 CSV 메타 보강이 함께 검토될 때 |
 | **Windows 잔여 정합성 범위** | [플랫폼별 차이](../feature-matrix.md) | 11월 28일 `2.0.3.0` 공개 확인, #161 실기기 검증 중 | 교차 동기화 확인 후 시즌/에피소드·서버 이력·KDC·출처 표기 범위 결정 |
-| **고유 강점 극대화·인접 서비스 재해석 기회 백로그 6선** | [#189](https://github.com/chawon/ott/issues/189) · [product-opportunity-backlog-2026-11-29.md](product-opportunity-backlog-2026-11-29.md) | **기획 후보 등록 (`2026-11-29`, 본부·마케팅 공동 검토 대기)** — 현행 확정 1~3순위 순서는 그대로 유지 | `A-1 (2026 연말 리캡)`은 12월 시즌성 편성·마케팅 캠페인 연계 여부 선행 판단, 나머지 5건(`A-2`~`B-6`)은 `#176`·`#165` 이후 사이클 검토 시 |
+| **고유 강점 극대화·인접 서비스 재해석 기회 백로그 6선** | [#189](https://github.com/chawon/ott/issues/189) · [product-opportunity-backlog-2026-11-29.md](product-opportunity-backlog-2026-11-29.md) | **`A-1(2026 연말 결산)` 12월 1순위 승격(`#194`) 완료 · 나머지 5선 백로그 보관** | `#176`·`#165` 이후 중기 탐색 시 기존 기록 기반 시험이 가능한 `A-3(아껴둔 작품 다시 보기)`부터 우선 검토하며 `B-4`·`B-5`·`B-6`·`A-2`는 시즌 결과 및 선행 과제 완료 후 검토 |
