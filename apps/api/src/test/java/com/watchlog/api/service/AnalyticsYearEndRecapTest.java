@@ -199,11 +199,13 @@ class AnalyticsYearEndRecapTest {
                 List.of(log(1, title, Status.WISHLIST, "2026-06-29T20:00:00Z"))
         );
 
-        var recap = getReport("2026-07-01T08:00:00Z", DEFAULT_START, null).get("seasonalRecap");
+        String july = "2026-07-01T08:00:00Z";
+        var recap = getReport(july, DEFAULT_START, null).get("seasonalRecap");
         assertThat(recap.get("key").asText()).isEqualTo("2026-H1");
         assertThat(recap.get("endDate").asText()).isEqualTo("2026-06-30");
         assertThat(recap.get("totalLogs").asInt()).isOne();
         assertThat(recap.has("typeCounts")).isFalse();
+        assertThat(getReport(july, DEFAULT_START, YEAR_END).get("seasonalRecap").isNull()).isTrue();
     }
 
     private AnalyticsService serviceAt(String now, String visibleFrom) {

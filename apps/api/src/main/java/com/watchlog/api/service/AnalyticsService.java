@@ -298,12 +298,13 @@ public class AnalyticsService {
     }
 
     private SeasonalRecapDto buildSeasonalRecap(
-            List<WatchLogEntity> logs, OffsetDateTime now, boolean supportsYearEndRecap
+            List<WatchLogEntity> logs, OffsetDateTime now, boolean yearEnd
     ) {
         LocalDate today = now.toLocalDate();
-        boolean yearEnd = supportsYearEndRecap && !now.isBefore(yearEndRecapVisibleFrom)
-                && now.isBefore(YEAR_END_RECAP_VISIBLE_UNTIL);
-        if (!yearEnd && !isH1RecapVisible(today)) return null;
+        boolean visible = yearEnd
+                ? !now.isBefore(yearEndRecapVisibleFrom) && now.isBefore(YEAR_END_RECAP_VISIBLE_UNTIL)
+                : isH1RecapVisible(today);
+        if (!visible) return null;
 
         LocalDate start = LocalDate.of(2026, 1, 1);
         LocalDate endExclusive = LocalDate.of(2026, 7, 1);
