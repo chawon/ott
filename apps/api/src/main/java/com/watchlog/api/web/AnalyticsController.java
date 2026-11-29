@@ -34,9 +34,10 @@ public class AnalyticsController {
     @GetMapping("/me/report")
     public PersonalAnalyticsReportDto personalReport(
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestHeader(value = "X-Device-Id", required = false) UUID deviceId
+            @RequestHeader(value = "X-Device-Id", required = false) UUID deviceId,
+            @RequestParam(value = "recap", required = false) String recap
     ) {
         authService.requireActiveDevice(userId, deviceId);
-        return analyticsService.personalReport(userId);
+        return analyticsService.personalReport(userId, recap);
     }
 }

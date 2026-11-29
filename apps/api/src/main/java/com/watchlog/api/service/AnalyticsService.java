@@ -2,6 +2,8 @@ package com.watchlog.api.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.watchlog.api.domain.Status;
+import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.AdminActivitySummaryDto;
 import com.watchlog.api.dto.AdminAcquisitionAnalyticsDto;
@@ -30,21 +32,37 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.DayOfWeek;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
+import java.util.stream.Stream;
 
 @Service
 public class AnalyticsService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final String EXCLUDED_ADMIN_ID = "2777a431-5ccb-4761-9c8a-2b17a34ff566";
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final LocalDate H1_RECAP_VISIBLE_FROM = LocalDate.of(2026, 7, 1);
     private static final LocalDate H1_RECAP_VISIBLE_UNTIL = LocalDate.of(2026, 8, 1);
+    private static final String YEAR_END_RECAP_KEY = "2026-YEAR";
+    private static final String DEFAULT_YEAR_END_RECAP_VISIBLE_FROM = "2026-12-01T00:00:00+09:00";
+    private static final OffsetDateTime YEAR_END_RECAP_EARLIEST_START =
+            OffsetDateTime.parse(DEFAULT_YEAR_END_RECAP_VISIBLE_FROM);
+    private static final OffsetDateTime YEAR_END_RECAP_VISIBLE_UNTIL =
+            LocalDate.of(2027, 1, 11).atStartOfDay(KST).toOffsetDateTime();
+    private static final LocalDate YEAR_END_RECAP_RECORDS_UNTIL = LocalDate.of(2027, 1, 1);
+    private static final Comparator<WatchLogEntity> YEAR_END_POSTER_ORDER = Comparator
+            .comparing((WatchLogEntity log) -> log.getStatus() != Status.DONE)
+            .thenComparing(Comparator.comparingDouble(AnalyticsService::positiveRating).reversed())
+            .thenComparing(Comparator.comparingLong(AnalyticsService::watchedAtMillis).reversed())
+            .thenComparing(log -> log.getTitle() == null ? "" : log.getTitle().getId().toString())
+            .thenComparing(log -> log.getId().toString());
 
     private final JdbcTemplate jdbcTemplate;
     private final AnalyticsMetricsQuery analyticsMetricsQuery;
@@ -53,6 +71,8 @@ public class AnalyticsService {
     private final WatchLogRepository watchLogRepository;
     private final UserRepository userRepository;
     private final String adminAnalyticsToken;
+    private final OffsetDateTime yearEndRecapVisibleFrom;
+    private final Clock reportClock;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AnalyticsService(
@@ -62,7 +82,33 @@ public class AnalyticsService {
             CuratedAnalyticsQuery curatedAnalyticsQuery,
             WatchLogRepository watchLogRepository,
             UserRepository userRepository,
-            @Value("${admin.analytics.token:}") String adminAnalyticsToken
+            @Value("${admin.analytics.token:}") String adminAnalyticsToken,
+            @Value("${YEAR_END_RECAP_VISIBLE_FROM:" + DEFAULT_YEAR_END_RECAP_VISIBLE_FROM + "}")
+            String yearEndRecapVisibleFrom
+    ) {
+        this(
+                jdbcTemplate,
+                analyticsMetricsQuery,
+                acquisitionAnalyticsQuery,
+                curatedAnalyticsQuery,
+                watchLogRepository,
+                userRepository,
+                adminAnalyticsToken,
+                OffsetDateTime.parse(yearEndRecapVisibleFrom),
+                Clock.systemUTC()
+        );
+    }
+
+    AnalyticsService(
+            JdbcTemplate jdbcTemplate,
+            AnalyticsMetricsQuery analyticsMetricsQuery,
+            AcquisitionAnalyticsQuery acquisitionAnalyticsQuery,
+            CuratedAnalyticsQuery curatedAnalyticsQuery,
+            WatchLogRepository watchLogRepository,
+            UserRepository userRepository,
+            String adminAnalyticsToken,
+            OffsetDateTime yearEndRecapVisibleFrom,
+            Clock reportClock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.analyticsMetricsQuery = analyticsMetricsQuery;
@@ -71,6 +117,10 @@ public class AnalyticsService {
         this.watchLogRepository = watchLogRepository;
         this.userRepository = userRepository;
         this.adminAnalyticsToken = adminAnalyticsToken;
+        this.yearEndRecapVisibleFrom = yearEndRecapVisibleFrom.isBefore(YEAR_END_RECAP_EARLIEST_START)
+                ? YEAR_END_RECAP_EARLIEST_START
+                : yearEndRecapVisibleFrom;
+        this.reportClock = reportClock;
     }
 
     public AnalyticsService(
@@ -88,7 +138,8 @@ public class AnalyticsService {
                 null,
                 watchLogRepository,
                 userRepository,
-                adminAnalyticsToken
+                adminAnalyticsToken,
+                DEFAULT_YEAR_END_RECAP_VISIBLE_FROM
         );
     }
 
@@ -133,6 +184,11 @@ public class AnalyticsService {
 
     @Transactional(readOnly = true)
     public PersonalAnalyticsReportDto personalReport(UUID userId) {
+        return personalReport(userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PersonalAnalyticsReportDto personalReport(UUID userId, String requestedRecap) {
         if (userId == null) {
             throw new IllegalArgumentException("X-User-Id header is required");
         }
@@ -144,8 +200,7 @@ public class AnalyticsService {
             return new PersonalAnalyticsReportDto(0, 0, 0, 0, 0, "-", "-", "-", 0, 0, null, 0, List.of(), "-", 0, 0, null, null, null, null, null);
         }
 
-        ZoneId kst = ZoneId.of("Asia/Seoul");
-        OffsetDateTime now = OffsetDateTime.now(kst);
+        OffsetDateTime now = OffsetDateTime.now(reportClock.withZone(KST));
         int thisMonthLogs = 0;
         int doneCount = 0;
         int ratingCount = 0;
@@ -165,9 +220,8 @@ public class AnalyticsService {
 
         for (WatchLogEntity log : logs) {
             OffsetDateTime watchedAt = log.getWatchedAt();
-            LocalDate watchedDate = watchedAt.atZoneSameInstant(kst).toLocalDate();
-            if (watchedAt.atZoneSameInstant(kst).getYear() == now.getYear() && 
-                watchedAt.atZoneSameInstant(kst).getMonthValue() == now.getMonthValue()) {
+            LocalDate watchedDate = watchedAt.atZoneSameInstant(KST).toLocalDate();
+            if (watchedDate.getYear() == today.getYear() && watchedDate.getMonthValue() == today.getMonthValue()) {
                 thisMonthLogs += 1;
                 if (log.getTitle() != null && log.getTitle().getGenres() != null) {
                     for (String genre : log.getTitle().getGenres()) {
@@ -210,7 +264,7 @@ public class AnalyticsService {
         }
 
         Streak streak = calculateStreak(activeDays, now.toLocalDate());
-        LocalDate lastLoggedDate = lastLoggedAt == null ? null : lastLoggedAt.atZoneSameInstant(kst).toLocalDate();
+        LocalDate lastLoggedDate = lastLoggedAt == null ? null : lastLoggedAt.atZoneSameInstant(KST).toLocalDate();
         int daysSinceLastLog = lastLoggedDate == null ? 0 : Math.max(0, (int) ChronoUnit.DAYS.between(lastLoggedDate, today));
         TopCount monthlyTopGenre = topCount(monthlyGenreCounts);
 
@@ -235,7 +289,7 @@ public class AnalyticsService {
                 continueSeriesLog == null ? null : continueSeriesLog.getTitle().getName(),
                 continueSeriesLog == null ? null : continueSeriesLog.getSeasonNumber(),
                 continueSeriesLog == null ? null : continueSeriesLog.getEpisodeNumber(),
-                buildSeasonalRecap(logs, kst, today)
+                buildSeasonalRecap(logs, now, YEAR_END_RECAP_KEY.equals(requestedRecap))
         );
     }
 
@@ -243,27 +297,33 @@ public class AnalyticsService {
         return !today.isBefore(H1_RECAP_VISIBLE_FROM) && today.isBefore(H1_RECAP_VISIBLE_UNTIL);
     }
 
-    private SeasonalRecapDto buildSeasonalRecap(List<WatchLogEntity> logs, ZoneId zone, LocalDate today) {
-        if (!isH1RecapVisible(today)) return null;
+    private SeasonalRecapDto buildSeasonalRecap(
+            List<WatchLogEntity> logs, OffsetDateTime now, boolean supportsYearEndRecap
+    ) {
+        LocalDate today = now.toLocalDate();
+        boolean yearEnd = supportsYearEndRecap && !now.isBefore(yearEndRecapVisibleFrom)
+                && now.isBefore(YEAR_END_RECAP_VISIBLE_UNTIL);
+        if (!yearEnd && !isH1RecapVisible(today)) return null;
 
         LocalDate start = LocalDate.of(2026, 1, 1);
         LocalDate endExclusive = LocalDate.of(2026, 7, 1);
+        if (yearEnd) {
+            endExclusive = today.isBefore(YEAR_END_RECAP_RECORDS_UNTIL)
+                    ? today.plusDays(1)
+                    : YEAR_END_RECAP_RECORDS_UNTIL;
+        }
+        List<WatchLogEntity> recapLogs = recapLogs(logs, start, endExclusive, yearEnd);
+        if (recapLogs.isEmpty()) return null;
+
         Map<String, Integer> typeCounts = new HashMap<>();
         Map<String, Integer> placeCounts = new HashMap<>();
         Map<String, Integer> occasionCounts = new HashMap<>();
-        Map<UUID, PosterAccumulator> posterCounts = new HashMap<>();
-        int total = 0;
+        Map<UUID, PosterAccumulator> posterCounts = yearEnd ? new LinkedHashMap<>() : new HashMap<>();
         int doneCount = 0;
         int noteCount = 0;
 
-        for (WatchLogEntity log : logs) {
-            OffsetDateTime watchedAt = log.getWatchedAt();
-            if (watchedAt == null) continue;
-            LocalDate watchedDate = watchedAt.atZoneSameInstant(zone).toLocalDate();
-            if (watchedDate.isBefore(start) || !watchedDate.isBefore(endExclusive)) continue;
-
-            total += 1;
-            if (log.getStatus() != null && "DONE".equals(log.getStatus().name())) {
+        for (WatchLogEntity log : recapLogs) {
+            if (log.getStatus() == Status.DONE) {
                 doneCount += 1;
             }
             if (log.getNote() != null && !log.getNote().trim().isEmpty()) {
@@ -282,22 +342,51 @@ public class AnalyticsService {
             accumulatePoster(posterCounts, log);
         }
 
-        if (total == 0) return null;
-
-        List<SeasonalRecapPosterDto> posters = topPosters(posterCounts);
+        if (yearEnd) {
+            for (TitleType type : TitleType.values()) {
+                typeCounts.putIfAbsent(type.name(), 0);
+            }
+        }
+        int total = recapLogs.size();
 
         return new SeasonalRecapDto(
-                "2026-H1",
+                yearEnd ? YEAR_END_RECAP_KEY : "2026-H1",
                 start.toString(),
                 endExclusive.minusDays(1).toString(),
                 total,
-                topKey(typeCounts),
-                topKey(placeCounts),
-                topKey(occasionCounts),
+                yearEnd ? topCount(typeCounts).label() : topKey(typeCounts),
+                yearEnd ? topCount(placeCounts).label() : topKey(placeCounts),
+                yearEnd ? topCount(occasionCounts).label() : topKey(occasionCounts),
                 pct(doneCount, total),
                 pct(noteCount, total),
-                posters
+                yearEnd ? takePosters(posterCounts.values().stream()) : topPosters(posterCounts),
+                yearEnd ? Map.copyOf(typeCounts) : null
         );
+    }
+
+    private List<WatchLogEntity> recapLogs(
+            List<WatchLogEntity> logs, LocalDate start, LocalDate endExclusive, boolean yearEnd
+    ) {
+        Stream<WatchLogEntity> datedLogs = logs.stream().filter(log -> {
+            OffsetDateTime watchedAt = log.getWatchedAt();
+            if (watchedAt == null) return false;
+            LocalDate watchedDate = watchedAt.atZoneSameInstant(KST).toLocalDate();
+            return !watchedDate.isBefore(start) && watchedDate.isBefore(endExclusive);
+        });
+        if (!yearEnd) return datedLogs.toList();
+        return datedLogs
+                .filter(log -> log.getStatus() == Status.DONE || log.getStatus() == Status.IN_PROGRESS)
+                .sorted(YEAR_END_POSTER_ORDER)
+                .toList();
+    }
+
+    private static double positiveRating(WatchLogEntity log) {
+        double rating = log.getRating() == null ? 0 : log.getRating().doubleValue();
+        return rating >= 3 ? rating : 0;
+    }
+
+    private static long watchedAtMillis(WatchLogEntity log) {
+        return log.getWatchedAt().toInstant().toEpochMilli();
     }
 
     private void accumulatePoster(Map<UUID, PosterAccumulator> posterCounts, WatchLogEntity log) {
@@ -326,8 +415,11 @@ public class AnalyticsService {
     }
 
     private List<SeasonalRecapPosterDto> topPosters(Map<UUID, PosterAccumulator> posterCounts) {
-        return posterCounts.values().stream()
-                .sorted(this::comparePoster)
+        return takePosters(posterCounts.values().stream().sorted(this::comparePoster));
+    }
+
+    private List<SeasonalRecapPosterDto> takePosters(Stream<PosterAccumulator> postersInPriorityOrder) {
+        return postersInPriorityOrder
                 .limit(6)
                 .map(item -> new SeasonalRecapPosterDto(
                         item.titleId,
