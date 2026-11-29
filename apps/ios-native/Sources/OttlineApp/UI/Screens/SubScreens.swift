@@ -1183,11 +1183,11 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
     GuideArticleItem(
         slug: "multi-device-sync-without-login",
         titleKo: "회원가입 없이 여러 기기 연결하기",
-        titleEn: "Sync devices with a pairing code (no login)",
-        summaryKo: "연결 코드 하나로 웹·iOS·Android 기록 이어보기",
-        summaryEn: "Carry one timeline across Web, iOS, and Android via code",
-        bodyKo: "나의 공간에서 발급된 기록 연결 코드를 다른 기기에 입력하면 기존 기록이 하나로 합쳐지고 실시간으로 동기화됩니다.",
-        bodyEn: "Open My Space on any device to view or enter your connection code and merge records onto one shared timeline."
+        titleEn: "Sync devices with a record connection code (no login)",
+        summaryKo: "기록 연결 코드 하나로 웹·iPhone·iPad·Mac·Android·Windows 이어보기",
+        summaryEn: "Carry one timeline across Web, iPhone, iPad, Mac, Android, and Windows",
+        bodyKo: "내 공간에서 발급된 기록 연결 코드를 다른 기기에 입력하면 기존 기록이 하나로 합쳐지고 실시간으로 동기화됩니다.",
+        bodyEn: "Open My Space on any device to view or enter your record connection code and merge records onto one shared timeline."
     )
 ]
 
@@ -1324,7 +1324,7 @@ public struct GuideInfoScreen: View {
         infoCard(
             title: OttlineStrings.tr("한 손 수첩처럼 가벼운 기록장", "A pocket notebook for stories", locale: locale),
             body: OttlineStrings.tr(
-                "ottline은 오늘 본 영화·시리즈·책과 그날의 순간을 조용히 모아두는 개인 기록 서비스입니다. 로그인이나 별점 부담 없이 바로 남기고, 연결 코드 하나로 어떤 기기에서든 이어볼 수 있어요.",
+                "ottline(오티티라인)은 오늘 본 영화·시리즈·책과 그날의 순간을 조용히 모아두는 개인 기록 서비스입니다. 로그인이나 별점 부담 없이 바로 남기고, 기록 연결 코드 하나로 어떤 기기에서든 이어볼 수 있어요.",
                 "ottline is a calm personal notebook for movies, series, and books you want to remember—no account wall or star-rating pressure.",
                 locale: locale
             )
@@ -1338,11 +1338,11 @@ public struct GuideInfoScreen: View {
             let channels: [(String, String, String?)] = [
                 ("Web / PWA", "https://ottline.app", "https://ottline.app"),
                 ("Android (Google Play)", "app.ottline", "https://play.google.com/store/apps/details?id=app.ottline"),
-                ("iOS (App Store)", "ottline", "https://apps.apple.com/app/ottline/id6780318110"),
-                ("Windows (Microsoft Store)", "On the Timeline", nil),
+                ("iPhone · iPad (App Store)", "ottline", "https://apps.apple.com/app/ottline/id6780318110"),
+                ("macOS (Mac App Store)", "ottline", "https://apps.apple.com/app/id6780318110?platform=mac"),
+                ("Windows (Microsoft Store)", "ottline", "https://apps.microsoft.com/detail/9NSVNZGDMGF5"),
                 (OttlineStrings.tr("브라우저 확장", "Browser Extensions", locale: locale), "Chrome · Edge · Whale", nil),
-                (OttlineStrings.tr("토스 미니앱", "Toss Mini App", locale: locale), OttlineStrings.tr("내 OTT 타임라인", "My OTT Timeline", locale: locale), nil),
-                ("ChatGPT", OttlineStrings.tr("준비 중", "Coming soon", locale: locale), nil)
+                (OttlineStrings.tr("토스 미니앱", "Toss Mini App", locale: locale), OttlineStrings.tr("내 OTT 타임라인", "My OTT Timeline", locale: locale), nil)
             ]
 
             VStack(spacing: 0) {
@@ -1418,7 +1418,7 @@ public struct GuideInfoScreen: View {
         let sections: [(String, String)] = [
             (
                 OttlineStrings.tr("수집 항목 최소화 (무로그인)", "Minimal data, no account required", locale: locale),
-                OttlineStrings.tr("이메일, 전화번호, 실명을 요구하지 않습니다. 기기 식별자, 임의 생성 사용자 ID, 연결 코드, 사용자가 남긴 작품·감상·문의 내용만 저장합니다.", "No email or phone number is collected. Only anonymous device/user IDs, pairing codes, and records you save are stored.", locale: locale)
+                OttlineStrings.tr("이메일, 전화번호, 실명을 요구하지 않습니다. 기기 식별자, 임의 생성 사용자 ID, 기록 연결 코드, 사용자가 남긴 작품·감상·문의 내용만 저장합니다.", "No email or phone number is collected. Only anonymous device/user IDs, record connection codes, and records you save are stored.", locale: locale)
             ),
             (
                 OttlineStrings.tr("미래의 타임라인(OpenAI) 안내", "Future Timeline & OpenAI processing", locale: locale),

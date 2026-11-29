@@ -918,15 +918,24 @@ public struct MacGuideInfoView: View {
             ),
             (
                 "03", "apple.logo",
-                isEn ? "iOS app" : "iOS 앱",
-                isEn ? "Install from the App Store and continue the same records and timeline on iPhone."
-                     : "App Store에서 설치해 iPhone에서도 같은 기록 흐름과 타임라인을 이어갈 수 있어요.",
+                isEn ? "iPhone & iPad app" : "iPhone · iPad 앱",
+                isEn ? "Install from the App Store and continue the same records and timeline on iPhone and iPad."
+                     : "App Store에서 설치해 iPhone과 iPad에서도 같은 기록 흐름과 타임라인을 이어갈 수 있어요.",
                 isEn ? "Download ottline on the App Store" : "App Store에서 ottline 설치",
                 isEn ? "https://apps.apple.com/us/app/ottline/id6780318110" : "https://apps.apple.com/kr/app/ottline/id6780318110",
                 nil
             ),
             (
-                "04", "desktopcomputer",
+                "04", "macbook",
+                isEn ? "macOS app" : "macOS 앱",
+                isEn ? "Record and revisit movies, series, and books on Mac with desktop and Notification Center widgets, ⌘N quick entry, and your record connection code."
+                     : "Mac에서도 영상과 책을 기록하고 돌아보세요. 데스크톱·알림 센터 위젯과 ⌘N 빠른 기록을 지원하고, 기록 연결 코드로 다른 기기의 기록을 이어 쓸 수 있어요.",
+                isEn ? "Download on the Mac App Store" : "Mac App Store에서 받기",
+                isEn ? "https://apps.apple.com/us/app/id6780318110?platform=mac" : "https://apps.apple.com/kr/app/id6780318110?platform=mac",
+                nil
+            ),
+            (
+                "05", "desktopcomputer",
                 isEn ? "Windows app" : "Windows 앱",
                 isEn ? "The native Windows app keeps your records on your device for offline viewing. Use Windows 11 widgets or Ctrl+Shift+O to start a record, and connect your existing OTT watch history with your record connection code."
                      : "기기에 기록을 보관해 오프라인에서도 꺼내 볼 수 있는 Windows 네이티브 앱이에요. Windows 11 위젯과 Ctrl+Shift+O로 빠르게 기록하고, 기록 연결 코드로 기존 OTT 시청 기록도 이어가요.",
@@ -935,21 +944,13 @@ public struct MacGuideInfoView: View {
                 nil
             ),
             (
-                "05", "wallet.pass",
+                "06", "wallet.pass",
                 isEn ? "Toss in-app" : "토스 인앱",
                 isEn ? "Open your OTT timeline directly inside Toss without installing another app."
                      : "내 OTT 타임라인을 앱 설치 없이 토스에서 바로 열 수 있어요.",
                 isEn ? "Open in Toss" : "토스에서 열기",
                 "https://minion.toss.im/XYvjpUB2",
                 nil
-            ),
-            (
-                "06", "sparkles",
-                isEn ? "ChatGPT connection" : "ChatGPT 연결",
-                isEn ? "A read-only ChatGPT connection is still in preparation for bringing recent records into the conversation."
-                     : "ChatGPT 대화에 최근 기록을 불러오는 읽기 전용 연결을 준비 중이에요.",
-                nil, nil,
-                isEn ? "Coming soon" : "준비 중"
             )
         ]
 
@@ -960,8 +961,8 @@ public struct MacGuideInfoView: View {
                     .font(OttlineFont.bold(28))
                     .foregroundStyle(palette.ink)
                 Text(isEn
-                     ? "ottline helps you keep OTT watch history from services like Netflix, TVING, and Disney+, along with films, series, and books, on your own timeline. Start on the web without signing up, then continue on the installable PWA, Android app, iOS app, Windows app, macOS app, or Toss in-app mini app."
-                     : "ottline은 넷플릭스, 티빙, 디즈니+ 같은 OTT의 시청 기록과 영화·시리즈·책 감상 기록을 빠르게 남겨 내 타임라인에 모으는 서비스예요. 번거로운 가입 없이 바로 시작하고, 웹·PWA·Android·iOS·Windows·macOS·토스 인앱에서도 같은 기록을 이어볼 수 있어요.")
+                     ? "ottline helps you keep OTT watch history from services like Netflix, TVING, and Disney+, along with films, series, and books, on your own timeline. Start on the web without signing up, then continue on the installable PWA, Android app, iPhone and iPad app, macOS app, Windows app, or Toss in-app mini app."
+                     : "ottline(오티티라인)은 넷플릭스, 티빙, 디즈니+ 같은 OTT의 시청 기록과 영화·시리즈·책 감상 기록을 빠르게 남겨 내 타임라인에 모으는 서비스예요. 번거로운 가입 없이 바로 시작하고, 웹·PWA·Android·iPhone·iPad·macOS·Windows·토스 인앱에서도 같은 기록을 이어볼 수 있어요.")
                     .font(OttlineFont.regular(15.5))
                     .foregroundStyle(palette.mutedInk)
                     .lineSpacing(6)
@@ -1425,7 +1426,7 @@ public struct MacGuideInfoView: View {
         let s1 = isEn
             ? [
                 "Record data: Title, type, genres, watching or reading status, feeling, note, date, platform, place or occasion, season and episode",
-                "Sync data: Internal account and client identifiers used for pairing and synchronization",
+                "Sync data: Internal account and client identifiers used for record connection and synchronization",
                 "Recommendation data: Suggested titles and reasons, excluded titles, daily usage counts and request status",
                 "Service usage data: Session identifier, feature events, initial landing path, referring origin, and UTM source, medium, campaign, term, and content",
                 "Environment data: Device, browser, OS, and PWA or native app installation status"

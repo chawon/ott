@@ -581,6 +581,40 @@ final class OttlineCoreTests: XCTestCase {
         XCTAssertTrue(payloadKo.contentDescription.contains("교보문고"))
         XCTAssertTrue(payloadKo.contentDescription.contains("역사적 배경"))
         XCTAssertTrue(payloadKo.keywords.contains("정명섭"))
+        XCTAssertTrue(payloadKo.keywords.contains("ottline"))
+        XCTAssertTrue(payloadKo.keywords.contains("오티티라인"))
+        XCTAssertTrue(payloadKo.keywords.contains("오티티 라인"))
+        XCTAssertTrue(payloadKo.keywords.contains("오트라인"))
+        let ottlineIdx = try XCTUnwrap(payloadKo.keywords.firstIndex(of: "오티티라인"))
+        let legacyIdx = try XCTUnwrap(payloadKo.keywords.firstIndex(of: "오트라인"))
+        XCTAssertLessThan(ottlineIdx, legacyIdx)
+
+        let payloadEn = SpotlightIndexManager.makePayload(for: normalLog, locale: "en")
+        XCTAssertTrue(payloadEn.keywords.contains("ottline"))
+        XCTAssertTrue(payloadEn.keywords.contains("오티티라인"))
+        XCTAssertTrue(payloadEn.keywords.contains("오티티 라인"))
+
+        let brandKo = SpotlightIndexManager.makeBrandEntryPayload(locale: "ko")
+        XCTAssertEqual(brandKo.uniqueIdentifier, SpotlightIndexManager.brandUniqueIdentifier)
+        XCTAssertNil(SpotlightIndexManager.parseTitleId(from: brandKo.uniqueIdentifier))
+        XCTAssertEqual(brandKo.title, "ottline")
+        XCTAssertTrue(brandKo.contentDescription.contains("오티티라인"))
+        XCTAssertTrue(brandKo.keywords.contains("오티티라인"))
+        XCTAssertTrue(brandKo.keywords.contains("오티티 라인"))
+
+        let brandEn = SpotlightIndexManager.makeBrandEntryPayload(locale: "en")
+        XCTAssertEqual(brandEn.title, "ottline")
+        XCTAssertTrue(brandEn.keywords.contains("오티티라인"))
+        XCTAssertTrue(brandEn.keywords.contains("movie log"))
+
+        // Validate approved App Store Connect KR/US keyword UTF-8 byte limits (<= 100 bytes each, #187)
+        let ascKeywordsKo = "오티티라인,오티티,시청기록,감상기록,독서노트,북로그,시리즈,타임라인"
+        let ascKeywordsEn = "diary,tracker,reading,journal,series,episode,watchlist,film,bookshelf,timeline,widget,notes,media"
+        XCTAssertEqual(ascKeywordsKo.utf8.count, 97)
+        XCTAssertLessThanOrEqual(ascKeywordsKo.utf8.count, 100)
+        XCTAssertEqual(ascKeywordsEn.utf8.count, 97)
+        XCTAssertLessThanOrEqual(ascKeywordsEn.utf8.count, 100)
+        XCTAssertFalse(ascKeywordsEn.split(separator: ",").contains("watch"))
 
         let spoilerLog = WatchLog(
             id: "spot-2",
