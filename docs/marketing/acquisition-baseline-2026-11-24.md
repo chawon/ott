@@ -46,7 +46,7 @@
 
 > 11월 28일 마케팅 점검에서 영문 `ottline`은 조사한 Apple·Google Play·Microsoft·Chrome 검색 결과의 첫 번째에 나왔다. 한국 스토어에서 `오티티라인`을 검색했을 때 같은 채널에서 우리 앱을 찾지 못했다. Mac의 띄어쓰기형 `오티티 라인` 조회는 403으로 끝났고, Edge·Whale의 한글 검색 순위는 미확인이다. Web·API 운영 버전은 `33942ae`, Windows 공개 버전은 `2.0.3.0`이다. [채널별 측정 범위와 문구 초안](store-search-visibility-and-ko-brand-aso-2026-11-28.md) · [실행 이슈 #187](https://github.com/chawon/ott/issues/187)
 >
-> **2026-11-29 검색 콘솔 기준선 취합 보충**: Google Search Console(최근 3개월)과 네이버 서치어드바이저 실측 기준선을 비공개 [기준선 카드 `313863452`](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313863452)에 취합했다(Bing Webmaster Tools는 미확보 유지). 한국어 실제 클릭은 `영화·드라마` + `시청/독서 기록 앱`·`비공개 통합 기록` 의도에 집중되고, `/about`·`/guide`·`/guide/ott-watch-log`·`/guide/book-log`의 제목 불일치 및 외부 백링크 공백이 핵심 병목으로 확인됐다. 웹 `<title>`·메타 수술·신규 가이드 2편 초안과 외부 채널 시딩 원고는 [검색 SEO 개선안 및 외부 시딩 실행안 (`2026-11-29`)](search-seo-and-seeding-playbook-2026-11-29.md) · [#190](https://github.com/chawon/ott/issues/190)에 정리했다.
+> **2026-11-29 검색 콘솔 기준선 취합 보충**: Google Search Console(최근 3개월)과 네이버 서치어드바이저 실측 기준선을 비공개 [기준선 카드 `313863452`](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313863452)에 취합했다(Bing Webmaster Tools는 미확보 유지). 한국어 가이드 가운데서는 `/guide/movie-series-log`에서 클릭이 가장 많이 관찰됐고(사이트 전체에서는 `/`·`/about` 클릭도 함께 발생), 실제 유입 검색어에서는 `영화·드라마` + `시청/독서 기록 앱`·`비공개 통합 기록` 의도가 두드러졌다. `/about`·`/guide`·`/guide/ott-watch-log`·`/guide/book-log`의 제목·설명 보강, 본문 어휘 정리, 외부 링크 확보가 클릭·순위에 미치는 영향은 [#190](https://github.com/chawon/ott/issues/190) 및 후속 외부 실험에서 **전후 비교로 검증할 가설**로 두며, 상세 실행안은 [검색 SEO 개선안 및 외부 시딩 실행안 (`2026-11-29`)](search-seo-and-seeding-playbook-2026-11-29.md)에 정리했다.
 
 ### 2-2. 사이트 진입 이후 · 첫 기록 · 반복 이용 · 다중 기기
 
