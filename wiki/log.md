@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-11-29 Apple `2.0.1 (28)` 코드의 iOS·iPadOS 시뮬레이터 운영 API 실검증
+
+`main` `e333197`(Apple `2.0.1 (28)` 배포 커밋 `5567dd5`/`49e62c3`과 diff `0`줄)에서 `OttlineTests` 20/20(`iPhone 17 Pro`, `iOS 26.3`)·`OttlineMacTests` 6/6(`macOS 15.8.3`) 통과를 재확인하고, `iPhone 17 Pro`·`iPad Pro 11-inch (M5)`(`iPadOS 26.3`) 시뮬레이터에서 실제 운영 API(`https://ottline.app`) 대상 격리 테스트 4종(총 8/8)과 실행 UI 스크린샷을 검증했다. `#163` 오프라인 계정 삭제 실패(KO/EN) 시 로컬 2건·`outbox`·세션·서버(`200`) 보존 및 온라인 재시도 `200` 초기화·`401` 정리(`#147` `iOS App/iOS`·`iPad App/iPadOS` 포함), `#22`/`#27` 한·영 `함께` `/api/curated-contents` 호출 `0`건·큐레이터 미노출·iPad 2단 직접 링크 선택 일치, `#13`(`#142`) 생성 중 단절 복구(`quota.used 0→1`, 6건, EN `hasBatch=false`), `#2`/`#171` 구 Expo `1.0.4 (24)` 마이그레이션·과거 시각 오프라인 편집의 페어링 기기 증분 수신까지 모두 통과했고 합성 계정은 전량 삭제(`401`)했다. 시뮬레이터는 공개 App Store 바이너리 설치를 대체할 수 없으므로 실기기 스토어 설치판 확인은 `#163` 및 각 카드의 `검증` 상태로 계속 추적한다. [삭제 검증 #163](https://github.com/chawon/ott/issues/163#issuecomment-7248092045) · [후속 작업](../docs/changes/v2-follow-up.md#ios--ipados--macos-201-28-후속-통합-반영-2026-11-23)
+
 ## 2026-11-28 Windows 공개판과 기존 설치판 업데이트 확인
 
 한국·미국 Microsoft Store에 x64·arm64 `2.0.3.0`이 공개됐고, 본부 ARM64 기기의 기존 Store 설치판도 `2.0.3.0`이었다. 월간 달력 착수 전에 Windows의 기록·이력 보존과 교차 동기화, Apple의 계정 삭제 실패 후 재시도 결과를 확인한다. [스토어 근거](pages/platforms/ms-store.md) · [본부 착수 조건](../docs/changes/next-cycle-proposal-2026-11-22.md)
