@@ -56,14 +56,14 @@
   - 연말(12월~1월 초)은 한 해 동안 보고 읽은 작품을 돌아보고 공유하려는 수요가 집중되지만, 기존 `seasonalRecap` 코드는 **상반기(`2026-H1`) 날짜·집계 구간·문구에 묶여 있어 단순 날짜 상수 변경만으로는 연말판을 열 수 없다.**
   - **연말판을 위해 플랫폼별로 실제로 필요한 작업 비교**:
     - **API ([`AnalyticsService.java:242-250`](../../apps/api/src/main/java/com/watchlog/api/service/AnalyticsService.java#L242-L250))**: 현재 노출 기간이 `7월`로 고정돼 있고 집계 구간도 `1~6월`(`2026-01-01 ~ 06-30`)로 하드코딩돼 있으며 `WISHLIST`도 건수에 합산한다 → **새 연말 키 분리, 2026 연간 집계(`12월: 1/1~조회일`, `1월: 1/1~12/31`), `WISHLIST` 제외 및 구버전 일반 리포트 호환 작업([API #195](https://github.com/chawon/ott/issues/195))이 필요**하다.
-    - **Web/PWA ([`report.ts:5-13,368-413`](../../apps/web/lib/report.ts#L5-L13) · [`me/report/page.tsx:62,183-208`](../../apps/web/app/%5Blocale%5D/me/report/page.tsx#L183-L208) · [`SeasonalRecapNotice.tsx`](../../apps/web/components/SeasonalRecapNotice.tsx))**: 클라이언트에서도 7월 날짜를 직접 검사한 뒤 상반기 제목·문구·메모 작성률(`noteFillPct`)로 즉시 카드를 생성한다 → **연말 기간·로컬 fallback 정합, `0건→기록 남기기→1건 카드` 진입 흐름, 새 연말 카드 문구(`ottline.app · 오티티라인` 한국어 서명 포함) 및 공유 전 `장소·상황` 선택 미리보기 구현([Web #196](https://github.com/chawon/ott/issues/196))이 필요**하다.
+    - **Web/PWA ([`report.ts:5-13,368-413`](../../apps/web/lib/report.ts#L5-L13) · [`me/report/page.tsx:62,183-208`](../../apps/web/app/%5Blocale%5D/me/report/page.tsx#L183-L208) · [`SeasonalRecapNotice.tsx`](../../apps/web/components/SeasonalRecapNotice.tsx))**: 클라이언트에서도 7월 날짜를 직접 검사한 뒤 상반기 제목·문구·메모 작성률(`noteFillPct`)로 즉시 카드를 생성한다 → **연말 기간·로컬 fallback 정합, `0건→기록 남기기→1건 카드` 진입 흐름, `스타일 B(시네마 필름)`·`스타일 C(오픈 엽서 & 티켓)` 2종 선택 카드(공식 `ottline` 로고 + 하단 한글 `오티티라인` 단독 서명, `ottline.app` 중복 제외) 및 공유 전 `장소·상황` 선택 미리보기 구현([Web #196](https://github.com/chawon/ott/issues/196))이 필요**하다.
     - **Android ([`SubScreens.kt:158-168`](../../apps/android-native/app/src/main/java/app/ottline/ui/screens/SubScreens.kt#L158-L168)) · iPhone·iPad ([`DomainHelpers.swift:847`](../../apps/apple-core/Sources/OttlineCore/Domain/DomainHelpers.swift#L847) · [`SubScreens.swift:49-52`](../../apps/ios-native/Sources/OttlineApp/UI/Screens/SubScreens.swift#L49-L52))**: 스토어 공개판 앱이 클라이언트에서 7월 노출 여부를 직접 검사해 서버 값을 비우고 상반기 탭·카드 문구를 사용한다 → **동시 출시를 하려면 Android·iOS 신규 앱 수정·빌드·Google Play 및 App Store 심사·공개 일정까지 모두 포함**해야 한다 *(macOS [`MacReportView`](../../apps/macos-native/Sources/OttlineMacApp/UI/MacMySpaceAndDialogs.swift#L855)와 Windows [`PersonalReportBuilder`](../../apps/windows-native/src/Ottline.Core/Domain/DomainHelpers.cs#L522)는 시즌 리캡 UI·서버 리포트 미연동 상태다)*.
 - **인접 서비스 관찰 사실 vs ottline 확정 방향**:
   - *관찰 사실*: Letterboxd·Trakt·독서 기록 앱들은 연말 결산 공유 이미지를 제공하나 매체별로 분절돼 있다([경쟁 리서치](../research/competitor-landscape-2026-11.md)).
   - *확정 방향 (`#194`)*: 스토어 심사 지연 없이 12월 적기를 맞추기 위해 **API + Web/PWA 선행 안**을 채택한다. 2026년 감상·독서 기록 **1건부터** 연말 카드를 만들고, 기록이 없는 신규 방문자는 작품 하나를 직접 **`기록 남기기`**로 저장한 뒤 참여한다(`3~6편` 동시 선택 화면은 후속 후보로 분리).
 - **기대 사용자 경험과 프라이버시 경계**:
-  - 채점형 비율(`noteFillPct`)은 제외하고 포스터·표지와 작품 제목을 중심에 둔다.
-  - **당사자 선택 공유**: 외부 `공유 카드`에 담을 **`장소·상황`은 공유 전 미리보기에서 당사자가 직접 포함 여부를 선택**할 수 있게 한다. 비공개 메모·`기록 연결 코드`·식별자는 이미지와 링크에서 제외하며, 한국어 카드 서명은 `ottline.app · 오티티라인`, 영어는 `ottline.app`을 쓴다([마케팅 #197](https://github.com/chawon/ott/issues/197)).
+  - 채점형 비율(`noteFillPct`)은 제외하고, 공유 미리보기에서 **`스타일 B(시네마 필름)`과 `스타일 C(오픈 엽서 & 티켓)` 2종 중 선택**할 수 있게 한다(`시안 A`는 여백 과다로 제외).
+  - **당사자 선택 공유 및 서명**: 외부 `공유 카드`에 담을 **`장소·상황`은 공유 전 미리보기에서 당사자가 직접 포함 여부를 선택**할 수 있게 한다. 비공개 메모·`기록 연결 코드`·식별자는 이미지와 링크에서 제외하며, 공식 `ottline` 로고와 중복되는 `ottline.app`은 빼고 한국어 하단 서명은 **`오티티라인`**만 남긴다([상세 변경안](year-end-recap-2026-11-29.md) · [마케팅 #197](https://github.com/chawon/ott/issues/197)).
 - **탐색·성공 지표 (현재 `미측정`)**:
   - 기존 기록 보유자의 연말 결산 열람·`공유 카드` 저장/공유 수, `0건` 진입자의 첫 기록(`기록 남기기`) 후 카드 생성 수, 캠페인 허용 UTM 경유 웹 방문 세션과 첫 기록 완료 세션을 분리 측정한다.
 
@@ -172,7 +172,7 @@
 - **결정 내용**:
   - 12월 신규 기능 순서를 **2026 연말 결산·공유 카드([#194](year-end-recap-2026-11-29.md)) → 월간 기록 달력([#176](monthly-calendar-and-recall-2026-11-24.md)) → QR 기기 연결([#165](qr-device-pairing-2026-11-22.md))**로 확정하고, Windows(`#161`)·Apple(`#163`) 안전성 검증은 병행한다.
   - Android·iOS 앱 업데이트 및 스토어 심사 일정을 고려해 **12월에는 API([#195](https://github.com/chawon/ott/issues/195)) + Web/PWA([#196](https://github.com/chawon/ott/issues/196)) 우선 출시**하고 마케팅([#197](https://github.com/chawon/ott/issues/197))이 문구·측정을 병행한다.
-  - 기존 기록 **1건부터** 카드를 만들며, 신규 방문자는 작품 하나를 직접 **`기록 남기기`**로 저장한 뒤 참여한다. 한국어 서명은 `ottline.app · 오티티라인`을 쓰고, 외부에 담을 `장소·상황`은 공유 전에 당사자가 선택한다. 다편(`3~6편`) 동시 선택 온보딩과 상시 `인생 작품 4선`(`B-4`)은 연말 시즌 결과를 본 뒤 별도 판단한다.
+  - 기존 기록 **1건부터** 카드를 만들며, 신규 방문자는 작품 하나를 직접 **`기록 남기기`**로 저장한 뒤 참여한다. 공유 카드는 **`스타일 B(시네마 필름)`·`스타일 C(오픈 엽서 & 티켓)` 2종 선택**으로 제공하고, 로고 `ottline`과의 중복을 피해 하단 서명은 한글 **`오티티라인`**만 남기며, 외부에 담을 `장소·상황`은 공유 전에 당사자가 선택한다. 다편(`3~6편`) 동시 선택 온보딩과 상시 `인생 작품 4선`(`B-4`)은 연말 시즌 결과를 본 뒤 별도 판단한다.
 
 ### 2. `#176`(월간 달력) · `#165`(QR 연결) 이후 중기 백로그 검토 순서
 - **본부 우선 검토 제안 — `A-3` 아껴둔 작품(`보고 싶어요·읽고 싶어요`) 다시 보기**:
