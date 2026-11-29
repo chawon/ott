@@ -5,7 +5,7 @@
 - **작성 역할**: 제품 기획 담당 ([이슈 #158](https://github.com/chawon/ott/issues/158))
 - **입력 근거**: [#157 플랫폼별 1차 감사](../feature-matrix.md) · [#159 경쟁·인접 제품 리서치](../research/competitor-landscape-2026-11.md) · 본부 사용 근거 4종 회신([#158 사용 근거](https://github.com/chawon/ott/issues/158#issuecomment-7077018738)) · [#169 공통 계측 정합성 검증](https://github.com/chawon/ott/issues/169) · [#176 월간 달력 확정 정책](https://github.com/chawon/ott/issues/176#issuecomment-7123200833) · [통계 집계 기준](../realistic-analytics-metrics.md) · [마케팅 운영](../marketing-operations.md)
 
-> **12월 신규 기능은 연말 결산·공유 카드 → 월간 기록 달력 → QR 기기 연결 순서로 진행한다.** 연말 결산은 1단계로 API·Web/PWA부터 공개하고, 2단계로 Android·iPhone/iPad 모바일 앱까지 확장한다. Windows와 Apple의 데이터 안전성 검증은 병행하고, 외부 기록 가져오기는 보류한다. [연말 결산 #194](https://github.com/chawon/ott/issues/194) · [달력 #176](https://github.com/chawon/ott/issues/176) · [QR #165](https://github.com/chawon/ott/issues/165) · [가져오기 #164](https://github.com/chawon/ott/issues/164)
+> **12월 신규 기능은 연말 결산·공유 카드 → 월간 기록 달력 → QR 기기 연결 순서로 진행한다.** 연말 결산은 1단계로 API·Web/PWA부터 공개하고, 2단계로 Android·iPhone/iPad 모바일 앱까지 확장한다. Windows의 데이터 안전성 검증은 병행한다. Apple 공개판 인수는 11월 29일 완료했고, 외부 기록 가져오기는 보류한다. [연말 결산 #194](https://github.com/chawon/ott/issues/194) · [달력 #176](https://github.com/chawon/ott/issues/176) · [QR #165](https://github.com/chawon/ott/issues/165) · [가져오기 #164](https://github.com/chawon/ott/issues/164)
 
 ---
 
@@ -36,7 +36,7 @@
 | 업무 | 추적 위치 | 이번 제안과의 경계 |
 | --- | --- | --- |
 | 2026 연말 결산·공유 카드 | [본부 #194](https://github.com/chawon/ott/issues/194) · [상세 변경안](year-end-recap-2026-11-29.md) · [API #195](https://github.com/chawon/ott/issues/195) · [Web/PWA #196](https://github.com/chawon/ott/issues/196) · [마케팅 #197](https://github.com/chawon/ott/issues/197) | 12월 신규 기능 1순위. 1단계(12월 첫 주 Web 공개) 후 2단계(12월 중순 Android·iPhone/iPad 모바일 앱)로 순차 출시한다. |
-| 공통 데이터 안전성 복구 (병행) | 공개 설치판 검증 중인 [Windows #161](https://github.com/chawon/ott/issues/161)·[Apple #163](https://github.com/chawon/ott/issues/163). 운영 검증을 마친 [API #171](https://github.com/chawon/ott/issues/171)·[Web #162](https://github.com/chawon/ott/issues/162)·[API 및 설치 PWA #182](api-active-log-lists-182-2026-11-26.md) | Windows와 Apple의 남은 인수 결과로 달력 착수를 판단한다. [본부 #158](https://github.com/chawon/ott/issues/158#issuecomment-7183368172) |
+| 공통 데이터 안전성 복구 (병행) | [Windows #161](https://github.com/chawon/ott/issues/161)은 공개 설치판 검증 중이고 [Apple #163](https://github.com/chawon/ott/issues/163#issuecomment-7251997105)은 공개판 검증을 마쳤다. 운영 검증을 마친 [API #171](https://github.com/chawon/ott/issues/171)·[Web #162](https://github.com/chawon/ott/issues/162)·[API 및 설치 PWA #182](api-active-log-lists-182-2026-11-26.md) | 연말 결산 공개와 남은 Windows 인수 결과로 달력 착수를 판단한다. [본부 #158](https://github.com/chawon/ott/issues/158#issuecomment-7183368172) |
 | 공통 계측 정합성 검증 (측정 기반) | [#169](https://github.com/chawon/ott/issues/169) (API 담당 조율 · 공통 · 보통 · 대기) | 첫 기록·기기 연결·다중 기기 실사용 정의와 귀속 검증. **2순위 달력 계측 정합 및 3순위 QR 페어링(`#165`) 효과 측정의 선행 기반** |
 | 월간 달력 기술 검토 (2순위 선행) | [#179](https://github.com/chawon/ott/issues/179)(API 과거 월 조회·계측 검토) · [#180](https://github.com/chawon/ott/issues/180)(Web/PWA 부분 캐시·회상 동작 검토) | 11월 25일 두 기술 검토 완료. 구현 착수 판단은 [#158](https://github.com/chawon/ott/issues/158)에서 추적 |
 | 기존 독립 트랙 | [#142](https://github.com/chawon/ott/issues/142) · [#147](https://github.com/chawon/ott/issues/147) · [#149](https://github.com/chawon/ott/issues/149) · [#155](https://github.com/chawon/ott/issues/155) · 본부 비공개 API 이력 권한 검증 | 각 독립 트랙 유지 (중복 등록 금지) |
@@ -55,7 +55,7 @@
   - Web #162를 `8c8b064`로 배포했다. 기존 설치 PWA에서 실제 서버 충돌 뒤 후속 기록이 한 번 전송됐고, 재시작 후 대기열이 비었다. [운영 인수 완료](https://github.com/chawon/ott/issues/162#issuecomment-7162996402)
   - Windows `2.0.3.0`이 한국·미국 스토어에 공개됐고 본부 ARM64 기기에서도 기존 설치판 업데이트를 확인했다. 남은 조건은 기존 기록·이력 보존과 새 감상이 모바일·웹에 한 번씩 반영되는지 확인하는 것이다. [스토어 근거](../../wiki/pages/platforms/ms-store.md) · [Windows #161](https://github.com/chawon/ott/issues/161#issuecomment-7181905935)
   - API #171에서 페어링 기기의 과거 기록 수신을 검증했다. 11월 26일 API·Web `33942ae`에서 삭제 기록의 목록 제외와 기존 설치 PWA의 미전송 편집 보존까지 검증했다. [API #171](api-sync-delivery-171-2026-11-25.md) · [API·PWA #182](api-active-log-lists-182-2026-11-26.md)
-- **달력 착수 판단.** 기획 #176과 API·Web 기술 검토 #179·#180은 완료됐다. 연말 결산 공개와 Windows #161·Apple #163의 설치판 검증 뒤에 본부가 Web/PWA 1단계 착수 여부를 결정한다. [본부 #158](https://github.com/chawon/ott/issues/158#issuecomment-7183368172)
+- **달력 착수 판단.** 기획 #176과 API·Web 기술 검토 #179·#180은 완료됐다. 연말 결산 공개와 Windows #161의 설치판 검증 뒤에 본부가 Web/PWA 1단계 착수 여부를 결정한다. [본부 #158](https://github.com/chawon/ott/issues/158#issuecomment-7183368172)
 - **상세 기준**: [cross-platform-sync-and-contract-reliability-2026-11-22.md](cross-platform-sync-and-contract-reliability-2026-11-22.md)
 
 ### 선행·병행 측정 기반: 첫 기록·기기 연결 계측 정합성 검증 (`#169`)
