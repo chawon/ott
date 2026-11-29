@@ -41,6 +41,7 @@ import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -347,7 +348,7 @@ class OttlineRepository(
             db.watchLogHistoryDao().upsert(
                 WatchLogHistoryEntity.fromModel(
                     WatchLogHistory(
-                        id = UUID.randomUUID().toString(),
+                        id = "${LOCAL_HISTORY_ID_PREFIX}${UUID.randomUUID()}",
                         logId = logId,
                         recordedAt = now,
                         status = logModel.status,
@@ -915,6 +916,172 @@ class OttlineRepository(
     }
 
     /**
+     * Reads local revision history for [logId] sorted strictly by actual epoch instant descending
+     * so mixed timezone offsets (e.g. local `+09:00` vs server `Z`) never misorder entries.
+     */
+    suspend fun getLocalHistoryForLog(logId: String, limit: Int = 50): List<WatchLogHistory> {
+        return db.watchLogHistoryDao()
+            .getAllByLogId(logId)
+            .map { it.toModel() }
+            .sortedByDescending { RecordDate.parseInstantMillis(it.recordedAt) }
+            .take(limit)
+    }
+
+    /**
+     * Fetches authoritative server revision history and reconciles Room `watch_log_history` for
+     * [logId] without duplicating client-generated local snapshots alongside server-generated UUIDs.
+     *
+     * - When cleanly synced both before and after the remote fetch (with no concurrent local edit),
+     *   atomically replaces Room history for [logId] with server history (also self-healing legacy
+     *   `<= 2.0.6` unprefixed duplicate UUID rows).
+     * - When an in-flight `syncOutbox()` finishes pushing while the first fetch was running,
+     *   performs one immediate re-fetch so a stale pre-push response can never drop or duplicate
+     *   the newly committed revision (even under client/server clock skew).
+     * - When offline/failed/pending local edits remain unpushed, replaces older already-synced rows
+     *   with server history while preserving genuinely unpushed local snapshots on top.
+     */
+    suspend fun reconcileRemoteHistoryForLog(
+        logId: String,
+        limit: Int = 50,
+        remoteLogId: String = logId
+    ): List<WatchLogHistory> {
+        data class SyncSnapshot(
+            val effectiveLogId: String,
+            val titleId: String?,
+            val hadUnsynced: Boolean,
+            val unpushedSinceIso: String?,
+            val updatedAt: String?
+        )
+
+        suspend fun captureSnapshotLocked(targetId: String, fallbackTitleId: String?): SyncSnapshot {
+            val resolvedId = db.watchLogDao().getById(targetId)?.id
+                ?: fallbackTitleId?.let { db.watchLogDao().getActiveByTitleId(it).firstOrNull()?.id }
+                ?: targetId
+            val logEntity = db.watchLogDao().getById(resolvedId)
+            val outboxEntity = db.outboxDao().getByTargetLogId(resolvedId)
+            val unsynced = outboxEntity != null || (logEntity != null && logEntity.syncStatus != "synced")
+            val sinceIso = outboxEntity?.createdAt
+                ?: logEntity?.takeIf { it.syncStatus != "synced" }?.updatedAt
+            return SyncSnapshot(
+                effectiveLogId = resolvedId,
+                titleId = logEntity?.titleId ?: fallbackTitleId,
+                hadUnsynced = unsynced,
+                unpushedSinceIso = sinceIso,
+                updatedAt = logEntity?.updatedAt
+            )
+        }
+
+        val before = saveMutex.withLock { captureSnapshotLocked(logId, null) }
+        var remoteHist = api.getLogHistory(remoteLogId, limit)
+
+        var effectiveHadUnsyncedBefore = before.hadUnsynced
+        var effectiveUpdatedAtBefore = before.updatedAt
+        var effectiveUnpushedSinceBefore = before.unpushedSinceIso
+
+        if (before.hadUnsynced) {
+            val mid = saveMutex.withLock { captureSnapshotLocked(logId, before.titleId) }
+            if (!mid.hadUnsynced) {
+                val refreshed = runCatching {
+                    val fetchId = if (remoteLogId == logId) mid.effectiveLogId else remoteLogId
+                    api.getLogHistory(fetchId, limit)
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                }.getOrNull()
+                if (refreshed != null) {
+                    remoteHist = refreshed
+                    effectiveHadUnsyncedBefore = false
+                    effectiveUpdatedAtBefore = mid.updatedAt
+                    effectiveUnpushedSinceBefore = null
+                }
+            }
+        }
+
+        return saveMutex.withLock {
+            val after = captureSnapshotLocked(logId, before.titleId)
+            val effectiveLogId = after.effectiveLogId
+            val sortedRemote = remoteHist
+                .distinctBy { it.id }
+                .map { it.copy(logId = effectiveLogId) }
+                .sortedByDescending { RecordDate.parseInstantMillis(it.recordedAt) }
+
+            val canReplaceAuthoritatively = !effectiveHadUnsyncedBefore &&
+                !after.hadUnsynced &&
+                after.updatedAt == effectiveUpdatedAtBefore
+
+            if (canReplaceAuthoritatively) {
+                db.watchLogHistoryDao().replaceAllForLog(
+                    logId = effectiveLogId,
+                    entities = sortedRemote.map { WatchLogHistoryEntity.fromModel(it) }
+                )
+                return@withLock sortedRemote.take(limit)
+            }
+
+            val cutoffMs = listOfNotNull(
+                effectiveUnpushedSinceBefore,
+                after.unpushedSinceIso
+            ).map { RecordDate.parseInstantMillis(it) }
+                .filter { it > 0L }
+                .minOrNull() ?: 0L
+
+            val remoteIds = sortedRemote.map { it.id }.toSet()
+            val remoteLatest = sortedRemote.firstOrNull()
+            val remoteLatestMs = remoteLatest?.let { RecordDate.parseInstantMillis(it.recordedAt) } ?: 0L
+            val existingLocal = db.watchLogHistoryDao()
+                .getAllByLogId(effectiveLogId)
+                .map { it.toModel() }
+
+            val unpushedLocal = existingLocal.filter { local ->
+                if (local.id in remoteIds) return@filter false
+                val localMs = RecordDate.parseInstantMillis(local.recordedAt)
+                val isUnpushedCandidate = if (cutoffMs > 0L) {
+                    localMs >= cutoffMs
+                } else {
+                    local.id.startsWith(LOCAL_HISTORY_ID_PREFIX)
+                }
+                if (!isUnpushedCandidate) return@filter false
+
+                val alreadyCommittedInRemote = remoteLatest != null &&
+                    hasSameRevisionSnapshot(local, remoteLatest) &&
+                    (!after.hadUnsynced || (cutoffMs > 0L && remoteLatestMs >= cutoffMs - 5_000L))
+                !alreadyCommittedInRemote
+            }
+
+            val merged = (unpushedLocal + sortedRemote)
+                .distinctBy { it.id }
+                .sortedByDescending { RecordDate.parseInstantMillis(it.recordedAt) }
+
+            db.watchLogHistoryDao().replaceAllForLog(
+                logId = effectiveLogId,
+                entities = merged.map { WatchLogHistoryEntity.fromModel(it.copy(logId = effectiveLogId)) }
+            )
+            merged.take(limit)
+        }
+    }
+
+    internal fun hasSameRevisionSnapshot(a: WatchLogHistory, b: WatchLogHistory): Boolean {
+        val aWatchedMs = RecordDate.parseInstantMillis(a.watchedAt)
+        val bWatchedMs = RecordDate.parseInstantMillis(b.watchedAt)
+        val sameWatchedAt = if (aWatchedMs > 0L && bWatchedMs > 0L) {
+            aWatchedMs == bWatchedMs
+        } else {
+            a.watchedAt == b.watchedAt
+        }
+        return a.status == b.status &&
+            a.rating == b.rating &&
+            a.note?.trim()?.ifEmpty { null } == b.note?.trim()?.ifEmpty { null } &&
+            a.spoiler == b.spoiler &&
+            a.ott?.trim()?.ifEmpty { null } == b.ott?.trim()?.ifEmpty { null } &&
+            a.seasonNumber == b.seasonNumber &&
+            a.episodeNumber == b.episodeNumber &&
+            a.seasonPosterUrl == b.seasonPosterUrl &&
+            a.seasonYear == b.seasonYear &&
+            (a.origin ?: "LOG") == (b.origin ?: "LOG") &&
+            sameWatchedAt &&
+            a.place == b.place &&
+            a.occasion == b.occasion
+    }
+
+    /**
      * One-time / startup self-healing pass for devices that accumulated duplicate local Title or WatchLog
      * rows during earlier 2-step QuickRecord flows. Returns true if any duplicates were consolidated.
      */
@@ -1472,5 +1639,9 @@ class OttlineRepository(
         if (snapshot.isNotEmpty()) {
             snapshot.joinAll()
         }
+    }
+
+    companion object {
+        const val LOCAL_HISTORY_ID_PREFIX = "local:"
     }
 }

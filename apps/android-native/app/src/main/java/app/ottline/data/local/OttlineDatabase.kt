@@ -385,6 +385,9 @@ interface WatchLogHistoryDao {
     @Query("SELECT * FROM watch_log_history WHERE logId = :logId ORDER BY recordedAt DESC LIMIT :limit")
     suspend fun getByLogId(logId: String, limit: Int = 50): List<WatchLogHistoryEntity>
 
+    @Query("SELECT * FROM watch_log_history WHERE logId = :logId")
+    suspend fun getAllByLogId(logId: String): List<WatchLogHistoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchLogHistoryEntity)
 
@@ -393,6 +396,17 @@ interface WatchLogHistoryDao {
 
     @Query("UPDATE watch_log_history SET logId = :newLogId WHERE logId = :oldLogId")
     suspend fun remapLogId(oldLogId: String, newLogId: String)
+
+    @Query("DELETE FROM watch_log_history WHERE logId = :logId")
+    suspend fun deleteByLogId(logId: String)
+
+    @Transaction
+    suspend fun replaceAllForLog(logId: String, entities: List<WatchLogHistoryEntity>) {
+        deleteByLogId(logId)
+        if (entities.isNotEmpty()) {
+            upsertAll(entities)
+        }
+    }
 
     @Query("DELETE FROM watch_log_history")
     suspend fun clearAll()
