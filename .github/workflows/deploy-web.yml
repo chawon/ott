@@ -112,3 +112,11 @@ jobs:
           npm run test:web-accessibility --workspace ott
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-record-save-intent.mjs
           WEB_RUNTIME_URL=http://127.0.0.1:3000 npm run test:store-acquisition-runtime --workspace ott
+          WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-year-end-recap.mjs
+
+      - name: Upload year-end recap card renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: year-end-recap-renders
+          path: /tmp/ottline-year-end-recap/*.png

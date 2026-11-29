@@ -10,6 +10,7 @@ import {
   SHARE_CARD_AVATAR_IMAGE_SCALE,
 } from "@/lib/profile";
 import type { PersonaKey } from "@/lib/types";
+import { renderYearEndShareCard, yearEndShareCard } from "./yearEndCard";
 
 export const runtime = "nodejs";
 
@@ -859,7 +860,18 @@ async function imageDataUrlForShareCard(
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json()) as ShareCardPayload | RecapShareCardPayload;
+  const body = await req.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return new Response("Invalid share card request", { status: 400 });
+  }
+  if (body.cardType === "recap" && body.recapKind === "year-end") {
+    const parsed = yearEndShareCard.safeParse(body);
+    if (!parsed.success) {
+      return new Response("Invalid year-end share card request", { status: 400 });
+    }
+    const locale = new URL(req.url).pathname.startsWith("/en/") ? "en" : "ko";
+    return renderYearEndShareCard(parsed.data, locale, await loadShareCardFonts());
+  }
   if (body.cardType === "recap") {
     return renderRecapShareCard(body);
   }

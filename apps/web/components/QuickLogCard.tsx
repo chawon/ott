@@ -33,6 +33,7 @@ import {
   resolveLogLocal,
   saveLogEdit,
 } from "@/lib/localStore";
+import { recordDateInputKst } from "@/lib/kstDate.mjs";
 import { editedRecordDate, recordDateInput } from "@/lib/recordDate";
 import { recordDisplayYear } from "@/lib/recordMetadata";
 import { syncOutbox } from "@/lib/sync";
@@ -48,6 +49,7 @@ import type {
   TitleSelectSource,
   WatchLog,
 } from "@/lib/types";
+import { yearEndRecordIssue, type YearEndRecapPeriod } from "@/lib/yearEndRecap";
 import {
   OCCASION_LABELS,
   placeOptionsForType,
@@ -160,6 +162,7 @@ export default function QuickLogCard({
   activationTitleSelection,
   initialCatalogTitle,
   highlightedStatus,
+  yearEndPeriod,
   dialogLayout = false,
   onStageChange,
   onDone,
@@ -176,6 +179,7 @@ export default function QuickLogCard({
   activationTitleSelection?: ActivationTitleSelection | null;
   initialCatalogTitle?: TitleSearchItem | null;
   highlightedStatus?: Status | null;
+  yearEndPeriod?: YearEndRecapPeriod;
   dialogLayout?: boolean;
   onStageChange?: (stage: "search" | "status" | "saved" | "edit") => void;
   onDone?: () => void;
@@ -185,6 +189,9 @@ export default function QuickLogCard({
   const tBookshelf = useTranslations("Bookshelf");
   const tCommon = useTranslations("Common");
   const tStatus = useTranslations("Status");
+  const tRecap = useTranslations("YearEndRecap");
+  const dateInput = yearEndPeriod ? recordDateInputKst : recordDateInput;
+  const recordTimeZone = yearEndPeriod ? "Asia/Seoul" : undefined;
   const [contentType, setContentType] = useState<"video" | "book">(
     initialContentType,
   );
@@ -203,7 +210,7 @@ export default function QuickLogCard({
   const [place, setPlace] = useState<Place | "">("");
   const [occasion, setOccasion] = useState<Occasion | "">("");
   const [watchedDate, setWatchedDate] = useState(() =>
-    recordDateInput(new Date().toISOString()),
+    dateInput(new Date().toISOString()),
   );
   const storeImpressionRecord = useRef<string | null>(null);
   const [storeSave, setStoreSave] = useState<{
@@ -245,6 +252,9 @@ export default function QuickLogCard({
       })
     : null;
   const copy = (ko: string, en: string) => (locale === "ko" ? ko : en);
+  const recapRecordIssue = yearEndPeriod && savedRecord
+    ? yearEndRecordIssue(savedRecord, yearEndPeriod)
+    : null;
   const stage = !selected
     ? "search"
     : !localLogId
@@ -753,7 +763,7 @@ export default function QuickLogCard({
         selected.titleId ?? existingTitle?.id ?? safeUUID();
       const newLocalLogId = safeUUID();
 
-      const pickedWatchedAt = editedRecordDate(now, watchedDate);
+      const pickedWatchedAt = editedRecordDate(now, watchedDate, recordTimeZone);
 
       const localLog: WatchLog = {
         id: newLocalLogId,
@@ -842,10 +852,10 @@ export default function QuickLogCard({
       setStatus(clickedStatus);
       setSavedRecord(localLog);
       setStoreSave({ id: newLocalLogId, first: logCountBeforeSave === 0 });
-      setWatchedDate(recordDateInput(localLog.watchedAt));
+      setWatchedDate(dateInput(localLog.watchedAt));
       setEditing(false);
       const logCreateProperties = {
-        entryPoint: "quick_log",
+        entryPoint: yearEndPeriod ? "year_end_recap" : "quick_log",
         titleType: selected.type,
         status: clickedStatus,
         hasRating: false,
@@ -853,11 +863,20 @@ export default function QuickLogCard({
         hasOtt: false,
         isFirstLog: logCountBeforeSave === 0,
       };
-      await trackEvent("log_create", logCreateProperties);
-      if (logCountBeforeSave === 0) {
-        await trackEvent("first_log_create", logCreateProperties);
+      async function trackCreation() {
+        await trackEvent("log_create", logCreateProperties);
+        if (logCountBeforeSave === 0) {
+          await trackEvent("first_log_create", logCreateProperties);
+        }
       }
-      onCreated(localLog);
+      if (yearEndPeriod) {
+        // The recap can open as soon as the transaction has committed.
+        onCreated(localLog);
+        void trackCreation();
+      } else {
+        await trackCreation();
+        onCreated(localLog);
+      }
       const bookshelfEnabled = isKdcBookshelfLocale(locale);
       const classificationPromise =
         bookshelfEnabled && localLog.title.type === "book"
@@ -933,6 +952,7 @@ export default function QuickLogCard({
       const pickedWatchedAt = editedRecordDate(
         current.watchedAt || now,
         watchedDate,
+        recordTimeZone,
       );
 
       const updatedLog: WatchLog = {
@@ -1036,7 +1056,7 @@ export default function QuickLogCard({
     setOttSelect("");
     setPlace("");
     setOccasion("");
-    setWatchedDate(recordDateInput(new Date().toISOString()));
+    setWatchedDate(dateInput(new Date().toISOString()));
     setShareCard(false);
     setShareToDiscussion(false);
   }
@@ -1056,7 +1076,7 @@ export default function QuickLogCard({
       );
       setPlace(savedRecord.place ?? "");
       setOccasion(savedRecord.occasion ?? "");
-      setWatchedDate(recordDateInput(savedRecord.watchedAt));
+      setWatchedDate(dateInput(savedRecord.watchedAt));
       setSelectedSeason(savedRecord.seasonNumber ?? "");
       setSelectedEpisode(savedRecord.episodeNumber ?? "");
       setSeasonPosterUrl(savedRecord.seasonPosterUrl ?? null);
@@ -1083,7 +1103,7 @@ export default function QuickLogCard({
           aria-describedby="record-date-hint"
         />
         <small id="record-date-hint">
-          {copy(
+          {yearEndPeriod?.isJanuary ? tRecap("januaryDateHint") : copy(
             isBookMode ? "읽은 날을 골라주세요." : "본 날을 골라주세요.",
             isBookMode
               ? "Choose the day you read it."
@@ -1391,7 +1411,7 @@ export default function QuickLogCard({
                     "Choose a status, then tap ‘Keep this record’ below. Add the moment only if you like.",
                   )}
                 </p>
-                <details className={styles.context}>
+                <details className={styles.context} open={yearEndPeriod?.isJanuary || undefined}>
                   <summary>
                     {copy("그날의 순간 (선택)", "The moment (optional)")}
                   </summary>
@@ -1404,6 +1424,9 @@ export default function QuickLogCard({
                 <h3>
                   {copy("타임라인에 남겨두었어요.", "Kept on your timeline.")}
                 </h3>
+                {recapRecordIssue ? (
+                  <p className={styles.hint} role="status">{tRecap(recapRecordIssue)}</p>
+                ) : null}
                 <p>
                   {copy(
                     "더 남기고 싶을 때 그날의 순간과 메모를 더해요.",

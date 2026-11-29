@@ -1,4 +1,5 @@
 import type { PersonalReport } from "./report";
+import type { YearEndShareCardPayload } from "./yearEndShare";
 
 export type LogShareCardPayload = {
   cardType?: "log";
@@ -38,7 +39,10 @@ export type RecapShareCardPayload = {
   theme: "default";
 };
 
-export type ShareCardPayload = LogShareCardPayload | RecapShareCardPayload;
+export type ShareCardPayload =
+  | LogShareCardPayload
+  | RecapShareCardPayload
+  | YearEndShareCardPayload;
 
 export type WeeklyRecapShareCopy = {
   title: string;
@@ -78,14 +82,31 @@ export function buildWeeklyRecapSharePayload(
   };
 }
 
-export async function fetchShareCardBlob(payload: ShareCardPayload) {
-  const res = await fetch("/og/share-card", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+export async function fetchShareCardBlob(
+  payload: ShareCardPayload,
+  options?: { locale: string; signal?: AbortSignal },
+) {
+  const res = await fetch(
+    options
+      ? `/${options.locale === "en" ? "en" : "ko"}/og/share-card`
+      : "/og/share-card",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      ...(options && {
+        credentials: "omit",
+        cache: "no-store",
+        signal: options.signal,
+      }),
+    },
+  );
   if (!res.ok) throw new Error("Failed to render share card");
-  return res.blob();
+  const image = await res.blob();
+  if (options && (image.type !== "image/png" || image.size === 0)) {
+    throw new Error("Invalid share card image");
+  }
+  return image;
 }
 
 export async function downloadBlob(blob: Blob, filename: string) {
