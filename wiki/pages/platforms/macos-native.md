@@ -1,6 +1,6 @@
 # macOS 네이티브 v2
 
-2026년 11월 24일 기준 공개 버전은 `2.0.1`이다. macOS 14 이상에서 설치할 수 있다. [Mac App Store](https://apps.apple.com/kr/app/id6780318110?platform=mac)
+2026년 11월 30일 한국·미국 Mac App Store 공개판은 **`2.0.2 (29)`**이다. macOS 14 이상에서 설치할 수 있다. 새로운 스토어 설명을 확인했고, 공개판 실기기에서 Spotlight 브랜드 검색을 이어서 확인한다. [한국 Mac App Store](https://apps.apple.com/kr/app/id6780318110?platform=mac) · [미국 Mac App Store](https://apps.apple.com/us/app/id6780318110?platform=mac) · [2.0.2 제출](https://github.com/chawon/ott/issues/187#issuecomment-7252832171)
 
 [apps/macos-native](../../../apps/macos-native/)에서 1280px 데스크톱 레이아웃(홈·타임라인·2단 함께·2컬럼 작품 상세·내 서가·웹 기준 가이드/소개/FAQ/개인정보/문의함)·인트로 스플래시·상단 메뉴 막대 빠른 기록·Spotlight 검색·온디바이스 즉시 공유 카드를 구현하고, iOS v2와 함께 [apps/apple-core](../../../apps/apple-core/)의 SQLite 저장·Outbox 동기화·2단계 포스터 캐시·미래의 타임라인 복구(`#142`)를 사용한다.
 
@@ -12,7 +12,7 @@
 - `2026-11-22` 사용자가 macOS·iOS·iPadOS 출시 완료를 확인했다. [출시 완료 카드](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313827691). Apple ID 기반 iOS 공개 조회는 Mac 빌드 번호의 검증 근거로 사용하지 않는다.
 - `2026-11-23` **`2.0.1 (28)`**([PR #173](https://github.com/chawon/ott/pull/173), `main` `5567dd5`, 코드 `49e62c3`)을 병합해 서버 계정 삭제 오류 보존([#163](https://github.com/chawon/ott/issues/163))·함께 AI 큐레이터 제거·함께 종류 필터/정렬/반응 레이스 가드/오류 재시도·**데스크톱 위젯(`OttlineMacWidgetExtension`, `app.ottline.MacWidget`, App Group `3Z9ULN66D4.group.app.ottline`, Small/Medium/Large)**을 구현했다. `OttlineMacTests` 6/6·[main macOS CI `45190943508`](https://github.com/chawon/ott/actions/runs/45190943508)·`macOS 15.8.3` 데스크톱 위젯 실기기 확인을 마치고 Release **`2.0.1 (28)`**을 App Store Connect에 **심사 제출 완료**했다(`Waiting for Review`).
 - `2026-11-24` 한국·미국 Mac App Store의 버전 기록에서 `2.0.1`(06:09 KST)을 확인했다. 데스크톱·알림 센터의 작은·중간·큰 위젯은 제출 전 macOS 15.8.3 서명 Release에서 등록·렌더링을 확인했다. [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac) · [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac) · [담당 검증](https://github.com/chawon/ott/issues/163#issuecomment-7103719535)
-- `2026-11-29` 후속 **`2.0.2 (29)`**([PR #203](https://github.com/chawon/ott/pull/203), `main` `2026028`, 코드 `d4c8629`, [#187](https://github.com/chawon/ott/issues/187))을 병합해 Spotlight 한글 브랜드 별칭(`오티티라인`, `오티티 라인`) 및 0건 브랜드 항목(`ottline-app:home`) 색인, 소개·개인정보 v2 문구·채널 링크 정렬(미출시 `ChatGPT` 제거)을 반영했다. `OttlineMacTests` 6/6·[병합본 macOS CI `46239216327`](https://github.com/chawon/ott/actions/runs/46239216327) 통과 후 Release **`2.0.2 (29)`**(`ottline.pkg`, `OttlineMacWidgetExtension`·App Sandbox 포함)을 업로드하고 KR/US 키워드(97바이트)·Mac 분리 설명을 입력해 **심사 제출 완료**(`16:58 KST`, `Waiting for Review`)했다. 공개 후 스토어 페이지와 실기기 Spotlight 확인을 이어간다.
+- `2026-11-29` 후속 **`2.0.2 (29)`**([PR #203](https://github.com/chawon/ott/pull/203), `main` `2026028`, 코드 `d4c8629`, [#187](https://github.com/chawon/ott/issues/187))을 병합해 Spotlight 한글 브랜드 별칭(`오티티라인`, `오티티 라인`) 및 0건 브랜드 항목(`ottline-app:home`) 색인, 소개·개인정보 v2 문구·채널 링크 정렬(미출시 `ChatGPT` 제거)을 반영했다. `OttlineMacTests` 6/6·[병합본 macOS CI `46239216327`](https://github.com/chawon/ott/actions/runs/46239216327) 통과 후 Release **`2.0.2 (29)`**(`ottline.pkg`, `OttlineMacWidgetExtension`·App Sandbox 포함)을 업로드하고 KR/US 키워드(97바이트)·Mac 분리 설명을 입력해 **심사 제출 완료**(`16:58 KST`, `Waiting for Review`)했다. 11월 30일 공개 스토어 설명을 확인했다. 실기기 Spotlight 확인은 [#187](https://github.com/chawon/ott/issues/187)에서 추적한다.
 - 개발 시작점은 [macOS 개발 가이드](../../../apps/macos-native/DEVELOPMENT.md)다.
 
 ## Web/API 연결과 출시 확인

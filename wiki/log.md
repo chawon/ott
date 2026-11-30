@@ -1,5 +1,10 @@
 # Wiki Log
 
+## 2026-11-30 Android 2.0.7과 Apple 2.0.2 공개 확인
+
+- 한국·미국 Google Play에서 Android `2.0.7 (31)`을 확인했다. 공개 설치판에서 Chrome 복귀·재시도, 휴대폰·태블릿의 신고 메뉴와 TalkBack, 기존 중복 이력 정리를 확인한다. [Google Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [배포 실행](https://github.com/chawon/ott/actions/runs/46253645968)
+- 한국·미국 App Store에서 iPhone·iPad·Mac `2.0.2 (29)`와 플랫폼별 공개 설명을 확인했다. `오티티라인`·`오티티 라인`의 Spotlight 검색은 각 실기기에서 확인한다. [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110) · [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac) · [플랫폼 현황](../docs/platforms.md)
+
 ## [2026-11-29] release(android): Google Play `2.0.6`·`오티티라인` 공개 확인 및 PR #202·#205 통합 `2.0.7 (31)` 프로덕션 업로드
 
 - **공개 반영 확인(`2026-11-29`)**: 한국(`hl=ko&gl=KR`)·미국(`hl=en&gl=US`) Google Play 공개판이 **`2.0.6 (30)`**으로 전환됐고, 한국 공개 페이지(`hl=ko&gl=KR`)에 **`ottline(오티티라인)`** 병기 짧은 설명(`영화·드라마·OTT 시청 기록과 책·독서 기록을 가입 없이 타임라인으로 남기는 개인 기록장 ottline(오티티라인)`) 및 v2 상세 설명(`‘기록 남기기’`, `‘내 공간’의 기록 연결 코드`)이 반영된 것을 확인했다([#187](https://github.com/chawon/ott/issues/187)).

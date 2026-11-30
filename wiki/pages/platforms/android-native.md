@@ -8,7 +8,7 @@ Kotlin · Jetpack Compose · Room · WorkManager 기반의 Google Play용 앱. `
 
 | 항목 | 확인 내용 |
 |---|---|
-| 최신 배포 기록 | `2.0.7` (`versionCode=31`) Google Play `production` 트랙 업로드 성공(`2026-11-29`, `status=completed`, `rollout=1.0`, `editId=03627120200961988785`). 현재 한국·미국 스토어 공개판은 **`2.0.6` (`versionCode=30`)** 확인 완료(`2026-11-29`)이며, `2.0.7` 심사·공개 게시 및 실기기 확인(`#149`, `#192`, `#201`) 대기 중이다. [한국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [미국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) |
+| 최신 배포 기록 | **`2.0.7 (31)`**을 11월 29일 Google Play `production`에 업로드했고, 11월 30일 한국·미국 공개판을 확인했다. Chrome 이어받기, 한·영 TalkBack 및 기존 중복 이력 정리의 실기기 검증은 [#149](https://github.com/chawon/ott/issues/149)·[#192](https://github.com/chawon/ott/issues/192)·[#201](https://github.com/chawon/ott/issues/201)에서 추적한다. [한국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [미국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) |
 | 최신 업로드 근거 | `main` `383df99`([PR #202](https://github.com/chawon/ott/pull/202) `fd2d4e4` + [PR #205](https://github.com/chawon/ott/pull/205) `383df99`), 서명 AAB SHA-256 `b5b4214359bb3a202c581d8fafdfa5adc3e0735953c366fcb2a2d9abca22d0f4`, 아티팩트 `ottline-native-release-2.0.7-31`. [2.0.7 Play 업로드 CI](https://github.com/chawon/ott/actions/runs/46253645968) · [이력 중복 #201](https://github.com/chawon/ott/issues/201) · [신고 메뉴 #192](https://github.com/chawon/ott/issues/192) |
 | 앱 식별자 | `app.ottline`, Debug 기본 `app.ottline.dev` |
 | 스토어 분류·태그 | 앱 · 카테고리 `라이프스타일` · 태그 5종(`노트`, `도서/참고자료`, `라이프스타일`, `영화`, `영화 티켓, 후기, 평점` — `2026-11-29` `TV 가이드` 해제 및 기록·도서·영화 태그 반영) |
@@ -16,7 +16,7 @@ Kotlin · Jetpack Compose · Room · WorkManager 기반의 Google Play용 앱. `
 | 지원 버전 | 최소 Android 7.0(API 24), `targetSdk=36`, `compileSdk=36` |
 | 소스와 검증 | [apps/android-native](../../../apps/android-native/), [Android 빌드·릴리스 워크플로](../../../.github/workflows/native-android-release.yml) |
 
-최신 프로덕션 업로드 근거는 [빌드·배포 실행 46253645968](https://github.com/chawon/ott/actions/runs/46253645968) (`main` `383df99`, 아티팩트 `ottline-native-release-2.0.7-31`), 현재 스토어 공개판 근거는 [빌드·배포 실행 46215052317](https://github.com/chawon/ott/actions/runs/46215052317) (`main` `dc0df52` / Android 소스 `392d0b7`, 아티팩트 `ottline-native-release-2.0.6-30`)이다. 로컬 빌드와 서명 절차는 [Android 개발 가이드](../../../apps/android-native/README.md)를 참고한다.
+현재 공개판 `2.0.7 (31)`의 [빌드·배포 실행](https://github.com/chawon/ott/actions/runs/46253645968)은 `main` `383df99`의 `ottline-native-release-2.0.7-31`이다. 이어받기 보완을 먼저 배포한 [2.0.6 실행](https://github.com/chawon/ott/actions/runs/46215052317)은 `main` `dc0df52`에서 Android 소스 `392d0b7`과 동일한 코드를 빌드했다. 로컬 빌드와 서명 절차는 [Android 개발 가이드](../../../apps/android-native/README.md)를 참고한다.
 
 ## 주요 진입점과 데이터
 
@@ -37,7 +37,7 @@ Kotlin · Jetpack Compose · Room · WorkManager 기반의 Google Play용 앱. `
 | `2.0.4 (28)` | 빠른 기록의 중복 생성 방지와 기존 중복 정리 | [44111552653](https://github.com/chawon/ott/actions/runs/44111552653) |
 | `2.0.5 (29)` | 태블릿 3단 홈·2단 함께·상단 헤더, 큐레이터 제거, 웹 컬러 정렬, 미래의 타임라인 복구, 탭 포커스 수정, 시청 알림 20분 | [44981269777](https://github.com/chawon/ott/actions/runs/44981269777) |
 | `2.0.6 (30)` | 웹 기록 이어받기 완료·재시도 상태 분리 및 R8/AndroidX 정비 (11월 29일 한국·미국 공개 확인) | [46215052317](https://github.com/chawon/ott/actions/runs/46215052317) |
-| `2.0.7 (31)` | 작품 상세 다듬기 수정 이력 중복 제거·자가 치유(#201), 대화방·댓글 신고 `48dp` `⋮ 더보기` 전환(#192) (Play `production` 업로드 완료, 심사·공개 게시 대기) | [46253645968](https://github.com/chawon/ott/actions/runs/46253645968) |
+| `2.0.7 (31)` | 작품 상세 다듬기 수정 이력 중복 제거·자가 치유(#201), 대화방·댓글 신고 `48dp` `⋮ 더보기` 전환(#192) (11월 30일 한국·미국 공개 확인) | [46253645968](https://github.com/chawon/ott/actions/runs/46253645968) |
 
 ## 연결된 기기 표시
 
