@@ -216,7 +216,6 @@ public class AnalyticsService {
         LocalDate previousMonday = thisMonday.minusWeeks(1);
         int previousWeekLogs = 0;
         Map<UUID, PosterAccumulator> previousWeekPosterCounts = new HashMap<>();
-        WatchLogEntity continueSeriesLog = null;
 
         for (WatchLogEntity log : logs) {
             OffsetDateTime watchedAt = log.getWatchedAt();
@@ -257,12 +256,9 @@ public class AnalyticsService {
                 occasionCounts.merge(log.getOccasion().name(), 1, Integer::sum);
             }
             activeDays.add(watchedDate);
-            if (isSeriesContinueCandidate(log, watchedDate, today)
-                    && (continueSeriesLog == null || watchedAt.isAfter(continueSeriesLog.getWatchedAt()))) {
-                continueSeriesLog = log;
-            }
         }
 
+        WatchLogEntity continueSeriesLog = SeriesContinueCandidates.latestEligible(logs, today, KST).orElse(null);
         Streak streak = calculateStreak(activeDays, now.toLocalDate());
         LocalDate lastLoggedDate = lastLoggedAt == null ? null : lastLoggedAt.atZoneSameInstant(KST).toLocalDate();
         int daysSinceLastLog = lastLoggedDate == null ? 0 : Math.max(0, (int) ChronoUnit.DAYS.between(lastLoggedDate, today));
@@ -480,16 +476,6 @@ public class AnalyticsService {
                 bestRating = rating;
             }
         }
-    }
-
-    private boolean isSeriesContinueCandidate(WatchLogEntity log, LocalDate watchedDate, LocalDate today) {
-        if (log.getTitle() == null || log.getTitle().getType() == null || !"series".equals(log.getTitle().getType().name())) {
-            return false;
-        }
-        if (!"IN_PROGRESS".equals(log.getStatus().name()) && log.getSeasonNumber() == null && log.getEpisodeNumber() == null) {
-            return false;
-        }
-        return !watchedDate.isBefore(today.minusDays(14)) && !watchedDate.isAfter(today.minusDays(2));
     }
 
     @Transactional(readOnly = true)
