@@ -318,6 +318,9 @@ interface WatchLogDao {
     @Query("SELECT * FROM watch_logs WHERE titleId = :titleId AND deletedAt IS NULL ORDER BY updatedAt DESC")
     suspend fun getActiveByTitleId(titleId: String): List<WatchLogEntity>
 
+    @Query("SELECT * FROM watch_logs WHERE titleId = :titleId ORDER BY updatedAt DESC")
+    suspend fun getAllByTitleId(titleId: String): List<WatchLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchLogEntity)
 

@@ -491,7 +491,25 @@ object PersonalReportBuilder {
         }
 
         val continueSeries = active
-            .filter { it.title.type == TitleType.SERIES && it.status == LogStatus.IN_PROGRESS }
+            .filter { it.title.type == TitleType.SERIES }
+            .groupBy { log ->
+                val p = log.title.provider
+                val pid = log.title.providerId?.trim()
+                if (p != null && p != Provider.LOCAL && !pid.isNullOrEmpty()) {
+                    "ext:${p.name}:$pid"
+                } else {
+                    "id:${log.title.id}"
+                }
+            }
+            .values
+            .mapNotNull { seriesLogs ->
+                seriesLogs.maxWithOrNull(
+                    compareBy<WatchLog> { RecordDate.parseToLocalDate(it.watchedAt, zone) ?: LocalDate.MIN }
+                        .thenBy { RecordDate.parseInstantMillis(it.updatedAt ?: it.watchedAt) }
+                        .thenBy { RecordDate.parseInstantMillis(it.watchedAt) }
+                )
+            }
+            .filter { it.status == LogStatus.IN_PROGRESS }
             .maxByOrNull { RecordDate.parseInstantMillis(it.updatedAt ?: it.watchedAt) }
 
         val h1Start = LocalDate.of(today.year, 1, 1)
