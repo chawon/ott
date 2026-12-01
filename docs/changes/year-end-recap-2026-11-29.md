@@ -174,3 +174,20 @@
   - 오류 발생 시 Web/API 기간 게이트를 닫거나 이전 검증 SHA로 롤백해 즉시 일반 리포트로 복귀할 수 있으며, 종료 시각 도래 시 별도 데이터 삭제 없이 Web·모바일 앱 모두 배너·연말 섹션만 내려간다.
 - **시즌 종료 후 후속 판단**:
   - `2027-01-10`(KST) 종료 후 Web 및 모바일 앱의 카드 생성률(`B` vs `C` 선호 포함), `0건` 방문자의 첫 기록 저장 전환, 캠페인 유입 대비 반복 기록을 검토해 ① 다편(`3~6편`) 동시 선택 온보딩 신설 여부, ② 상시 `내 공간 인생 작품 4선`(`#189 후보 B-4`) 승격 여부, ③ 데스크톱(`macOS·Windows`) 및 오프라인 카드 렌더링 확장 여부를 결정한다.
+
+---
+
+## 6. 12월 1일 1단계 운영 반영
+
+12월 1일 09:15 KST 점검에서 공개 Web에 `72d67df`가 적용된 것을 확인했다. API와 Web 모두 검증한 `72d67df642121fdcc9dc00046912b708e0040306`로 배포했다. API를 먼저 올려 운영 응답을 확인한 뒤 같은 SHA로 Web을 배포했다. 두 Deployment가 같은 전체 이미지 태그와 `APP_VERSION=72d67df`를 사용하며, Pod는 각각 1/1 Ready·재시작 0회, Argo CD는 `Synced / Healthy`였다. [API 배포](https://github.com/chawon/ott/actions/runs/46542420779) · [Web 배포](https://github.com/chawon/ott/actions/runs/46543238483) · [공개 Web 버전](https://ottline.app/.well-known/ottline-version)
+
+- **API**: 새 운영 Pod의 임시 전용 계정에서 연말 0·1·3건, 2026년 1월 1일 KST 시작일과 12월 1일 포함 집계, 진행 중 포함·위시리스트 제외를 확인했다. `?recap=2026-YEAR` 없는 구버전 요청은 연말 데이터 없이 기존 일반 리포트를 반환했다. 임시 계정 삭제 뒤 기기의 조회는 `401`이고 해당 계정의 기록은 0건이었다.
+- **Web/PWA**: 새 운영 Web Pod에 연결한 한국어 모바일·영어 데스크톱에서 실제 작품 검색, 0건 → 1건 로컬 저장과 재진입 보존, B·C 미리보기와 1080×1920 PNG 내려받기, 장소·상황 기본 해제와 선택 반영을 확인했다. 공유 파일과 UTM, 계측 요청은 격리 브라우저에서 확인했다. 운영 계측 확인은 [마케팅 #197](https://github.com/chawon/ott/issues/197)에서 이어간다.
+- **공개 접속**: 서울 Cloudflare 경유 요청에서는 홈·한영 리포트·공개 API가 응답했다. 홍콩 경유 일부 요청은 홈과 API에서 시간 초과됐고, 작품 검색의 HTTP 200 응답 본문이 지연된 사례도 있었다. 공개 경로의 반복 검증은 [Web #196](https://github.com/chawon/ott/issues/196) 카드에서 추적한다.
+- **노출 기간**: 12월에는 조회일까지, 1월 1~10일에는 2026년 말까지 집계한다. 1월 11일 00:00 KST에 일반 리포트로 돌아간다. 기간 경계와 포스터가 없는 작품은 출시 전 검증으로 확인했다. [API CI](https://github.com/chawon/ott/actions/runs/46253396020) · [Web CI](https://github.com/chawon/ott/actions/runs/46253420038)
+
+### 2단계 모바일 인계
+
+- [Android #199](https://github.com/chawon/ott/issues/199)와 [iPhone·iPad #200](https://github.com/chawon/ott/issues/200)는 12월 중순 공개를 목표로 한다. 공개된 Android `2.0.7 (31)`과 iOS·iPadOS `2.0.2 (29)`를 기준으로 후속 빌드에서 검증한다.
+- 연결 기기는 `GET /api/nalytic/me/report?recap=2026-YEAR`에 활성 기기 헤더를 사용한다. 미연결·오프라인에서는 기기 기록을 같은 KST 경계로 집계한다. PNG 생성은 네트워크를 사용한다. [리포트 요청](../../apps/api/src/main/java/com/watchlog/api/web/AnalyticsController.java#L34-L41) · [Web 로컬 집계](../../apps/web/lib/yearEndRecap.ts)
+- `POST /{ko|en}/og/share-card`에 `cardType=recap`, `recapKind=year-end`, `recapKey=2026-YEAR`, `theme=film|postcard`, 표시용 집계와 대표작 1~6개를 전달한다. 기본 `story`는 1080×1920, `feed`는 1080×1350 PNG다. `moment.place/occasion`은 기본 해제 상태에서 사용자가 포함을 선택했을 때 전달한다. 카드 요청은 비공개 메모·연결 코드·계정 및 기기 식별자 없이 보낸다. iOS·iPadOS는 언어가 포함된 요청 경로와 연결 기기에서 식별자 헤더가 없는 요청을 검증한다. [PNG 요청 스키마](../../apps/web/app/%5Blocale%5D/og/share-card/yearEndCard.tsx#L19-L49) · [Apple 기존 요청 헤더](../../apps/apple-core/Sources/OttlineCore/Data/Remote/OttlineApiClient.swift#L105-L111)

@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-01 Web/PWA에서 2026 연말 결산 공개
+
+공통 API와 Web/PWA를 같은 `72d67df`로 순차 배포했다. API의 연말 집계와 구버전 호환을 확인한 뒤 Web에서 첫 기록부터 B·C 공유 카드를 제공했다. 공개판은 09:15 KST 점검에서 확인했다. [운영 검증과 모바일 인계](../docs/changes/year-end-recap-2026-11-29.md#6-12월-1일-1단계-운영-반영) · [API 배포](https://github.com/chawon/ott/actions/runs/46542420779) · [Web 배포](https://github.com/chawon/ott/actions/runs/46543238483)
+
 ## 2026-11-30 Android 2.0.7과 Apple 2.0.2 공개 확인
 
 - 한국·미국 Google Play에서 Android `2.0.7 (31)`을 확인했다. 공개 설치판에서 Chrome 복귀·재시도, 휴대폰·태블릿의 신고 메뉴와 TalkBack, 기존 중복 이력 정리를 확인한다. [Google Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [배포 실행](https://github.com/chawon/ott/actions/runs/46253645968)
