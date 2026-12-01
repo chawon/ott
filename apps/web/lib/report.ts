@@ -1,3 +1,4 @@
+import { compareRecordInstants } from "./recordInstant.mjs";
 import type { WatchLog } from "./types";
 import type { YearEndRecap } from "./yearEndRecap";
 
@@ -88,6 +89,57 @@ function daysBetween(from: Date, to: Date): number {
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const end = new Date(to.getFullYear(), to.getMonth(), to.getDate());
   return Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000));
+}
+
+function isNewerSeriesLog(log: WatchLog, current: WatchLog): boolean {
+  const watchedOrder = compareRecordInstants(log.watchedAt, current.watchedAt);
+  if (watchedOrder !== 0) return watchedOrder > 0;
+  const createdOrder = compareRecordInstants(log.createdAt, current.createdAt);
+  if (createdOrder !== 0) return createdOrder > 0;
+  return log.id.toLowerCase() > current.id.toLowerCase();
+}
+
+function findContinueSeries(logs: WatchLog[], today: Date): WatchLog | null {
+  const latestByTitleId = new Map<string, WatchLog>();
+  const aliasesByTitleId = new Map<string, { key: string; log: WatchLog }>();
+  for (const log of logs) {
+    if (
+      log.deletedAt ||
+      log.title?.type !== "series" ||
+      !Number.isFinite(Date.parse(log.watchedAt))
+    ) {
+      continue;
+    }
+    const { id, provider, providerId } = log.title;
+    const latest = latestByTitleId.get(id);
+    if (!latest || isNewerSeriesLog(log, latest)) latestByTitleId.set(id, log);
+
+    if (!provider || provider === "LOCAL" || !providerId?.trim()) continue;
+    const alias = aliasesByTitleId.get(id);
+    if (!alias || isNewerSeriesLog(log, alias.log)) {
+      aliasesByTitleId.set(id, {
+        key: `provider:${provider}:${providerId}`,
+        log,
+      });
+    }
+  }
+
+  const latestBySeries = new Map<string, WatchLog>();
+  for (const [id, log] of latestByTitleId) {
+    // Local cache snapshots may omit provider metadata for the same title ID.
+    const key = aliasesByTitleId.get(id)?.key ?? `title:${id}`;
+    const latest = latestBySeries.get(key);
+    if (!latest || isNewerSeriesLog(log, latest)) latestBySeries.set(key, log);
+  }
+
+  let candidate: WatchLog | null = null;
+  for (const log of latestBySeries.values()) {
+    if (log.status !== "IN_PROGRESS") continue;
+    const daysAgo = daysBetween(localDate(log.watchedAt), today);
+    if (daysAgo < 2 || daysAgo > 14) continue;
+    if (!candidate || isNewerSeriesLog(log, candidate)) candidate = log;
+  }
+  return candidate;
 }
 
 function weekMonday(date: Date): Date {
@@ -278,7 +330,6 @@ export function buildPersonalReport(
   let ratingCount = 0;
   let noteCount = 0;
   let lastLoggedAt = logs[0].watchedAt;
-  let continueSeries: WatchLog | null = null;
   const types: CounterMap = {};
   const places: CounterMap = {};
   const occasions: CounterMap = {};
@@ -317,22 +368,9 @@ export function buildPersonalReport(
     if (new Date(lastLoggedAt).getTime() < watchedDate.getTime()) {
       lastLoggedAt = log.watchedAt;
     }
-    const seriesCandidate =
-      log.title?.type === "series" &&
-      (log.status === "IN_PROGRESS" ||
-        typeof log.seasonNumber === "number" ||
-        typeof log.episodeNumber === "number") &&
-      daysBetween(watchedDay, today) >= 2 &&
-      daysBetween(watchedDay, today) <= 14;
-    if (
-      seriesCandidate &&
-      (!continueSeries ||
-        new Date(continueSeries.watchedAt).getTime() < watchedDate.getTime())
-    ) {
-      continueSeries = log;
-    }
   }
 
+  const continueSeries = findContinueSeries(logs, today);
   const streak = calcStreak(days, now);
   const monthlyTopGenre = maxEntry(monthlyGenres);
 

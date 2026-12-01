@@ -15,7 +15,7 @@
     "test:android-acquisition": "node --test lib/android-acquisition.test.mjs lib/store-acquisition.test.mjs",
     "test:store-acquisition-runtime": "node scripts/test-store-acquisition.mjs",
     "test:client-recovery": "node --test lib/client-recovery.test.mjs lib/service-worker-cache.test.mjs",
-    "test:report-share": "node --test lib/report-weekly-posters.test.mjs lib/year-end-recap.test.mjs",
+    "test:report-share": "node --test lib/report-continue-series.test.mjs lib/report-weekly-posters.test.mjs lib/year-end-recap.test.mjs",
     "test:timeline-v2": "node --experimental-vm-modules --test lib/bookCover.test.mjs lib/recordDate.test.mjs lib/timelineMoments.test.mjs lib/recommendations.test.mjs lib/sync.test.mjs",
     "test:seo": "node --test lib/seo.test.mjs lib/seo-boundary.test.mjs lib/sitemap-public.test.mjs scripts/ping-indexnow.test.mjs",
     "test:seo-runtime": "node scripts/test-seo-runtime.mjs",

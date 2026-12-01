@@ -1,4 +1,5 @@
 import { recordDateInputKst } from "./kstDate.mjs";
+import { compareRecordInstants } from "./recordInstant.mjs";
 import type { SeasonalRecapPoster } from "./report";
 import type { Occasion, Place, TitleType, WatchLog } from "./types";
 
@@ -92,15 +93,6 @@ function compareCodes(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareInstants(a: string, b: string) {
-  const milliseconds = Date.parse(a) - Date.parse(b);
-  if (milliseconds) return milliseconds;
-  // Date drops the sub-millisecond precision retained by the API.
-  const fraction = (value: string) =>
-    (value.match(/T\d\d:\d\d:\d\d\.(\d+)/)?.[1] ?? "").padEnd(9, "0");
-  return compareCodes(fraction(a), fraction(b));
-}
-
 function comparePreferredRecords(a: WatchLog, b: WatchLog) {
   const ratingA = a.rating ?? 0;
   const ratingB = b.rating ?? 0;
@@ -182,7 +174,9 @@ export function summarizeYearEndLogs(
         posterUrl: records.map(posterFor).find(Boolean) ?? null,
         lastLoggedAt: records.reduce(
           (latest, log) =>
-            compareInstants(log.watchedAt, latest) > 0 ? log.watchedAt : latest,
+            compareRecordInstants(log.watchedAt, latest) > 0
+              ? log.watchedAt
+              : latest,
           best.watchedAt,
         ),
       };
