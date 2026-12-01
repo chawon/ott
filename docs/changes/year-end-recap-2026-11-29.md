@@ -197,3 +197,11 @@
 09:44 KST에 이전 운영 이미지 `33942ae09106a5ce08e4838ef5552fee152a3046`로 API와 Web을 복원했다. 두 매니페스트의 이미지 태그와 `APP_VERSION=33942ae`를 이전 상태로 되돌렸다. 두 Deployment는 각각 1/1 Ready, Argo CD는 `Synced / Healthy`였다. [운영 복원 커밋](https://github.com/chawon/ott/commit/26a2d976700faeee509f0151532ebada313469d7) · [공개 Web 버전](https://ottline.app/.well-known/ottline-version)
 
 서울 Cloudflare 경유에서 이전 버전과 홈·작품 검색의 정상 응답을 확인했다. 같은 이전 이미지로 복원한 뒤에도 홍콩 경유 홈·검색 요청은 두 차례 시간 초과됐다. 원본에서 같은 요청은 두 차례 모두 응답했다. API·Web은 공개 경로를 검증한 뒤 연말 결산 공개 일정을 다시 정한다. [공통 #194](https://github.com/chawon/ott/issues/194) · [API #195](https://github.com/chawon/ott/issues/195) · [Web #196](https://github.com/chawon/ott/issues/196)
+
+## 8. 12월 1일 운영 재반영
+
+12월 1일 17:25 KST에 공개 Web에서 연말 결산을 다시 확인했다. 공개 경로의 홈·작품 검색 응답을 확인한 뒤 기존에 빌드한 `72d67df642121fdcc9dc00046912b708e0040306` 이미지를 API부터 적용했다. 운영 API 검증을 마치고 Web도 같은 SHA로 적용했다. 두 Deployment의 `APP_VERSION=72d67df`, Pod 각각 1/1 Ready·재시작 0회, Argo CD `Synced / Healthy`를 확인했다. [API 적용](https://github.com/chawon/ott/commit/e8ec57b5f7c1ab145554b06858629487de410301) · [Web 적용](https://github.com/chawon/ott/commit/efd227205d24d7aa51787fc505fe1c1747ac98fe) · [공개 Web 버전](https://ottline.app/.well-known/ottline-version)
+
+- **API**는 임시 검증 계정으로 결산 0·1·3건, 1월 1일 00:00 KST 경계와 12월 1일 포함, 진행 중 포함·위시리스트 제외, 구버전 일반 리포트 응답을 확인했다. 계정 삭제 후 조회는 `401`, 테스트 기록은 0건이었다.
+- **공개 Web/PWA**는 한국어 모바일·영어 데스크톱에서 실제 작품 검색, 첫 기록 로컬 저장과 재진입, B·C 카드의 1080×1920 PNG 생성·다운로드, 선택한 장소·상황과 공유 링크 UTM을 확인했다. 캠페인 계측은 격리 브라우저에서 확인했으며 운영 계측 확인은 [마케팅 #197](https://github.com/chawon/ott/issues/197)에서 이어간다. [연말 결산](https://ottline.app/me/report#seasonal-recap)
+- **공개 경로**는 17:24~17:25 KST 서울·홍콩·도쿄 Cloudflare 경유 점검에서 홈·리포트·작품 검색의 HTTP 200과 응답 본문 수신을 확인했다. 영어 캠페인 경로는 홍콩을 경유했다.
