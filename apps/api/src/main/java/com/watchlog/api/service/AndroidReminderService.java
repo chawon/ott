@@ -2,8 +2,6 @@ package com.watchlog.api.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.watchlog.api.domain.Status;
-import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.AndroidNotificationDeviceBindRequest;
 import com.watchlog.api.dto.AndroidNotificationDeviceBindResponse;
@@ -13,6 +11,7 @@ import com.watchlog.api.dto.AndroidReminderNextRequest;
 import com.watchlog.api.dto.AndroidReminderNextResponse;
 import com.watchlog.api.dto.AndroidSessionRestoreResponse;
 import com.watchlog.api.repo.WatchLogRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -48,10 +48,17 @@ public class AndroidReminderService {
 
     private final JdbcTemplate jdbcTemplate;
     private final WatchLogRepository watchLogRepository;
+    private final Clock clock;
 
+    @Autowired
     public AndroidReminderService(JdbcTemplate jdbcTemplate, WatchLogRepository watchLogRepository) {
+        this(jdbcTemplate, watchLogRepository, Clock.systemUTC());
+    }
+
+    AndroidReminderService(JdbcTemplate jdbcTemplate, WatchLogRepository watchLogRepository, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.watchLogRepository = watchLogRepository;
+        this.clock = clock;
     }
 
     @Transactional
@@ -163,7 +170,7 @@ public class AndroidReminderService {
         }
 
         ZoneId zone = safeZone(request.timeZone());
-        OffsetDateTime now = OffsetDateTime.now(zone);
+        OffsetDateTime now = OffsetDateTime.now(clock.withZone(zone));
         if (hasDeliveryToday(device.userId(), now, zone)) {
             return new AndroidReminderNextResponse(null);
         }
@@ -413,26 +420,13 @@ public class AndroidReminderService {
             boolean english
     ) {
         LocalDate today = now.atZoneSameInstant(zone).toLocalDate();
-        LocalDate earliest = today.minusDays(14);
-        LocalDate latest = today.minusDays(2);
-        WatchLogEntity match = logs.stream()
-                .filter(log -> log.getTitle() != null && log.getTitle().getType() == TitleType.series)
-                .filter(log -> log.getStatus() == Status.IN_PROGRESS
-                        || log.getSeasonNumber() != null
-                        || log.getEpisodeNumber() != null)
-                .filter(log -> {
-                    LocalDate watched = localDate(log, zone);
-                    return !watched.isBefore(earliest) && !watched.isAfter(latest);
-                })
-                .max(Comparator.comparing(WatchLogEntity::getWatchedAt))
-                .orElse(null);
+        WatchLogEntity match = SeriesContinueCandidates.latestEligible(logs, today, zone).orElse(null);
         if (match == null) return Optional.empty();
 
         String titleName = cleanText(match.getTitle().getName(), 80);
         if (titleName == null) return Optional.empty();
 
         String episode = episodeLabel(match);
-        String week = weekPeriod(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
         String title = english
                 ? "Continue " + titleName + "?"
                 : titleName + " 이어볼까요?";
@@ -444,7 +438,8 @@ public class AndroidReminderService {
         if (episode != null) metadata.put("episode", episode);
         return Optional.of(new Candidate(
                 "SERIES_CONTINUE",
-                "series_continue:" + match.getTitle().getId() + ":" + safeInt(match.getSeasonNumber()) + ":" + safeInt(match.getEpisodeNumber()) + ":" + week,
+                "series_continue:" + match.getTitle().getId()
+                        + ":" + safeInt(match.getSeasonNumber()) + ":" + safeInt(match.getEpisodeNumber()),
                 title,
                 body,
                 "https://ottline.app/title/" + match.getTitle().getId() + "?source=android-revisit-reminder&reminder=series_continue",
@@ -454,11 +449,20 @@ public class AndroidReminderService {
 
     private Optional<AndroidReminderCandidateDto> insertDelivery(DeviceRow device, Candidate candidate) {
         UUID deliveryId = UUID.randomUUID();
+        String legacyKeyPrefix = "SERIES_CONTINUE".equals(candidate.type()) ? candidate.dedupeKey() + ":" : null;
         List<AndroidReminderCandidateDto> rows = jdbcTemplate.query("""
                 insert into android_notification_deliveries (
                     id, android_device_id, user_id, reminder_type, dedupe_key,
                     title, body, deep_link, metadata, created_at
-                ) values (?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), now())
+                )
+                select ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), now()
+                where not exists (
+                    select 1
+                    from android_notification_deliveries
+                    where user_id = ?
+                      and reminder_type = 'SERIES_CONTINUE'
+                      and starts_with(dedupe_key, ?)
+                )
                 on conflict (user_id, dedupe_key) do nothing
                 returning id, reminder_type, title, body, deep_link
                 """,
@@ -477,7 +481,9 @@ public class AndroidReminderService {
                 cleanText(candidate.title(), 160),
                 candidate.body(),
                 candidate.deepLink(),
-                json(candidate.metadata())
+                json(candidate.metadata()),
+                device.userId(),
+                legacyKeyPrefix
         );
         return rows.stream().findFirst();
     }
