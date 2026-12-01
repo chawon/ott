@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-01 공통 API와 Web/PWA 이전 이미지 복원
+
+09:44 KST에 API와 Web을 이전 운영 이미지 `33942ae`로 복원했다. 서울 공개 경로의 홈·작품 검색 응답을 확인했고, 홍콩 경유 지연은 복원 뒤에도 재현됐다. [운영 복원 및 재확인](../docs/changes/year-end-recap-2026-11-29.md#7-12월-1일-이전-운영-이미지-복원) · [운영 커밋](https://github.com/chawon/ott/commit/26a2d976700faeee509f0151532ebada313469d7)
+
 ## 2026-12-01 Web/PWA에서 2026 연말 결산 공개
 
 공통 API와 Web/PWA를 같은 `72d67df`로 순차 배포했다. API의 연말 집계와 구버전 호환을 확인한 뒤 Web에서 첫 기록부터 B·C 공유 카드를 제공했다. 공개판은 09:15 KST 점검에서 확인했다. [운영 검증과 모바일 인계](../docs/changes/year-end-recap-2026-11-29.md#6-12월-1일-1단계-운영-반영) · [API 배포](https://github.com/chawon/ott/actions/runs/46542420779) · [Web 배포](https://github.com/chawon/ott/actions/runs/46543238483)

@@ -191,3 +191,9 @@
 - [Android #199](https://github.com/chawon/ott/issues/199)와 [iPhone·iPad #200](https://github.com/chawon/ott/issues/200)는 12월 중순 공개를 목표로 한다. 공개된 Android `2.0.7 (31)`과 iOS·iPadOS `2.0.2 (29)`를 기준으로 후속 빌드에서 검증한다.
 - 연결 기기는 `GET /api/nalytic/me/report?recap=2026-YEAR`에 활성 기기 헤더를 사용한다. 미연결·오프라인에서는 기기 기록을 같은 KST 경계로 집계한다. PNG 생성은 네트워크를 사용한다. [리포트 요청](../../apps/api/src/main/java/com/watchlog/api/web/AnalyticsController.java#L34-L41) · [Web 로컬 집계](../../apps/web/lib/yearEndRecap.ts)
 - `POST /{ko|en}/og/share-card`에 `cardType=recap`, `recapKind=year-end`, `recapKey=2026-YEAR`, `theme=film|postcard`, 표시용 집계와 대표작 1~6개를 전달한다. 기본 `story`는 1080×1920, `feed`는 1080×1350 PNG다. `moment.place/occasion`은 기본 해제 상태에서 사용자가 포함을 선택했을 때 전달한다. 카드 요청은 비공개 메모·연결 코드·계정 및 기기 식별자 없이 보낸다. iOS·iPadOS는 언어가 포함된 요청 경로와 연결 기기에서 식별자 헤더가 없는 요청을 검증한다. [PNG 요청 스키마](../../apps/web/app/%5Blocale%5D/og/share-card/yearEndCard.tsx#L19-L49) · [Apple 기존 요청 헤더](../../apps/apple-core/Sources/OttlineCore/Data/Remote/OttlineApiClient.swift#L105-L111)
+
+## 7. 12월 1일 이전 운영 이미지 복원
+
+09:44 KST에 이전 운영 이미지 `33942ae09106a5ce08e4838ef5552fee152a3046`로 API와 Web을 복원했다. 두 매니페스트의 이미지 태그와 `APP_VERSION=33942ae`를 이전 상태로 되돌렸다. 두 Deployment는 각각 1/1 Ready, Argo CD는 `Synced / Healthy`였다. [운영 복원 커밋](https://github.com/chawon/ott/commit/26a2d976700faeee509f0151532ebada313469d7) · [공개 Web 버전](https://ottline.app/.well-known/ottline-version)
+
+서울 Cloudflare 경유에서 이전 버전과 홈·작품 검색의 정상 응답을 확인했다. 같은 이전 이미지로 복원한 뒤에도 홍콩 경유 홈·검색 요청은 두 차례 시간 초과됐다. 원본에서 같은 요청은 두 차례 모두 응답했다. API·Web은 공개 경로를 검증한 뒤 연말 결산 공개 일정을 다시 정한다. [공통 #194](https://github.com/chawon/ott/issues/194) · [API #195](https://github.com/chawon/ott/issues/195) · [Web #196](https://github.com/chawon/ott/issues/196)
