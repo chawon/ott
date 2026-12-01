@@ -74,6 +74,7 @@ class LauncherActivity : ComponentActivity() {
         // 1. Mark revisit reminder opened if launched from revisit notification
         val revisitDeliveryId = intent.getStringExtra(RevisitReminderApiClient.EXTRA_REVISIT_DELIVERY_ID)
         if (!revisitDeliveryId.isNullOrBlank()) {
+            RevisitReminderNotifier.clearActiveTracking(applicationContext)
             lifecycleScope.launch {
                 RevisitReminderApiClient.markOpened(applicationContext, revisitDeliveryId)
             }

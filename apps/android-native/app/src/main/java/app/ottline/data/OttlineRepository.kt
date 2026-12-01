@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import app.ottline.BuildConfig
 import app.ottline.QuickLogWidgetProvider
 import app.ottline.RevisitReminderApiClient
+import app.ottline.RevisitReminderNotifier
 import app.ottline.RevisitReminderScheduler
 import app.ottline.data.local.AppPreferences
 import app.ottline.data.local.BookClassificationEntity
@@ -21,6 +22,7 @@ import app.ottline.domain.BookshelfBuilder
 import app.ottline.domain.RecordDate
 import app.ottline.model.BookClassification
 import app.ottline.model.LogDraft
+import app.ottline.model.LogStatus
 import app.ottline.model.PersonaKey
 import app.ottline.model.Provider
 import app.ottline.model.SyncChangesPayload
@@ -225,6 +227,7 @@ class OttlineRepository(
 
     private data class LocalSaveOutcome(
         val effectiveTitle: Title,
+        val matchedTitleIds: Set<String>,
         val logModel: WatchLog,
         val isNewLog: Boolean,
         val isFirstEverActiveLog: Boolean
@@ -432,12 +435,16 @@ class OttlineRepository(
 
             LocalSaveOutcome(
                 effectiveTitle = effectiveTitle,
+                matchedTitleIds = (matchingTitles.map { it.id } + listOf(rawTitle.id, effectiveTitle.id)).toSet(),
                 logModel = logModel,
                 isNewLog = existingLog == null,
                 isFirstEverActiveLog = existingLog == null && !hadActiveLogsBefore
             )
         }
 
+        if (outcome.logModel.status != LogStatus.IN_PROGRESS) {
+            RevisitReminderNotifier.dismissIfActiveSeriesTargetMatches(appContext, outcome.matchedTitleIds)
+        }
         refreshWidgetsSafe()
         prefs.incrementNativeLogSavesCount()
 
@@ -649,6 +656,9 @@ class OttlineRepository(
             }
         }
 
+        runCatching {
+            RevisitReminderNotifier.reconcileActiveSeriesNotificationWithLocalDb(appContext, db)
+        }
         refreshWidgetsSafe()
 
         return if (pushFailure != null) {
@@ -1532,6 +1542,7 @@ class OttlineRepository(
     private suspend fun resetLocalDataInternal() {
         val previousUserId = prefs.current.userId
         recommendations.onAccountCleared(previousUserId)
+        runCatching { RevisitReminderNotifier.cancelActiveNotification(appContext) }
         runCatching { RevisitReminderScheduler.onAccountDisconnected(appContext) }
         saveMutex.withLock {
             db.outboxDao().clearAll()

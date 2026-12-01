@@ -20,11 +20,15 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.ottline.data.OttlineRepository
 import app.ottline.data.local.AndroidInstallToken
 import app.ottline.data.local.AppPreferences
 import app.ottline.data.local.OttlineDatabase
+import app.ottline.data.local.WatchLogEntity
 import app.ottline.data.remote.OttlineApiClient
+import app.ottline.domain.RecordDate
 import app.ottline.model.LogDraft
+import app.ottline.model.LogStatus
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -251,12 +255,14 @@ object RevisitReminderScheduler {
     private const val KEY_PENDING_PREF_ENABLED = "pending_pref_enabled"
     private const val KEY_HAS_PENDING_PREF = "has_pending_pref"
     private const val KEY_LAST_SYNC_ERROR = "last_sync_error"
+    internal const val KEY_ACTIVE_REMINDER_TYPE = "active_reminder_type"
+    internal const val KEY_ACTIVE_TARGET_TITLE_ID = "active_target_title_id"
     const val WORK_NAME = "ottline-revisit-reminder"
 
     private val _uiState = MutableStateFlow(RevisitSyncUiState())
     val uiState: StateFlow<RevisitSyncUiState> = _uiState.asStateFlow()
 
-    private fun prefs(context: Context): SharedPreferences =
+    internal fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun refreshUiState(context: Context) {
@@ -290,6 +296,7 @@ object RevisitReminderScheduler {
             schedule(appCtx)
         } else {
             cancel(appCtx)
+            RevisitReminderNotifier.cancelActiveNotification(appCtx)
         }
         refreshUiState(appCtx)
 
@@ -321,6 +328,7 @@ object RevisitReminderScheduler {
             schedule(appCtx)
         } else {
             cancel(appCtx)
+            RevisitReminderNotifier.cancelActiveNotification(appCtx)
         }
         refreshUiState(appCtx)
         CoroutineScope(Dispatchers.IO).launch {
@@ -392,6 +400,7 @@ object RevisitReminderScheduler {
             .putBoolean(KEY_HAS_PENDING_PREF, false)
             .remove(KEY_LAST_SYNC_ERROR)
             .apply()
+        RevisitReminderNotifier.cancelActiveNotification(appCtx)
         RevisitReminderApiClient.updatePreferences(appCtx, enabled = false)
         refreshUiState(appCtx)
     }
@@ -439,6 +448,14 @@ object RevisitReminderNotifier {
     internal const val KEY_REMOTE_QUICK_NOTE = "key_remote_quick_note"
     internal const val EXTRA_TARGET_TITLE_ID = "app.ottline.extra.REVISIT_TARGET_TITLE_ID"
 
+    // Test hook for injecting an in-memory Room DB during Robolectric unit tests
+    internal var databaseOverride: OttlineDatabase? = null
+
+    private fun resolveDatabase(context: Context, db: OttlineDatabase? = null): OttlineDatabase =
+        db ?: databaseOverride
+            ?: (context.applicationContext as? OttlineApplication)?.database
+            ?: OttlineDatabase.getInstance(context)
+
     private fun isEnglish(context: Context): Boolean {
         val app = context.applicationContext as? OttlineApplication
         val loc = app?.appPreferences?.current?.locale ?: AppPreferences(context).current.locale
@@ -453,8 +470,110 @@ object RevisitReminderNotifier {
         return if (segs.firstOrNull() == "title") segs.getOrNull(1)?.takeIf { it.isNotBlank() } else null
     }
 
-    suspend fun show(context: Context, reminder: RevisitReminderApiClient.ReminderDto): Boolean {
+    internal fun isSeriesContinueReminder(reminder: RevisitReminderApiClient.ReminderDto): Boolean {
+        return reminder.reminderType.equals("SERIES_CONTINUE", ignoreCase = true) ||
+            reminder.deepLink.contains("reminder=series_continue", ignoreCase = true)
+    }
+
+    private suspend fun isLocalSeriesNoLongerInProgress(
+        context: Context,
+        targetTitleId: String,
+        db: OttlineDatabase? = null
+    ): Boolean {
+        return runCatching {
+            val resolvedDb = resolveDatabase(context, db)
+            val targetTitle = resolvedDb.titleDao().getById(targetTitleId)
+            val candidateTitleIds = linkedSetOf(targetTitleId)
+            val prov = targetTitle?.provider?.trim()
+            val provId = targetTitle?.providerId?.trim()
+            if (!prov.isNullOrEmpty() && !prov.equals("LOCAL", ignoreCase = true) && !provId.isNullOrEmpty()) {
+                for (t in resolvedDb.titleDao().getAll()) {
+                    if (t.provider?.trim().equals(prov, ignoreCase = true) &&
+                        t.providerId?.trim() == provId
+                    ) {
+                        candidateTitleIds.add(t.id)
+                    }
+                }
+            }
+
+            val allLogs = candidateTitleIds
+                .flatMap { resolvedDb.watchLogDao().getAllByTitleId(it) }
+                .distinctBy { it.id }
+            if (allLogs.isEmpty()) return@runCatching false
+
+            val activeLogs = allLogs.filter { it.deletedAt == null }
+            if (activeLogs.isEmpty()) {
+                // All local records for this series are tombstoned (deleted)
+                return@runCatching true
+            }
+
+            val latestActive = activeLogs.maxWithOrNull(
+                compareBy<WatchLogEntity> { RecordDate.parseInstantMillis(it.updatedAt) }
+                    .thenBy { RecordDate.parseInstantMillis(it.watchedAt) }
+            )
+            latestActive != null && latestActive.status != LogStatus.IN_PROGRESS.name
+        }.getOrDefault(false)
+    }
+
+    internal suspend fun shouldSuppressStaleLocalReminder(
+        context: Context,
+        reminder: RevisitReminderApiClient.ReminderDto,
+        db: OttlineDatabase? = null
+    ): Boolean {
+        if (!isSeriesContinueReminder(reminder)) return false
+        val targetTitleId = extractSpecificTitleId(reminder.deepLink) ?: return false
+        return isLocalSeriesNoLongerInProgress(context, targetTitleId, db)
+    }
+
+    fun clearActiveTracking(context: Context) {
+        RevisitReminderScheduler.prefs(context).edit()
+            .remove(RevisitReminderScheduler.KEY_ACTIVE_REMINDER_TYPE)
+            .remove(RevisitReminderScheduler.KEY_ACTIVE_TARGET_TITLE_ID)
+            .apply()
+    }
+
+    fun cancelActiveNotification(context: Context) {
+        clearActiveTracking(context)
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        }
+    }
+
+    fun dismissIfActiveSeriesTargetMatches(context: Context, candidateTitleIds: Collection<String>) {
+        if (candidateTitleIds.isEmpty()) return
+        val p = RevisitReminderScheduler.prefs(context)
+        val activeType = p.getString(RevisitReminderScheduler.KEY_ACTIVE_REMINDER_TYPE, null)
+        val activeTitleId = p.getString(RevisitReminderScheduler.KEY_ACTIVE_TARGET_TITLE_ID, null)
+        if (activeType.equals("SERIES_CONTINUE", ignoreCase = true) &&
+            !activeTitleId.isNullOrBlank() &&
+            activeTitleId in candidateTitleIds
+        ) {
+            cancelActiveNotification(context)
+        }
+    }
+
+    suspend fun reconcileActiveSeriesNotificationWithLocalDb(
+        context: Context,
+        db: OttlineDatabase? = null
+    ) {
+        val p = RevisitReminderScheduler.prefs(context)
+        val activeType = p.getString(RevisitReminderScheduler.KEY_ACTIVE_REMINDER_TYPE, null)
+        val activeTitleId = p.getString(RevisitReminderScheduler.KEY_ACTIVE_TARGET_TITLE_ID, null)
+        if (!activeType.equals("SERIES_CONTINUE", ignoreCase = true) || activeTitleId.isNullOrBlank()) {
+            return
+        }
+        if (isLocalSeriesNoLongerInProgress(context, activeTitleId, db)) {
+            cancelActiveNotification(context)
+        }
+    }
+
+    suspend fun show(
+        context: Context,
+        reminder: RevisitReminderApiClient.ReminderDto,
+        db: OttlineDatabase? = null
+    ): Boolean {
         if (!WatchReminderAccess.canPostNotifications(context)) return false
+        if (shouldSuppressStaleLocalReminder(context, reminder, db)) return false
         val isEn = isEnglish(context)
         ensureChannel(context, isEn)
 
@@ -484,7 +603,7 @@ object RevisitReminderNotifier {
         val targetTitleId = extractSpecificTitleId(reminder.deepLink)
         if (!targetTitleId.isNullOrBlank()) {
             val hasLocalLog = runCatching {
-                OttlineDatabase.getInstance(context).watchLogDao().getActiveByTitleId(targetTitleId).isNotEmpty()
+                resolveDatabase(context, db).watchLogDao().getActiveByTitleId(targetTitleId).isNotEmpty()
             }.getOrDefault(false)
             if (hasLocalLog) {
                 val remoteInput = RemoteInput.Builder(KEY_REMOTE_QUICK_NOTE)
@@ -524,6 +643,15 @@ object RevisitReminderNotifier {
 
         return try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            val effectiveType = if (isSeriesContinueReminder(reminder)) "SERIES_CONTINUE" else reminder.reminderType
+            RevisitReminderScheduler.prefs(context).edit().apply {
+                putString(RevisitReminderScheduler.KEY_ACTIVE_REMINDER_TYPE, effectiveType)
+                if (!targetTitleId.isNullOrBlank()) {
+                    putString(RevisitReminderScheduler.KEY_ACTIVE_TARGET_TITLE_ID, targetTitleId)
+                } else {
+                    remove(RevisitReminderScheduler.KEY_ACTIVE_TARGET_TITLE_ID)
+                }
+            }.apply()
             true
         } catch (_: SecurityException) {
             false
@@ -615,6 +743,7 @@ class ReminderQuickNoteReceiver : BroadcastReceiver() {
                         .build()
                     try {
                         NotificationManagerCompat.from(ottlineApp).notify(RevisitReminderNotifier.NOTIFICATION_ID, doneNotification)
+                        RevisitReminderNotifier.clearActiveTracking(ottlineApp)
                     } catch (_: SecurityException) {
                     }
                 }
@@ -631,19 +760,40 @@ class RevisitReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        if (!RevisitReminderScheduler.isEnabled(applicationContext)) return Result.success()
-        if (!WatchReminderAccess.canPostNotifications(applicationContext)) return Result.success()
-        return runCatching {
-            RevisitReminderScheduler.bindDeviceIfAuthenticated(applicationContext, force = false)
-            RevisitReminderScheduler.flushPendingPreferenceIfNeeded(applicationContext)
-            val next = RevisitReminderApiClient.fetchNext(applicationContext)
-            if (next != null && RevisitReminderNotifier.show(applicationContext, next)) {
-                RevisitReminderApiClient.markDelivered(applicationContext, next.deliveryId)
-                RevisitReminderScheduler.saveResult(applicationContext, "발송됨: ${next.reminderType}")
+        val repo = repositoryOverride ?: (applicationContext as? OttlineApplication)?.repository
+        return runReminderPoll(applicationContext, repo)
+    }
+
+    companion object {
+        // Test hook for injecting a repository during unit tests
+        internal var repositoryOverride: OttlineRepository? = null
+
+        internal suspend fun runReminderPoll(
+            context: Context,
+            repository: OttlineRepository?,
+            db: OttlineDatabase? = null
+        ): Result {
+            if (!RevisitReminderScheduler.isEnabled(context)) return Result.success()
+            if (!WatchReminderAccess.canPostNotifications(context)) return Result.success()
+            return runCatching {
+                if (repository != null) {
+                    runCatching { repository.syncOutbox() }
+                }
+                RevisitReminderScheduler.bindDeviceIfAuthenticated(context, force = false)
+                RevisitReminderScheduler.flushPendingPreferenceIfNeeded(context)
+                val next = RevisitReminderApiClient.fetchNext(context)
+                if (next != null) {
+                    if (RevisitReminderNotifier.shouldSuppressStaleLocalReminder(context, next, db)) {
+                        RevisitReminderScheduler.saveResult(context, "보류됨(상태 변경): ${next.reminderType}")
+                    } else if (RevisitReminderNotifier.show(context, next, db)) {
+                        RevisitReminderApiClient.markDelivered(context, next.deliveryId)
+                        RevisitReminderScheduler.saveResult(context, "발송됨: ${next.reminderType}")
+                    }
+                }
+                Result.success()
+            }.getOrElse {
+                Result.success()
             }
-            Result.success()
-        }.getOrElse {
-            Result.success()
         }
     }
 }
