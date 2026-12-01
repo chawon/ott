@@ -1,5 +1,12 @@
 # Wiki Log
 
+## 2026-12-02 이어보기 알림과 리포트 운영 수정
+
+공통 API와 Web/PWA를 `772634b37af2b50f372bfee842419755156e5fd1`로 순차 배포했다. 시리즈별 최신 활성 기록이 ‘보는 중’일 때만 이어보기 후보로 표시하며, Android의 이어보기 알림은 같은 작품·시즌·회차에 한 번만 발송한다. 00:51 KST 공개 점검에서 두 Pod의 `APP_VERSION=772634b`, 각각 Ready·재시작 0회, Argo CD `Synced / Healthy`를 확인했다. [API #213](https://github.com/chawon/ott/pull/213) · [Web #212](https://github.com/chawon/ott/pull/212) · [API 배포](https://github.com/chawon/ott/actions/runs/46682730178) · [Web 배포](https://github.com/chawon/ott/actions/runs/46683405166)
+
+- 운영 API에서 Android 2.0.7 형식으로 확인했다. ‘봤어요’·위시리스트는 발송 0건, ‘보는 중’은 1건, 같은 날 재요청은 추가 0건이었다. 일반·연말 리포트 호환과 검증 계정 삭제 뒤 조회 `401` 및 검증 데이터 0건을 확인했다. 이전 주차 발송 키와 여러 활성 기록이 겹치는 경우는 [API CI](https://github.com/chawon/ott/actions/runs/46681372689)에서 검증했다.
+- 공개 Web의 한국어·영어 브라우저 검증 12건을 통과했다. 기기 기록을 넣어 이어보기 후보와 연말 결산 진입을 확인했다. 연결 리포트 화면 검증은 격리 응답을 사용했다. [공개 리포트](https://ottline.app/me/report) · [Web CI](https://github.com/chawon/ott/actions/runs/46681342681)
+
 ## 2026-12-01 Web/PWA 연말 결산 운영 재반영
 
 검증한 같은 `72d67df` 이미지로 API와 Web을 순서대로 다시 적용했다. 17:25 KST 공개 점검에서 서울·홍콩·도쿄 경유 응답과 한국어·영어의 첫 기록 저장, B·C 카드 생성·다운로드를 확인했다. [운영 재반영 기록](../docs/changes/year-end-recap-2026-11-29.md#8-12월-1일-운영-재반영)
