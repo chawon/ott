@@ -19,12 +19,12 @@ spec:
         - name: ocir-pull-secret
       containers:
         - name: api
-          image: yny.ocir.io/axvqyylkrvmi/ott-api:72d67df642121fdcc9dc00046912b708e0040306
+          image: yny.ocir.io/axvqyylkrvmi/ott-api:772634b37af2b50f372bfee842419755156e5fd1
           ports:
             - containerPort: 8080
           env:
             - name: APP_VERSION
-              value: "72d67df"
+              value: "772634b"
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
