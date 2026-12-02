@@ -6,6 +6,7 @@
 
 - 운영 API에서 Android 2.0.7 형식으로 확인했다. ‘봤어요’·위시리스트는 발송 0건, ‘보는 중’은 1건, 같은 날 재요청은 추가 0건이었다. 일반·연말 리포트 호환과 검증 계정 삭제 뒤 조회 `401` 및 검증 데이터 0건을 확인했다. 이전 주차 발송 키와 여러 활성 기록이 겹치는 경우는 [API CI](https://github.com/chawon/ott/actions/runs/46681372689)에서 검증했다.
 - 공개 Web의 한국어·영어 브라우저 검증 12건을 통과했다. 기기 기록을 넣어 이어보기 후보와 연말 결산 진입을 확인했다. 연결 리포트 화면 검증은 격리 응답을 사용했다. [공개 리포트](https://ottline.app/me/report) · [Web CI](https://github.com/chawon/ott/actions/runs/46681342681)
+- Android `2.0.8 (32)`(`main` `8db065b`, [PR #208](https://github.com/chawon/ott/pull/208), [#209](https://github.com/chawon/ott/issues/209))을 01:06 KST Google Play `production`에 업로드(`editId=00433148180994386717`, 서명 AAB SHA-256 `4382eae980aa3b2f19d79dd0603b7d4adfd1c365caa27e79398cf9e65cb9bd17`, 아티팩트 `ottline-native-release-2.0.8-32`)했고 09:09 KST 한국·미국 Google Play 공개판 반영을 확인했다. 알림 조회 전 `syncOutbox()` 선행, 로컬 ‘봤어요’·위시리스트·삭제 시리즈 이어보기 알림 억제, 상태 전환·원격 동기화 시 기존 알림 자동 취소 및 로컬 리포트 최신 기록 판정의 실기기 확인은 [#209](https://github.com/chawon/ott/issues/209)에서 이어간다. [Android 배포](https://github.com/chawon/ott/actions/runs/46685663158)
 
 ## 2026-12-01 Web/PWA 연말 결산 운영 재반영
 
