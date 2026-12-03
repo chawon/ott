@@ -3,6 +3,7 @@ import OttlineCore
 #if canImport(UIKit)
 import UIKit
 import LinkPresentation
+import Photos
 import UniformTypeIdentifiers
 #endif
 
@@ -458,6 +459,20 @@ public enum CardExporter {
         UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
     }
 
+    public static func saveImageToPhotos(_ image: UIImage, completion: @escaping @Sendable (Bool) -> Void) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }) { success, _ in
+                DispatchQueue.main.async { completion(success) }
+            }
+        }
+    }
+
     public static func writeTemporaryPng(_ image: UIImage, fileName: String) -> URL? {
         guard let data = image.pngData() else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
@@ -466,8 +481,12 @@ public enum CardExporter {
     }
 
     @MainActor
-    public static func presentImageShareSheet(_ image: UIImage, title: String) {
-        let pngUrl = writeTemporaryPng(image, fileName: "ottline-share-card.png")
+    public static func presentImageShareSheet(
+        _ image: UIImage,
+        title: String,
+        fileName: String = "ottline-share-card.png"
+    ) {
+        let pngUrl = writeTemporaryPng(image, fileName: fileName)
         let itemSource = ShareCardActivityItemSource(image: image, fileUrl: pngUrl, title: title)
         presentActivitySheet(items: [itemSource])
     }

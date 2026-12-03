@@ -515,5 +515,40 @@ final class OttlineMacTests: XCTestCase {
         XCTAssertTrue(brandPayload.contentDescription.contains("오티티라인"))
         XCTAssertTrue(brandPayload.keywords.contains("오티티라인"))
         XCTAssertTrue(brandPayload.keywords.contains("오티티 라인"))
+
+        // 7. #207 continueSeries deduplication on local report
+        let olderSeries = WatchLog(
+            id: "mac-s-old",
+            title: Title(id: "t-mac-series", type: .series, name: "세브란스"),
+            status: .inProgress,
+            seasonNumber: 1,
+            episodeNumber: 4,
+            watchedAt: "2026-11-01T10:00:00Z"
+        )
+        let newerSeriesDone = WatchLog(
+            id: "mac-s-done",
+            title: Title(id: "t-mac-series", type: .series, name: "세브란스"),
+            status: .done,
+            seasonNumber: 1,
+            episodeNumber: 9,
+            watchedAt: "2026-11-12T10:00:00Z"
+        )
+        let localReport = PersonalReportBuilder.buildFromLocalLogs([olderSeries, newerSeriesDone])
+        XCTAssertNil(localReport.continueSeriesTitleId)
+
+        // 8. #187 macOS bundle Info.plist & localized InfoPlist.strings carry Spotlight keywords while keeping display name "ottline"
+        let hostBundle = Bundle.main
+        XCTAssertEqual(hostBundle.object(forInfoDictionaryKey: "CoreSpotlightContinuation") as? Bool, true)
+        XCTAssertEqual(hostBundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "ottline")
+        for lang in ["ko", "en"] {
+            let stringsUrl = hostBundle.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: lang)
+            XCTAssertNotNil(stringsUrl, "Expected \(lang).lproj/InfoPlist.strings in macOS app bundle")
+            if let stringsUrl, let dict = NSDictionary(contentsOf: stringsUrl) as? [String: String] {
+                XCTAssertEqual(dict["CFBundleDisplayName"], "ottline")
+                XCTAssertTrue((dict["MDItemKeywords"] ?? "").contains("오티티라인"))
+                XCTAssertTrue((dict["MDItemKeywords"] ?? "").contains("오티티 라인"))
+                XCTAssertTrue((dict["kMDItemKeywords"] ?? "").contains("오티티라인"))
+            }
+        }
     }
 }

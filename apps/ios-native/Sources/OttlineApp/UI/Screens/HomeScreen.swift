@@ -27,6 +27,8 @@ public struct HomeScreen: View {
     @State private var activationTab: String = "video"
     @State private var activationDismissed: Bool = false
     @State private var activationTrackedView: Bool = false
+    @State private var yearEndNoticeDismissedLocally: Bool = false
+    @State private var yearEndNoticeTracked: Bool = false
     @State private var shareCardLog: WatchLog?
 
     private let homeDiscussionLimit = 6
@@ -55,6 +57,74 @@ public struct HomeScreen: View {
         self.onOpenMySpacePairing = onOpenMySpacePairing
         self.onOpenPublicDiscussion = onOpenPublicDiscussion
         self.onStartBrowserHandoff = onStartBrowserHandoff
+    }
+
+    private func yearEndRecapNoticeBanner(recap: SeasonalRecap) -> some View {
+        let props: [String: String] = [
+            "recapKey": YearEndRecapBuilder.recapKey,
+            "source": "local",
+            "totalLogs": String(recap.totalLogs),
+            "posterCount": String(recap.posters.count)
+        ]
+        return HStack(spacing: 10) {
+            OttlineLucideIcon(kind: .sparkles, size: 17, color: palette.primaryAccent)
+
+            Text(OttlineStrings.tr(
+                "2026년 내 타임라인에 쌓인 이야기를 돌아볼까요?",
+                "Ready to look back on your 2026 timeline?",
+                locale: locale
+            ))
+            .font(OttlineFont.semiBold(13.5))
+            .foregroundStyle(palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                repository.trackEvent("year_end_recap_notice_click", properties: props)
+                onOpenReport()
+            } label: {
+                HStack(spacing: 3) {
+                    Text(OttlineStrings.tr("연말 결산 보기", "View 2026 recap", locale: locale))
+                        .font(OttlineFont.semiBold(13))
+                    OttlineLucideIcon(kind: .chevronRight, size: 14, color: palette.primaryAccent)
+                }
+                .foregroundStyle(palette.primaryAccent)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 38)
+                .background(palette.card)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(palette.primaryAccent.opacity(0.35), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                yearEndNoticeDismissedLocally = true
+                repository.prefs.setRecapNoticeDismissed(key: YearEndRecapBuilder.recapKey)
+                repository.trackEvent("year_end_recap_notice_dismiss", properties: props)
+            } label: {
+                OttlineLucideIcon(kind: .x, size: 16, color: palette.mutedInk)
+                    .frame(width: 34, height: 38)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(OttlineStrings.tr("연말 결산 배너 닫기", "Dismiss the recap banner", locale: locale))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(palette.border, lineWidth: 1)
+        )
+        .onAppear {
+            guard !yearEndNoticeTracked else { return }
+            yearEndNoticeTracked = true
+            repository.trackEvent("year_end_recap_notice_impression", properties: props)
+        }
     }
 
     private var metrics: PadLayoutMetrics {
@@ -88,6 +158,14 @@ public struct HomeScreen: View {
             || repository.syncState.status != .idle
             || repository.logSyncStatuses.values.contains { $0 == "PENDING" || $0 == "FAILED" }
         let isInitialSyncLoading = logs.isEmpty && repository.syncState.status == .syncing
+        let yearEndPeriod = YearEndRecapBuilder.period()
+        let homeYearEndRecap: SeasonalRecap? = yearEndPeriod.flatMap {
+            YearEndRecapBuilder.summarizeLogs(logs, period: $0).recap
+        }
+        let showYearEndNotice = yearEndPeriod != nil
+            && !yearEndNoticeDismissedLocally
+            && !repository.prefs.isRecapNoticeDismissed(key: YearEndRecapBuilder.recapKey)
+            && homeYearEndRecap != nil
 
         GeometryReader { scrollGeo in
             ScrollView {
@@ -114,6 +192,10 @@ public struct HomeScreen: View {
                                 ),
                                 onRetryTap: { repository.triggerSyncAsync() }
                             )
+                        }
+
+                        if showYearEndNotice, let recap = homeYearEndRecap {
+                            yearEndRecapNoticeBanner(recap: recap)
                         }
 
                         if !availableMonths.isEmpty {
@@ -145,6 +227,10 @@ public struct HomeScreen: View {
                             ),
                             onRetryTap: { repository.triggerSyncAsync() }
                         )
+                    }
+
+                    if showYearEndNotice, let recap = homeYearEndRecap {
+                        yearEndRecapNoticeBanner(recap: recap)
                     }
                 }
 
