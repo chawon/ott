@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-02 Windows 2.0.4.0 공개 확인
+
+20:03 KST에 한국·미국 Microsoft Store 카탈로그에서 Windows `2.0.4.0`(x64·arm64)과 한국어 `ottline(오티티라인)` 설명을 확인했다. 공개판은 [PR #186](https://github.com/chawon/ott/pull/186) 병합본 `e333197`의 타임라인·창 활성화 자동 동기화와 빠른 기록 입력 개선을 포함한다. 기존 설치판 업데이트 뒤 기록·수정 이력 보존과 양방향 자동 동기화는 #161에서 실기기로 확인한다. [스토어 공개 근거](pages/platforms/ms-store.md) · [병합본 CI](https://github.com/chawon/ott/actions/runs/46150384221) · [실기기 검증 #161](https://github.com/chawon/ott/issues/161)
+
 ## 2026-12-02 이어보기 알림과 리포트 운영 수정
 
 공통 API와 Web/PWA를 `772634b37af2b50f372bfee842419755156e5fd1`로 순차 배포했다. 시리즈별 최신 활성 기록이 ‘보는 중’일 때만 이어보기 후보로 표시하며, Android의 이어보기 알림은 같은 작품·시즌·회차에 한 번만 발송한다. 00:51 KST 공개 점검에서 두 Pod의 `APP_VERSION=772634b`, 각각 Ready·재시작 0회, Argo CD `Synced / Healthy`를 확인했다. [API #213](https://github.com/chawon/ott/pull/213) · [Web #212](https://github.com/chawon/ott/pull/212) · [API 배포](https://github.com/chawon/ott/actions/runs/46682730178) · [Web 배포](https://github.com/chawon/ott/actions/runs/46683405166)
