@@ -556,16 +556,16 @@
     "shareText": "My record: {title}"
   },
   "Metadata": {
-    "titleDefault": "ottline | Video and Book Logs in 10 Seconds",
+    "titleDefault": "Free movie, TV series & book tracker app | ottline",
     "titleTemplate": "%s | ottline",
-    "description": "Log OTT watch history, movies, series, and books in 10 seconds without sign-up. Build your own personal timeline."
+    "description": "Keep movies, TV series, and books on a calm, private personal timeline without signing up first. Free on Web, iPhone, iPad, Mac, Android, and Windows."
   },
   "About": {
-    "title": "Movie, Series, and Book Log App & How to Use",
+    "title": "Free movie, TV series & book tracker app (no sign-up)",
     "subtitle": "Movie, series, and book timelines without sign-up",
-    "description": "ottline helps you keep OTT watch history from services like Netflix, TVING, and Disney+, along with films, series, and books, on your own timeline. Start on the web without signing up, then continue on the installable PWA, Android, iPhone, iPad, macOS, Windows, or Toss in-app mini app.",
+    "description": "ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web and continue across the installable PWA, iPhone, iPad, macOS, Android, Windows, or the Toss in-app mini app.",
     "pairingHighlightTitle": "Once you start recording, your timeline keeps going.",
-    "pairingHighlightDesc": "Find your record connection code in My space on a device that has your records. Enter it in My space on your Mac, iPhone, iPad, or the web to continue the same timeline.",
+    "pairingHighlightDesc": "Find your record connection code in My space on a device that has your records. Enter it in My space on iPhone, iPad, Mac, Android, Windows, or the web to continue the same timeline.",
     "platformsTitle": "Started on the web, opened in more places",
     "platformsDesc": "Choose the app that fits your device and use your record connection code to continue the same timeline.",
     "platformWebTitle": "Web and installable PWA",

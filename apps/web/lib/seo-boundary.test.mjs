@@ -63,7 +63,10 @@ test("about page deep-links official stores and each logging guide", () => {
     assert.match(page, new RegExp(`/guide/${slug}`));
   }
 
-  assert.equal(ko.About.title, "영화·시리즈·책 기록 앱 소개 및 사용법");
+  assert.equal(
+    ko.About.title,
+    "영화·드라마·독서 기록 앱 소개 — 가입 없이 비공개로 시작",
+  );
   assert.match(ko.About.platformAndroidLink, /Google Play.*ottline/);
   assert.match(ko.About.platformIosLink, /App Store.*ottline/);
   assert.match(en.About.platformAndroidLink, /ottline.*Google Play/);

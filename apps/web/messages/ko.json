@@ -556,16 +556,16 @@
     "shareText": "내 기록 공유: {title}"
   },
   "Metadata": {
-    "titleDefault": "ottline | 영상·책 기록을 10초 만에, 내 타임라인",
+    "titleDefault": "영화·드라마·책 기록 앱 ottline(오티티라인) | 가입 없이 남기는 내 타임라인",
     "titleTemplate": "%s | ottline",
-    "description": "넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 기록을 가입 없이 10초 만에 남기고 내 타임라인으로 모아보세요."
+    "description": "넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·독서 기록을 가입 없이 비공개 타임라인에 남기고 다시 펼쳐보세요."
   },
   "About": {
-    "title": "영화·시리즈·책 기록 앱 소개 및 사용법",
+    "title": "영화·드라마·독서 기록 앱 소개 — 가입 없이 비공개로 시작",
     "subtitle": "가입 없이 남기는 영화·시리즈·책 기록 타임라인",
-    "description": "ottline은 넷플릭스, 티빙, 디즈니+ 같은 OTT의 시청 기록과 영화·시리즈·책 감상 기록을 빠르게 남겨 내 타임라인에 모으는 서비스예요. 번거로운 가입 없이 웹에서 바로 시작하고, 설치형 PWA·Android·iPhone·iPad·macOS·Windows 앱과 토스 인앱에서도 같은 기록을 이어볼 수 있어요.",
+    "description": "ottline(오티티라인)은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 독서 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱, 토스 인앱에서 같은 기록을 이어볼 수 있어요.",
     "pairingHighlightTitle": "기록은 한 번 시작하면 계속 이어져요.",
-    "pairingHighlightDesc": "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 Mac·iPhone·iPad나 웹의 ‘내 공간’에 같은 코드를 입력하면 타임라인을 이어볼 수 있어요.",
+    "pairingHighlightDesc": "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 iPhone·iPad·Mac·Android·Windows 앱이나 웹의 ‘내 공간’에 같은 코드를 입력하면 타임라인을 이어볼 수 있어요.",
     "platformsTitle": "웹에서 시작해, 더 다양한 곳으로",
     "platformsDesc": "기기에 맞는 앱을 고르고, 기록 연결 코드로 같은 타임라인을 이어가세요.",
     "platformWebTitle": "웹과 설치형 PWA",
