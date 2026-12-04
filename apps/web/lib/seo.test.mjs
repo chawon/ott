@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   APP_STORE_URL,
@@ -85,6 +84,15 @@ test("links the software entity to localized official install pages", () => {
   });
 
   assert.equal(schema["@id"], "https://ottline.app/#software-application");
+  assert.equal(schema.name, "ottline");
+  assert.deepEqual(schema.alternateName, ["오티티라인", "오티티 라인"]);
+  assert.ok(schema.featureList.includes("기록 연결 코드 동기화"));
+  assert.ok(
+    buildSoftwareApplicationSchema({
+      locale: "en",
+      description: "A personal timeline for movies and books",
+    }).featureList.includes("Record connection code sync"),
+  );
   assert.deepEqual(schema.operatingSystem, [
     "Web",
     "Android",
@@ -118,16 +126,10 @@ test("describes the browser extension as its own localized software entity", () 
     locale: "ko",
     description: "작품 제목을 ottline 기록 화면으로 이어주는 도우미",
   });
-  const extensionManifest = JSON.parse(
-    readFileSync(
-      new URL("../../browser-extension/manifest.json", import.meta.url),
-      "utf8",
-    ),
-  );
-
   assert.equal(schema["@id"], "https://ottline.app/#browser-extension");
   assert.equal(schema.name, "ottline - OTT 기록 도우미");
-  assert.equal(schema.softwareVersion, extensionManifest.version);
+  assert.equal(schema.softwareVersion, "0.1.0");
+  assert.ok(schema.featureList.includes("ottline 기록 화면 미리 채우기"));
   assert.deepEqual(schema.sameAs, [
     CHROME_WEB_STORE_URL,
     EDGE_ADDONS_URL,

@@ -129,16 +129,32 @@ for (const entry of entries) {
       /chat\s*gpt/i,
       `${pathname}: published service guidance excludes the unavailable ChatGPT channel`,
     );
-    for (const script of html.matchAll(
-      /<script\b([^>]*)>([\s\S]*?)<\/script>/gi,
-    )) {
-      if (attributes(script[1]).type === "application/ld+json") {
-        assert.doesNotMatch(
-          JSON.stringify(JSON.parse(script[2])),
-          /chat\s*gpt/i,
-          `${pathname}: structured guidance excludes ChatGPT promotion`,
-        );
-      }
+    const structuredData = [
+      ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+    ]
+      .filter((script) => attributes(script[1]).type === "application/ld+json")
+      .map((script) => JSON.parse(script[2]));
+    for (const data of structuredData) {
+      assert.doesNotMatch(
+        JSON.stringify(data),
+        /chat\s*gpt/i,
+        `${pathname}: structured guidance excludes ChatGPT promotion`,
+      );
+    }
+    if (localPath === "/about") {
+      const application = structuredData.find(
+        (data) => data["@id"] === `${origin}/#software-application`,
+      );
+      assert.equal(application?.name, "ottline");
+      assert.deepEqual(application.alternateName, [
+        "오티티라인",
+        "오티티 라인",
+      ]);
+      assert.equal(application.description, meta("description"));
+      const extension = structuredData.find(
+        (data) => data["@id"] === `${origin}/#browser-extension`,
+      );
+      assert.equal(extension?.softwareVersion, "0.1.0");
     }
   }
 
@@ -182,10 +198,18 @@ for (const entry of entries) {
     }
   }
 
-  if (["/", "/about", "/faq"].includes(localPath)) {
-    assert.ok(
-      Date.parse(entry.lastmod) >= Date.parse("2026-11-08T00:00:00+09:00"),
-      `${pathname}: reflects the v2 release`,
+  if (localPath === "/" || localPath === "/about") {
+    assert.equal(
+      Date.parse(entry.lastmod),
+      Date.parse("2026-12-03T00:00:00+09:00"),
+      `${pathname}: reflects the public search update`,
+    );
+  }
+  if (localPath === "/faq") {
+    assert.equal(
+      Date.parse(entry.lastmod),
+      Date.parse("2026-11-08T00:00:00+09:00"),
+      `${pathname}: retains the FAQ's actual edit date`,
     );
   }
   if (localPath === "/about") {
@@ -222,10 +246,6 @@ for (const entry of entries) {
     assert.doesNotMatch(
       html,
       /same web app is also available through Microsoft Store packaging|같은 웹 앱을 Microsoft Store 배포 형태/,
-    );
-    assert.equal(
-      Date.parse(entry.lastmod),
-      Date.parse("2026-11-22T00:00:00+09:00"),
     );
     const appStore = tags(html, "a").find((tag) =>
       tag.href?.startsWith("https://apps.apple.com/"),
@@ -330,6 +350,8 @@ for (const prefix of ["", "/en"]) {
 }
 const robots = await (await request("/robots.txt")).text();
 assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
+const llms = await (await request("/llms.txt")).text();
+assert.match(llms, /^> ottline\(오티티라인\)은 /m);
 console.log(
   `SEO runtime passed: ${entries.length} public URLs, ${privatePaths.length * 2} private routes, ${articles} articles, ${checkedImages.size} images.`,
 );

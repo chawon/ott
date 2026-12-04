@@ -69,17 +69,17 @@ export type GuideHubDocument = {
 export const GUIDE_LOCALES = ["ko", "en"] as const;
 
 const koHub: GuideHubDocument = {
-  metaTitle: "영상·책 기록 가이드",
+  metaTitle: "영화·드라마·독서 기록 시작 가이드 — 비공개 감상 노트",
   metaDescription:
-    "OTT 시청 기록, 영화·시리즈 기록, 독서 기록을 ottline에 가볍게 남기고 타임라인으로 돌아보는 방법을 알아보세요.",
+    "ottline(오티티라인)에서 가입·별점 부담 없이 OTT 시청 기록, 영화·드라마 시청 기록, 책 독서 기록을 남기고 내 공간의 기록 연결 코드로 이어보는 방법을 안내해요.",
   eyebrow: "ottline 기록 안내",
   title: "가볍게 남긴 기록이, 나중의 기억이 돼요",
   description:
     "방금 본 작품도, 오래 곁에 둔 책도 필요한 만큼만 적어두세요. 검색부터 타임라인까지, ottline의 기록 흐름을 차근차근 안내할게요.",
   cardLabel: "안내 보기",
-  connectionTitle: "Mac·iPhone·iPad에서도 이어서 기록해요",
+  connectionTitle: "다른 기기에서도 같은 타임라인을 이어서 기록해요",
   connectionDescription:
-    "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 기기의 ‘내 공간’에 같은 코드를 입력하면 웹과 앱에서 기록을 이어볼 수 있어요.",
+    "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. iPhone·iPad·Mac·Android·Windows 앱이나 웹의 ‘내 공간’에 같은 코드를 입력하면 기록을 이어볼 수 있어요.",
   connectionAction: "사용할 앱 살펴보기",
   closingTitle: "정답 없이, 내 방식대로 남겨요",
   closingDescription:
@@ -87,9 +87,9 @@ const koHub: GuideHubDocument = {
 };
 
 const enHub: GuideHubDocument = {
-  metaTitle: "Movie, series, and book log guides",
+  metaTitle: "Movie, TV series, and book tracker guides",
   metaDescription:
-    "Learn how to keep an OTT watch log, remember movies and series, and build a personal book log with ottline.",
+    "Learn how to keep an OTT watch log, track movies, TV series, and books without sign-up, and continue the same personal timeline across devices with ottline.",
   eyebrow: "ottline guides",
   title: "A quieter way to remember what you watched and read",
   description:
@@ -97,7 +97,7 @@ const enHub: GuideHubDocument = {
   cardLabel: "Read the guide",
   connectionTitle: "Keep your timeline with you",
   connectionDescription:
-    "Find your record connection code in My space on a device that has your records. Enter it in My space on your Mac, iPhone, or iPad to continue the same timeline across the web and apps.",
+    "Find your record connection code in My space on a device that has your records. Enter it in My space on iPhone, iPad, Mac, Android, Windows, or the web to continue the same timeline.",
   connectionAction: "Explore the apps",
   closingTitle: "Your records can be as simple as you like",
   closingDescription:
@@ -108,15 +108,16 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
   "ott-watch-log": {
     slug: "ott-watch-log",
     contentType: "video",
-    metaTitle: "OTT 시청 기록, 가볍게 시작하는 방법",
+    metaTitle:
+      "넷플릭스·티빙 OTT 시청 기록 정리 앱, 흩어진 본 작품 한곳에 모으기",
     metaDescription:
-      "ottline에서 영화와 시리즈를 검색하고 시청 상태를 고른 뒤, 느낌(평점), 플랫폼, 장소, 상황과 메모를 더해 나만의 OTT 시청 기록 타임라인을 만드는 방법을 안내합니다.",
+      "ottline(오티티라인)에서 영화와 드라마를 검색해 상태를 고른 뒤 ‘기록 남기기’로 저장하고, 세 가지 느낌·플랫폼·장소·상황과 메모를 더해 나만의 OTT 시청 기록 타임라인을 만드는 방법을 안내해요.",
     eyebrow: "OTT 시청 기록",
     title: "보고 난 순간을, 한곳에 가볍게 남겨요",
     summary:
       "어느 OTT에서 봤는지 흩어져 있어도 괜찮아요. 작품을 찾고 지금의 상태를 고른 뒤, 본 날짜나 플랫폼처럼 기억하고 싶은 것만 더해보세요. 여러 OTT의 기록이 한 타임라인에 모여요.",
-    updatedAt: "2026-11-24",
-    updatedLabel: "2026년 11월 24일 업데이트",
+    updatedAt: "2026-12-03",
+    updatedLabel: "2026년 12월 3일 업데이트",
     image: {
       src: "/guides/v2-brand-ko-home.png",
       width: 2560,
@@ -164,7 +165,7 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "개인 기록이 기본이고, 공유는 선택이에요",
         paragraphs: [
-          "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 화면에도 나누기’를 직접 선택하면 작품과 메모가 ‘함께’ 화면에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
+          "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 나누기’를 직접 선택하면 작품과 메모가 ‘함께’ 화면에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
           "공유 카드도 원할 때 따로 만들 수 있어요. 나만 다시 읽을 기록은 개인 타임라인에 그대로 두어도 괜찮아요.",
         ],
       },
@@ -184,15 +185,15 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
   "movie-series-log": {
     slug: "movie-series-log",
     contentType: "video",
-    metaTitle: "영화·드라마 시청 기록 앱, 타임라인에 남기는 방법",
+    metaTitle: "영화·드라마 시청 기록 앱, 시즌·회차와 감상 메모 남기는 방법",
     metaDescription:
-      "영화·드라마 시청 기록 앱 ottline에서 시청 상태와 시즌·에피소드를 남기고, 느낌(평점), 날짜, 장소, 상황과 메모를 더해 타임라인으로 돌아보는 방법을 알아보세요.",
+      "영화·드라마 시청 기록 앱 ottline(오티티라인)에서 시청 상태와 시즌·회차를 남기고, 세 가지 느낌·날짜·장소·상황과 감상 메모를 더해 타임라인으로 돌아보는 방법을 알아보세요.",
     eyebrow: "영화·시리즈 기록",
     title: "영화와 시리즈 시청 기록을 한곳에 남겨요",
     summary:
       "같은 작품을 봐도 남는 기억은 저마다 달라요. 어디까지 봤는지, 누구와 있었는지, 어떤 마음이었는지 기억하고 싶은 만큼 적어두면 다시 만날 때 그 순간이 떠올라요.",
-    updatedAt: "2026-11-11",
-    updatedLabel: "2026년 11월 11일 업데이트",
+    updatedAt: "2026-12-03",
+    updatedLabel: "2026년 12월 3일 업데이트",
     image: {
       src: "/guides/v2-brand-ko-recording.png",
       width: 2560,
@@ -243,9 +244,9 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
         ],
       },
       {
-        title: "공개 기록은 가까운 흔적처럼 만나요",
+        title: "원할 때만 ‘함께’에 이야기를 나눠요",
         paragraphs: [
-          "‘함께 화면에도 나누기’를 선택하면 작품과 메모가 ‘함께’ 화면에 공개돼요. 다른 사람들이 같은 작품에 남긴 짧은 이야기도 이곳에서 둘러볼 수 있어요. 개인 기록에 메모를 쓰는 것만으로 공개되지는 않아요.",
+          "‘함께 나누기’를 선택하면 작품과 메모가 ‘함께’ 화면에 공개돼요. 다른 사람들이 같은 작품에 남긴 짧은 이야기도 이곳에서 둘러볼 수 있어요. 개인 기록에 메모를 쓰는 것만으로 공개되지는 않아요.",
         ],
       },
     ],
@@ -258,15 +259,15 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
   "book-log": {
     slug: "book-log",
     contentType: "book",
-    metaTitle: "독서 기록, 읽는 중부터 다 읽은 뒤까지",
+    metaTitle: "독서 기록 앱·북로그, 별점 부담 없이 읽은 책과 메모 남기기",
     metaDescription:
-      "책 제목이나 저자를 검색하고 읽었어요·읽는 중·읽고 싶어요 상태를 고른 뒤, 날짜, 장소, 상황과 메모를 ottline 독서 기록 타임라인에 더하는 방법을 알아보세요.",
+      "독서 기록 앱 ottline(오티티라인)에서 책 제목이나 저자를 검색해 읽기 상태를 고르고, 날짜·장소·세 가지 느낌과 한 줄 메모를 비공개 북로그 타임라인에 차곡차곡 남기는 방법을 알아보세요.",
     eyebrow: "독서 기록",
     title: "책과 함께한 시간을 천천히 이어 적어요",
     summary:
       "읽기 시작한 날의 기대도, 덮고 난 뒤 남은 한 문장도 좋은 기록이 돼요. 완성된 서평을 쓰지 않아도 책과 함께한 시간이 타임라인에 자연스럽게 이어져요.",
-    updatedAt: "2026-11-11",
-    updatedLabel: "2026년 11월 11일 업데이트",
+    updatedAt: "2026-12-03",
+    updatedLabel: "2026년 12월 3일 업데이트",
     image: {
       src: "/guides/v2-brand-ko-space.png",
       width: 2560,
@@ -320,7 +321,7 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "내 기록은 이어보고, 필요할 때 내보내요",
         paragraphs: [
-          "첫 기록이 서버와 동기화되면 ‘내 공간’에서 기록 연결 코드를 확인할 수 있어요. 다른 기기의 ‘내 공간’에 이 코드를 입력하면 같은 기록을 이어볼 수 있어요. ‘내 기록 내보내기’에서는 기록을 CSV 파일로 보관할 수도 있어요.",
+          "첫 기록이 서버와 동기화되면 ‘내 공간’에서 기록 연결 코드를 확인할 수 있어요. 다른 기기의 ‘내 공간’에 이 코드를 입력하면 같은 기록을 이어볼 수 있어요. ‘내 기록 내보내기’에서는 이 기기에 저장된 기록을 CSV 파일로 내보낼 수도 있어요.",
           "기록을 공개하는 일은 선택이에요. 메모를 적는 것만으로 공개되지는 않으니, 나만 다시 읽을 기록은 개인 타임라인에 그대로 두어도 괜찮아요.",
         ],
       },
@@ -338,15 +339,16 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
   "ott-watch-log": {
     slug: "ott-watch-log",
     contentType: "video",
-    metaTitle: "How to start an OTT watch log",
+    metaTitle:
+      "Streaming & OTT watch history tracker: keep every service in one timeline",
     metaDescription:
-      "Keep an OTT watch log with ottline. Find movies and series, choose a watch status, and add optional feelings, platform, place, occasion, dates, or notes.",
+      "Keep an OTT watch log with ottline. Search movies and series, choose a status, press Keep this record, and add optional feelings, dates, platforms, or notes.",
     eyebrow: "OTT watch records",
     title: "Keep the moment, wherever you watched it",
     summary:
       "Bring titles from different streaming services into one personal timeline. Find a title, choose its current status, and add a date, platform, or any other details you want to remember.",
-    updatedAt: "2026-11-24",
-    updatedLabel: "Updated November 24, 2026",
+    updatedAt: "2026-12-03",
+    updatedLabel: "Updated December 3, 2026",
     image: {
       src: "/guides/v2-brand-en-home.png",
       width: 2560,
@@ -415,15 +417,16 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
   "movie-series-log": {
     slug: "movie-series-log",
     contentType: "video",
-    metaTitle: "Movie and series watch log app: build your timeline",
+    metaTitle:
+      "Movie and TV series log app: track seasons, episodes, and notes",
     metaDescription:
-      "Keep a movie and series watch log in ottline with status, seasons, and episodes, plus optional feelings, dates, places, occasions, and notes.",
+      "Keep a movie and TV series timeline in ottline with watch status, seasons, episodes, and optional feelings, dates, places, occasions, and notes.",
     eyebrow: "Movie and series records",
     title: "Keep movie and series watch history in one place",
     summary:
       "The part that stays with you may be an episode, a room, or the person beside you. A few small details make it easier to return to a series and to remember how a film met you at the time.",
-    updatedAt: "2026-11-24",
-    updatedLabel: "Updated November 24, 2026",
+    updatedAt: "2026-12-03",
+    updatedLabel: "Updated December 3, 2026",
     image: {
       src: "/guides/v2-brand-en-recording.png",
       width: 2560,
@@ -490,15 +493,16 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
   "book-log": {
     slug: "book-log",
     contentType: "book",
-    metaTitle: "A book log for every stage of reading",
+    metaTitle:
+      "Private book log & reading tracker app without star-rating pressure",
     metaDescription:
-      "Search by book title or author and save reading status, dates, places, occasions, and notes in your personal ottline book timeline.",
+      "Search by book title or author and keep reading status, dates, places, occasions, three simple feelings, and notes in your personal ottline book timeline.",
     eyebrow: "Reading records",
     title: "Keep the time you spent with a book",
     summary:
       "The anticipation at the first page and the thought that remains after the last are both worth keeping. Your reading records can grow along the way, with as much or as little detail as you like.",
-    updatedAt: "2026-11-11",
-    updatedLabel: "Updated November 11, 2026",
+    updatedAt: "2026-12-03",
+    updatedLabel: "Updated December 3, 2026",
     image: {
       src: "/guides/v2-brand-en-space.png",
       width: 2560,
@@ -552,7 +556,7 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "Continue your records and keep a copy",
         paragraphs: [
-          "After your first record syncs, you can find your record connection code in My space. Enter it in My space on another device to continue with the same records. Export my records also lets you keep a CSV copy.",
+          "After your first record syncs, you can find your record connection code in My space. Enter it in My space on another device to continue with the same records. Use Export my records to export the records saved on this device as CSV.",
           "Sharing is optional. Adding a note does not make it public, so records meant just for you can stay on your personal timeline.",
         ],
       },

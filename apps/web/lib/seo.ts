@@ -76,6 +76,7 @@ export function buildSoftwareApplicationSchema({
     "@type": "SoftwareApplication",
     "@id": "https://ottline.app/#software-application",
     name: "ottline",
+    alternateName: ["오티티라인", "오티티 라인"],
     url: localizedUrl(locale),
     description,
     inLanguage: isEnglish ? "en-US" : "ko-KR",
@@ -106,14 +107,14 @@ export function buildSoftwareApplicationSchema({
           "Start video and book logs without sign-up",
           "Local-first storage",
           "Personal timeline",
-          "Pairing-code sync",
+          "Record connection code sync",
           "CSV export",
         ]
       : [
           "가입 없이 시작하는 영상·책 기록",
           "로컬 퍼스트 저장",
           "개인 타임라인",
-          "페어링 코드 동기화",
+          "기록 연결 코드 동기화",
           "CSV 내보내기",
         ],
   };
@@ -145,7 +146,8 @@ export function buildBrowserExtensionSchema({
     browserRequirements: isEnglish
       ? "Requires a Chromium-based browser"
       : "Chromium 기반 브라우저 필요",
-    softwareVersion: "0.1.1",
+    // Update when the Chrome Web Store publishes a new version.
+    softwareVersion: "0.1.0",
     sameAs: [CHROME_WEB_STORE_URL, EDGE_ADDONS_URL, WHALE_STORE_URL],
     installUrl: [installUrls.chrome, installUrls.edge, installUrls.whale],
     image: "https://ottline.app/icon.png",
@@ -154,13 +156,13 @@ export function buildBrowserExtensionSchema({
     featureList: isEnglish
       ? [
           "Read a title from a supported streaming detail page",
-          "Prefill ottline QuickLog",
+          "Prefill the ottline record form",
           "Save only after user review",
           "No automatic watch tracking",
         ]
       : [
           "지원하는 스트리밍 상세 페이지에서 제목 읽기",
-          "ottline QuickLog 미리 채우기",
+          "ottline 기록 화면 미리 채우기",
           "사용자 확인 후 직접 저장",
           "자동 시청 추적 없음",
         ],

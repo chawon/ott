@@ -4,10 +4,17 @@ import { localizedUrl, PUBLIC_ORIGIN } from "@/lib/seo";
 import { loadLatestPublicLogDate } from "@/lib/sitemap-public.mjs";
 
 const CONTENT_DATE = new Date("2026-07-19T00:00:00+09:00");
-const V2_CONTENT_DATE = new Date("2026-11-08T00:00:00+09:00");
+const HOME_CONTENT_DATE = new Date("2026-12-03T00:00:00+09:00");
+const FAQ_CONTENT_DATE = new Date("2026-11-08T00:00:00+09:00");
 const PRIVACY_DATE = new Date("2026-11-08T00:00:00+09:00");
-const ABOUT_CONTENT_DATE = new Date("2026-11-22T00:00:00+09:00");
-const GUIDE_HUB_CONTENT_DATE = new Date("2026-11-22T00:00:00+09:00");
+const ABOUT_CONTENT_DATE = new Date("2026-12-03T00:00:00+09:00");
+const GUIDE_HUB_CONTENT_DATE = new Date("2026-12-03T00:00:00+09:00");
+const STATIC_LAST_MODIFIED = {
+  "/": HOME_CONTENT_DATE,
+  "/about": ABOUT_CONTENT_DATE,
+  "/faq": FAQ_CONTENT_DATE,
+  "/privacy": PRIVACY_DATE,
+};
 const LOCALIZED_PATHS = [
   "/",
   "/about",
@@ -56,11 +63,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           ? publicLastModified[locale]
           : pathname === "/guide"
             ? guideLastModified(locale)
-            : pathname === "/privacy"
-              ? PRIVACY_DATE
-              : pathname === "/about"
-                ? ABOUT_CONTENT_DATE
-                : V2_CONTENT_DATE,
+            : STATIC_LAST_MODIFIED[pathname],
       alternates: languageAlternates(pathname),
     })),
   );
