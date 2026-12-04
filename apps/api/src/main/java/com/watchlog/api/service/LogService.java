@@ -4,7 +4,9 @@ import com.watchlog.api.domain.LogOrigin;
 import com.watchlog.api.domain.Occasion;
 import com.watchlog.api.domain.Place;
 import com.watchlog.api.domain.Status;
+import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
+import com.watchlog.api.dto.ChatGptTimelineLogDto;
 import com.watchlog.api.dto.CreateWatchLogRequest;
 import com.watchlog.api.dto.UpdateWatchLogRequest;
 import com.watchlog.api.repo.WatchLogRepository;
@@ -59,6 +61,18 @@ public class LogService {
                 titleId, status, origin, ott, query, place, occasion, userId, sortByHistory,
                 null, null, null, safeLimit
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatGptTimelineLogDto> listForChatGpt(
+            UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit
+    ) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return findFiltered(null, status, null, ott, null, null, null, userId, sortByHistory,
+                titleType == null ? null : titleType.name(), null, null, safeLimit)
+                .stream()
+                .map(ChatGptTimelineLogDto::from)
+                .toList();
     }
 
     @Transactional(readOnly = true)

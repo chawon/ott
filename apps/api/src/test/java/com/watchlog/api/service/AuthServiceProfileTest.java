@@ -453,9 +453,9 @@ class AuthServiceProfileTest {
                         ? Optional.of(device)
                         : Optional.empty();
             }
-            case "existsByIdAndUser_Id" -> {
+            case "existsForSession" -> {
                 var device = devices.get((UUID) args[0]);
-                yield device != null && device.getUser().getId().equals(args[1]);
+                yield device != null && device.getUser().getId().equals(args[1]) && Boolean.FALSE.equals(args[2]);
             }
             case "findByUser_IdOrderByCreatedAtAsc" -> devices.values().stream()
                     .filter(device -> device.getUser().getId().equals(args[0]))

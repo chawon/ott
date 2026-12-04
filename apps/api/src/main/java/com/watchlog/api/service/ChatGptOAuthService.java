@@ -20,7 +20,7 @@ import java.util.*;
 @Service
 public class ChatGptOAuthService {
 
-    private static final List<String> SUPPORTED_SCOPES = List.of("timeline.read");
+    private static final List<String> SUPPORTED_SCOPES = List.of(ChatGptTokenService.TIMELINE_READ_SCOPE);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final ChatGptProperties properties;
@@ -160,7 +160,9 @@ public class ChatGptOAuthService {
             throw new IllegalArgumentException("resource does not match authorization code");
         }
 
-        authService.requireActiveDevice(entity.getUserId(), entity.getDeviceId());
+        if (!authService.isActiveChatGptDevice(entity.getUserId(), entity.getDeviceId())) {
+            throw new IllegalArgumentException("Invalid authorization code");
+        }
         entity.markUsed();
 
         long issuedAt = System.currentTimeMillis() / 1000;
