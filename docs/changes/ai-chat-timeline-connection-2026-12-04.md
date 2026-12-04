@@ -1,0 +1,136 @@
+# 외부 AI 채팅(ChatGPT · Claude · Gemini) 타임라인 연결 및 MCP 재개 변경안
+
+> 2026-12-04 제품 오너가 연내 추진을 결정했다. 본부는 12월 31일까지 Web/PWA 공개, Claude 실연결 검증과 OpenAI 재심사 접수를 추적한다. [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [12월 마일스톤](https://github.com/chawon/ott/milestone/1)
+>
+> 기획 검토 기준은 `main` [`ca23658`](https://github.com/chawon/ott/commit/ca23658)이다. [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [내보내기](../timeline-export.md)
+
+---
+
+## 1. 사용자 문제와 완료 조건
+
+- **현재 동작과 문제**:
+  - 많은 사용자가 평소 이용하는 외부 AI 채팅(**ChatGPT · Claude · Gemini**)에 영화·시리즈·책 추천을 요청하지만, AI가 **내가 이미 본 작품을 반복해서 추천**하거나 **매번 내 취향 맥락을 길게 설명해야 하는 불편**이 있다.
+  - 저장소에는 이미 표준 원격 MCP(`@modelcontextprotocol/server` `2.3.1` + `ext-apps` `2.0.3`, [`mcpServer.ts`](../../apps/web/lib/chatgpt/mcpServer.ts))와 OAuth 2.1 동적 클라이언트 등록·승인 경로([`ChatGptOAuthController.java`](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java), [`ChatGptOAuthService.java`](../../apps/api/src/main/java/com/watchlog/api/service/ChatGptOAuthService.java))가 구현되어 있으나, `2026-05-06` OpenAI 심사 반려(위젯 단독 캡처 → 실제 ChatGPT 대화 화면 캡처 필요) 이후 미운영 상태로 멈춰 있다([후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱)).
+  - 기존 구현을 그대로 재개하기에는 네 가지 공백이 있다:
+    1. **프라이버시·v2 정합성**: [`mcpServer.ts:133-137`](../../apps/web/lib/chatgpt/mcpServer.ts#L133-L137)이 비공개 `메모`·`장소`·`상황`을 기본 포함해 반환하고, 안내 화면([`app/chatgpt/page.tsx`](../../apps/web/app/chatgpt/page.tsx), [`copy.ts`](../../apps/web/lib/chatgpt/copy.ts))에 v1 슬레이트/하늘색 테마와 구 용어(`페어링 코드`, `설정(Account)`)가 남아 있다.
+    2. **클라이언트 호환·도서 표지 공백**: [`mcpServer.ts:298-316`](../../apps/web/lib/chatgpt/mcpServer.ts#L298-L316)이 실제 기록 목록을 위젯용 `structuredContent`에만 담고 `content` 텍스트에는 완료 문구만 반환해 텍스트 중심 MCP 클라이언트(**Claude** 커스텀 커넥터 등)에서 바로 활용하기 어렵고, 위젯 CSP(`line 204`)에 도서 표지 도메인이 빠져 있다.
+    3. **OAuth 기기 중복 생성**: [`ChatGptOAuthService.java:107`](../../apps/api/src/main/java/com/watchlog/api/service/ChatGptOAuthService.java#L107)이 1시간 만료(`accessTokenTtlSeconds = 3600`, `refresh_token` 미발급) 뒤 재인증할 때마다 `authService.pair(...)`로 새 기기 행을 추가하고, `sanitizeRedirectUris`(`line 198`)에 `https` 스킴 제한이 명시되어 있지 않다.
+    4. **Gemini 및 미연동 로컬 사용자 공백**: 일반 소비자용 Gemini 채팅은 개인 커스텀 MCP 직접 연결이 어렵고, 서버 동기화 전 로컬 전용 사용자나 OAuth 연결이 번거로운 사용자를 위한 가벼운 활용 경로가 없다.
+
+- **변경 후 기대 동작 (2단 구성 · 서버 LLM 비용 0원)**:
+  1. **트랙 1 — `내 공간` 3사 공용 ‘AI 채팅 추천 질문용 내 기록 복사’ (Web/PWA 1차)**:
+     - 설정이나 계정 연결 없이도 `내 공간`에서 버튼 한 번으로 **ChatGPT · Claude · Gemini 어디에나 붙여넣을 수 있는 구조화된 취향·기시청 요약 프롬프트**를 복사한다(오프라인·미연결 로컬 기록에서도 즉시 동작).
+     - 복사 전 **`메모와 장소·상황도 포함하기` 선택 토글(기본 `OFF`)**을 두어, 기본 상태에서는 `작품명 · 매체 · 상태 · 세 가지 느낌`만 담고 당사자가 켰을 때만 `장소·상황·메모`를 포함한다(`기록 연결 코드`·식별자 절대 미포함).
+  2. **트랙 2 — 원격 MCP · OAuth v2 정비로 `ChatGPT 앱 재제출` + `Claude 원격 MCP 커넥터` 동시 지원**:
+     - 읽기 전용 원칙(기록 작성·수정·삭제 미지원)을 유지하면서, MCP 응답에 **`content` 구조화 텍스트 요약 + `structuredContent` 위젯 데이터**를 함께 담아 **ChatGPT**와 **Claude(웹·데스크톱·모바일 커스텀 MCP 커넥터)** 양쪽에서 같은 서버로 내 기록 기반 대화·추천이 동작하게 한다.
+     - OAuth 승인 화면에서 기본은 `제목·연도·매체·상태·세 가지 느낌·플랫폼·감상일(YYYY-MM-DD)`만 허용하고, 사용자가 직접 선택한 경우에만 `메모·장소·상황` 조회를 허용한다.
+     - 안내 화면·위젯·OAuth 화면을 [DESIGN.md](../../DESIGN.md) v2 기준과 용어(`기록 연결 코드`, `내 공간`, `ottline(오티티라인)`)로 정비하고, 도서 표지 CSP·`https` 리다이렉트 검증·토큰 갱신(기기 중복 등록 방지)을 보완한 뒤 실제 ChatGPT 연결 화면 캡처·시연 영상으로 OpenAI 재심사를 제출한다.
+
+- **확인 시나리오와 기대 결과**:
+  - ① 미연결 로컬 전용 또는 연결 계정의 `내 공간`에서 `AI 추천 질문용 기록 복사`(기본 `OFF` / 선택 `ON`) 실행 → ChatGPT·Claude·Gemini 입력창에 붙여넣을 수 있는 한·영 프롬프트 생성 및 비공개 식별자 `0건` 확인 (`0건` 보유 시 첫 기록 안내 노출)
+  - ② OAuth 연결(기본 권한 vs `메모·장소·상황` 선택 권한) → ChatGPT 및 Claude MCP 클라이언트에서 “내가 최근 다 본 영화·책 바탕으로 안 본 작품 추천해 줘” 실행 → 이미 본 작품 제외 및 도서 표지 포함 응답 확인
+  - ③ 같은 계정과 AI 클라이언트가 재인증해도 연결된 기기 한 개를 유지한다. 연결을 해제하면 기존 액세스 토큰의 보호 자원 조회는 즉시 `401`로 거부되고, 갱신을 지원하는 경우 폐기된 토큰의 갱신 요청은 `invalid_grant`로 거부된다. 다른 계정의 기록은 조회 대상에서 제외한다.
+  - ④ 전용 리뷰 데모 계정으로 실제 ChatGPT 대화창 연결·조회·위젯 스크린샷 및 시연 영상 검증 후 재제출 요건 충족 확인
+
+- **근거 · 대상 사용자 · 성공 지표 정의 (현재 `미측정`)**:
+  - **근거 출처**: [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱), [MCP Apps 2 업데이트 검증 기록](../archive/dependencies-2026-10/mcp-apps-2-update.md), [미래의 타임라인 하루 3회 정책](../future-timeline-account-policy.md)
+  - **대상 사용자**: 기록이 1건 이상 쌓인 기존 사용자 중 ChatGPT·Claude·Gemini에서 기시청 작품을 제외하고 개인화된 영화·시리즈·책 추천을 받고 싶은 사용자
+  - **확인 구간**: 1단계 Web/API 배포 후 완료 28일(KST, 운영자·QA·심사 데모 계정 제외)
+  - **성공 지표 분자·분모 (현재 `미측정`)**:
+    1. **트랙 1 프롬프트 복사 활용률**: 기간 내 `내 공간` 진입 활성 사용자(분모) 중 `AI 추천 질문 복사` 실행 사용자 수(분자) 및 `메모·장소·상황` 선택 포함 비율(boolean 집계만 기록, 원문 미수집)
+    2. **트랙 2 원격 MCP 실사용**: OAuth 연결 완료 계정 수(분모) 중 `timeline.list_recent_logs` 실제 조회가 발생한 계정 수 및 7일 이상 재조회 계정 수(분자)
+
+- **담당 및 카드 구조**:
+  - **기획 담당**: 제품 기획 담당 ([#221](https://github.com/chawon/ott/issues/221))
+  - **관리 본부**는 우선순위, 운영 배포와 실제 연결·접수 증빙을 인수한다. [출시 #223](https://github.com/chawon/ott/issues/223)
+  - **API 담당**은 OAuth 동의 범위·재인증·기기 해제를, **Web/PWA 담당**은 오프라인 복사·공용 MCP·위젯과 Claude 실연결을 맡는다. [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225)
+  - **ChatGPT 앱 담당**은 실제 대화 검증·캡처·영상·재심사 접수와 게시 상태를 맡는다. **마케팅 담당**은 한·영 안내와 활용 측정을 준비하고 운영 담당과 집계한다. [ChatGPT #227](https://github.com/chawon/ott/issues/227) · [마케팅 #226](https://github.com/chawon/ott/issues/226)
+
+---
+
+## 2. 공통 목표와 플랫폼 차이
+
+- **[기능 기준표](../feature-matrix.md) 연계 및 공통 유지 원칙**:
+  - **읽기 전용 경계**: 외부 AI 연동과 프롬프트 복사는 기존 기록과 수정 이력(`watch_log_history`)을 절대 변형하지 않는다. AI로부터 추천받은 작품을 남길 때도 사용자가 ottline에서 직접 검색해 **`기록 남기기`**를 눌러야 저장된다([DESIGN.md](../../DESIGN.md)).
+  - **메모·느낌 선택 존중**: 메모나 느낌이 비어 있는 기록도 완결된 감상·독서 이력으로 전달하며, AI 전달 텍스트에 `"메모 미작성"` 같은 결핍 표현을 반복해 넣지 않는다(`.omd/preferences.md`).
+  - **날짜 단위 표기**: 외부로 전달하는 감상·독서 날짜(`watchedAt`)는 시각(시·분·초) 없이 달력 날짜(`YYYY-MM-DD`, KST 기준)만 표기한다.
+  - **앱 내 `미래의 타임라인`과의 역할 구분**: 앱 내부 `미래의 타임라인`은 별도 도구 없이 앱 안에서 바로 카탈로그 후보 6편을 받아 `보고 싶어요·읽고 싶어요` 초안으로 여는 자체 기능(일 3회)이고, 본 기능은 사용자가 평소 쓰는 외부 AI 채팅창으로 내 기록 맥락을 안전하게 가져가는 **무비용(서버 LLM 호출 0회) 개방형 연결**이다.
+- **플랫폼별 범위와 허용된 차이**:
+  - **트랙 2 원격 MCP · OAuth**: 서버·웹 엔드포인트 기능으로, 계정 동기화를 마친 모든 플랫폼(Web·Android·iPhone·iPad·macOS·Windows) 사용자의 기록이 동일하게 조회된다. **미연결 로컬 전용 사용자**는 서버에 기록이 없으므로 연결 전 기기 동기화가 선행되어야 함을 명시한다.
+  - **트랙 1 `내 공간` 프롬프트 복사**: **1단계는 Web/PWA에서 먼저 제공**해 실제 복사 활용률과 프롬프트 구성을 검증하고, 반응이 확인되면 2단계로 모바일·데스크톱 네이티브(`Android · iPhone/iPad · macOS · Windows`) `내 공간`에 같은 문자열 생성 규칙을 확장한다.
+  - **공개 안내**는 각 경로의 운영 확인일을 따른다. `내 공간`은 확인된 기록 복사·Claude 커스텀 연결을 안내한다. ChatGPT 공식 앱은 승인 후 디렉터리에 실제 게시된 주소를 확인하고 `/about`과 스토어 설명에 반영한다. [플랫폼 현황](../platforms.md)
+
+---
+
+## 3. 공통 계약
+
+### 3-1. 트랙 1 — `내 공간` 3사 공용 ‘AI 추천 질문 복사’ 포맷
+
+- **생성 기준**: 현재 기기/계정의 활성 기록(소프트 삭제 제외)을 감상·독서 날짜 최신순으로 정리한다.
+  - 완료·진행 중 작품(`봤어요·읽었어요`, `보는 중·읽는 중`)은 매체(`영화`·`시리즈`·`책`)와 선택한 **`세 가지 느낌`**(`최고예요`·`인생책`, `괜찮아요`·`추천해요`, `아쉬워요`)을 함께 적어 취향 기준으로 삼게 하고, 기시청 목록(최대 최근 50~100편 범위 내 제목·연도)을 묶어 **중복 추천 제외**에 쓰도록 구성한다.
+  - 예정 목록(`보고 싶어요·읽고 싶어요`)이 있으면 별도 줄로 구분해 *“이미 담아둔 후보 중 오늘 조건에 맞는 작품을 골라 주거나 새 작품을 추천해 달라”*는 대화에도 활용할 수 있게 한다.
+- **당사자 선택 토글 (`기본 OFF`)**:
+  - `OFF` (기본): 작품 제목, 연도, 매체, 상태, 매체별 느낌 라벨만 포함.
+  - `ON` (사용자 직접 선택): 기록에 저장된 `장소·상황`과 본인이 적은 짧은 `메모`를 함께 포함.
+  - **절대 제외**: `기록 연결 코드`, `userId`, `deviceId`, 이메일/내부 ID는 어떤 경우에도 복사 문자열에 넣지 않는다.
+
+### 3-2. 트랙 2 — 원격 MCP 및 OAuth 2.1 보완 계약 ([기존 계약](../product-contracts.md#chatgpt-app) 확장)
+
+| 구분 | 기존 동작 | 변경·보완 기준 |
+| --- | --- | --- |
+| **엔드포인트 경로 호환** | `/chatgpt/mcp`, `/chatgpt`, `/chatgpt/oauth/*`, `/.well-known/*` | 기존 제출 건 및 등록 메타데이터 연속성을 위해 **기존 경로를 그대로 유지**하되, 안내 페이지(`/chatgpt` 또는 별칭 안내)에서 ChatGPT와 Claude 원격 MCP 연결 방법을 함께 설명 |
+| **OAuth 스코프 · 개인 맥락 동의** | 단일 `timeline.read` 스코프로 `note`·`place`·`occasion` 무조건 반환 | 기본 스코프 `timeline.read`는 **작품명·연도·매체·상태·세 가지 느낌 라벨·플랫폼·시즌/회차·날짜(`YYYY-MM-DD`)**만 반환. OAuth 승인 화면에서 사용자가 **`감상 메모와 장소·상황 포함`(기본 해제)**을 선택한 경우에만 추가 스코프(예: `timeline.read_notes` 또는 승인 클레임)로 `note`·`place`·`occasion` 반환 |
+| **MCP 도구 응답 구조** | `structuredContent.recentLogs`에만 배열 포함, `content[0].text`는 단문 안내만 반환 | 위젯용 `structuredContent`를 유지하면서 **`content` 텍스트 블록에도 간결한 마크다운 요약 목록을 함께 반환**해 ChatGPT 위젯과 Claude 등 일반 MCP 클라이언트가 모두 즉시 기록 내용을 읽을 수 있게 함 (조회 한도 `limit` 최대 `100` 확장 여부는 API·Web 검토) |
+| **위젯 표지 CSP 및 v2 용어** | `image.tmdb.org`만 허용, 숫자 별점/구 상태명 일부 잔존 | 위젯 `csp.resourceDomains`에 도서 표지 허용 도메인(`t1.daumcdn.net`, `search1.kakaocdn.net`, `books.google.com`, Naver 도서 표지 등) 추가. 매체별 상태(`읽었어요` 등)와 **`세 가지 느낌`** 라벨을 v2 기준으로 통일 |
+| **OAuth 리다이렉트 · 토큰 수명 · 기기 관리** | 임의 절대 URI 허용, 1시간 만료(`refresh_token` 없음), 재인증마다 `authService.pair` 신규 기기 생성 | 운영은 등록한 HTTPS 콜백과 정확히 일치해야 한다. 로컬 콜백 예외는 개발 설정에서만 허용한다. 갱신 또는 재인증 후에도 같은 계정·클라이언트는 AI 기기 한 개를 유지한다. 연결 해제 직후 보호 자원은 `401`을 반환하고, 갱신을 지원한다면 폐기된 토큰에는 `invalid_grant`를 반환한다. [OAuth 토큰 오류](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) |
+
+기존 `timeline.read` 토큰에는 기본 동의를 적용한다. 텍스트와 위젯, 도구의 조회 조건에 같은 동의 범위를 적용해 선택하지 않은 개인 맥락이 응답에 드러나지 않게 한다.
+
+- **검토한 대안과 결정 근거**:
+  - *대안 1 (OpenAI ChatGPT 단독 재제출만 진행)*: Claude·Gemini 사용자를 놓치고, OpenAI 심사 대기 기간 동안 사용자 가치가 0에 머문다 → 기각.
+  - *대안 2 (AI 채팅 안에서 기록 저장·수정 쓰기 도구까지 허용)*: LLM이 대화를 오해해 원치 않는 작품이나 잘못된 상태를 타임라인에 자동 저장할 위험이 있어 **명시적 `기록 남기기` 저장 원칙([DESIGN.md](../../DESIGN.md))**과 충돌한다 → **읽기 전용 유지**.
+  - *채택안 (3사 프롬프트 복사와 ChatGPT·Claude 공용 원격 MCP)*은 기존 MCP·OAuth 경로를 재사용한다. 복사와 읽기 전용 조회에 ottline 서버의 LLM 호출은 필요하지 않다.
+
+---
+
+## 4. 플랫폼별 반영
+
+| 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
+| --- | --- | --- | --- |
+| **API** | [`ChatGptOAuthController.java`](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java) · [`ChatGptOAuthService.java`](../../apps/api/src/main/java/com/watchlog/api/service/ChatGptOAuthService.java) · [`ChatGptProperties.java`](../../apps/api/src/main/java/com/watchlog/api/chatgpt/ChatGptProperties.java) | PKCE·HTTPS 콜백, 한·영 동의 화면, 이전·기본·선택 권한, 재연결 시 기기 보존, 해제와 계정 격리를 검증한다. | [API #224](https://github.com/chawon/ott/issues/224) |
+| **Web/PWA · Claude 원격 MCP** | [`내 공간`](../../apps/web/app/%5Blocale%5D/account/page.tsx) · [MCP 응답](../../apps/web/lib/chatgpt/mcpServer.ts) · [연결 안내](../../apps/web/app/chatgpt/page.tsx) · [한·영 문구](../../apps/web/lib/chatgpt/copy.ts) · [위젯](../../apps/web/public/chatgpt-widget-v2.html) | 모바일·데스크톱의 한·영 밝은/어두운 화면에서 빈 계정·오프라인·연결 계정 복사를 확인한다. MCP 텍스트와 위젯의 동의 범위·도서 표지를 대조하고 Claude 커스텀 커넥터 실연결을 확인한다. [HTTP 검사](../../apps/web/scripts/test-chatgpt-mcp.mjs) | [Web/PWA #225](https://github.com/chawon/ott/issues/225) |
+| **ChatGPT 앱** | 기존 `/chatgpt/mcp`와 전용 데모 계정을 사용한다. | 실제 ChatGPT의 한·영 대화, 영화·시리즈·책 조회, 위젯, 빈 기록·만료·해제를 확인한다. 데모 영상·캡처와 제출 패키지를 검증하고 OpenAI 접수일·승인일·게시일을 각각 기록한다. | [ChatGPT 앱 담당 #227](https://github.com/chawon/ott/issues/227) |
+| **Android** | 연결된 계정 기록은 서버 MCP에 자동 반영됨. 앱 내 `내 공간` 프롬프트 복사 버튼은 Web 1단계 검증 후 확장 검토 | 기존 동기화·`연결된 기기` 목록에서 AI 연결 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
+| **iPhone** | 연결된 계정 기록은 서버 MCP에 자동 반영됨. `내 공간` 프롬프트 복사 Web 검증 후 확장 검토 | 기존 `연결된 기기` 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
+| **iPad** | iPhone과 동일 (`OttlineCore` 공유) | `regular`/`compact` 기기 관리 화면 호환 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
+| **macOS** | 연결된 계정 기록 서버 MCP 자동 반영. 데스크톱 AI 앱(Claude Desktop·ChatGPT Mac 앱)과 함께 쓰기 좋으므로 Web 검증 후 `내 공간` 프롬프트 복사 우선 확장 후보 | `연결된 기기` 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 후속 확장 후보** |
+| **Windows** | 연결된 계정 기록 서버 MCP 자동 반영. Web 검증 후 `내 공간` 프롬프트 복사 후속 검토 | `연결된 기기` 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 후속 검토** |
+| **확장 프로그램 (Chrome·Edge·Whale)** | OTT 빠른 기록 전달 전용 보조 채널로 `내 공간` 화면 없음 | 변경 없음 | **명시적 미지원** ([채널 전략](v2-channel-strategy.md)) |
+| **토스 인앱** | 토스 내부 완결 미니앱 원칙상 외부 AI 서비스 이동 유도 제외 | 변경 없음 | **명시적 미지원** ([채널 전략](v2-channel-strategy.md)) |
+
+---
+
+## 5. 출시와 복구
+
+운영 보안·기록 보존 검증이 최우선이다. Android·Apple 연말 결산은 담당별 기존 일정으로 진행한다. Web은 검색 1단계 공개에 이어 AI 기록 복사를 진행하고 검색 가이드 2단계와 월간 달력 구현은 그 뒤에 편성한다. [연말 결산 Android #199](https://github.com/chawon/ott/issues/199) · [Apple #200](https://github.com/chawon/ott/issues/200) · [검색 #190](https://github.com/chawon/ott/issues/190) · [달력 #176](https://github.com/chawon/ott/issues/176)
+
+| 한국시간 목표일 | 본부 인수 기준 |
+| --- | --- |
+| 12월 11일 | API가 기본·선택 동의와 해제 응답 예시를 공유한다. Web은 오프라인 한·영 복사를 시연하고 ChatGPT 앱 담당은 데모 시나리오와 제출 요건을 확인한다. |
+| 12월 18일 | API·Web 통합 후보의 CI, 이전 연결 호환, 기본·선택 동의, 연결 해제와 도서 표지를 확인한다. |
+| 12월 23일 | 동일한 검증 `main` 전체 SHA로 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서로 운영에 반영한다. 공개 Web/PWA 복사와 Claude 커스텀 커넥터 실연결을 확인한다. [배포 절차](../../AGENTS.md) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+| 12월 30일 | ChatGPT 앱 담당이 데모 계정으로 실제 대화·조회·위젯을 검증한다. 캡처·시연 영상·MCP 제출 패키지를 준비해 OpenAI 재심사를 접수한다. [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) |
+| 12월 31일 | 본부가 운영 버전·실연결·접수 증빙과 남은 심사 상태를 기록한다. OpenAI 승인 뒤 실제 디렉터리 게시를 확인하면 공식 안내를 공개한다. |
+
+- **기존 데이터 보존 및 되돌림**:
+  - 모든 경로가 읽기 전용이므로 사용자의 원본 기록(`watch_logs`), 수정 이력(`watch_log_history`), 기존 기기 페어링에는 영향이 없다.
+  - 원격 연결을 중단할 때는 신규 OAuth 발급과 기존 연결의 MCP 조회를 함께 중단한다. 기본 동의가 보장된 버전에서 데모 계정으로 재검증한 뒤 재개한다. 기기 안에서 끝나는 `내 공간` 복사는 독립적으로 제공할 수 있다.
+
+---
+
+## 6. 출시 후 개선 판단
+
+- **확인 구간 및 제외 기준**: 1단계 배포 후 완료 28일(KST) 동안 운영자·QA 및 OpenAI 심사 전용 데모 계정의 호출을 제외하고 집계한다(프롬프트 원문이나 메모 내용은 분석 이벤트로 수집하지 않음).
+- **판단 기준**:
+  - `내 공간` 프롬프트 복사 사용이 확인되면 모바일·데스크톱 네이티브 앱(`Android · iPhone/iPad · macOS · Windows`) `내 공간`에도 동일한 복사 버튼을 확대한다.
+  - 원격 MCP 재조회 사용이 확인되면, 읽기 전용 원칙 안에서 **연도·장르·매체별 통계 요약 조회 도구**(예: 최근 50건을 넘어 전체 시청 완료 제목만 경량 조회해 기시청 중복 추천을 완전 차단하는 보조 읽기 도구) 추가 여부를 다음 사이클에서 검토한다.
