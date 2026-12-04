@@ -14,6 +14,7 @@ public class ChatGptProperties {
     private String reviewUsername = "";
     private String reviewPassword = "";
     private String reviewPairingCode = "";
+    private boolean allowLoopbackHttpRedirects;
 
     public String getAppSecret() {
         return appSecret;
@@ -85,5 +86,13 @@ public class ChatGptProperties {
 
     public void setReviewPairingCode(String reviewPairingCode) {
         this.reviewPairingCode = reviewPairingCode;
+    }
+
+    public boolean isAllowLoopbackHttpRedirects() {
+        return allowLoopbackHttpRedirects;
+    }
+
+    public void setAllowLoopbackHttpRedirects(boolean allowLoopbackHttpRedirects) {
+        this.allowLoopbackHttpRedirects = allowLoopbackHttpRedirects;
     }
 }

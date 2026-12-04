@@ -87,6 +87,9 @@ public class ChatGptOAuthController {
                 throw new IllegalArgumentException("code_challenge_method must be S256");
             }
             var client = oauthService.verifyClient(clientId, redirectUri);
+            oauthService.verifyCodeChallenge(codeChallenge);
+            oauthService.requestedScopes(scope);
+            oauthService.verifyResource(resource);
             return html(renderAuthorizePage(copy, client.clientName(), clientId, redirectUri, codeChallenge, scope, state, resource, null));
         } catch (IllegalArgumentException e) {
             return html(renderAuthorizePage(copy, "ottline ChatGPT client", clientId, redirectUri, codeChallenge, scope, state, resource, e.getMessage()));
@@ -482,7 +485,9 @@ public class ChatGptOAuthController {
             case "Client has no redirect URIs" -> "등록된 redirect URI가 없습니다.";
             case "redirect_uri is required" -> "redirect_uri가 필요합니다.";
             case "redirect_uri is not registered" -> "등록되지 않은 redirect_uri입니다.";
+            case "redirect_uri must use HTTPS" -> "HTTPS로 등록한 콜백 주소를 사용해 주세요.";
             case "code_challenge is required" -> "code_challenge이 필요합니다.";
+            case "Invalid S256 code challenge" -> "PKCE S256 요청을 확인해 주세요.";
             case "Pairing code is required" -> "기록 연결 코드를 입력하세요.";
             case "Invalid review credentials" -> "리뷰용 자격증명이 올바르지 않습니다.";
             case "Review credentials are not configured" -> "리뷰용 자격증명이 아직 설정되지 않았습니다.";
