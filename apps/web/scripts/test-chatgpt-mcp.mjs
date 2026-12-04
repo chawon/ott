@@ -65,9 +65,60 @@ const privateFields = {
 };
 const requests = [];
 const activeTokens = new Set();
+const callback = "https://client.example/callback?fixture=1";
+const oauthParams = {
+  client_id: "synthetic-client",
+  redirect_uri: callback,
+  response_type: "code",
+  code_challenge: "a".repeat(43),
+  code_challenge_method: "S256",
+  resource: `${baseUrl.origin}/chatgpt/mcp`,
+  scope: "timeline.read",
+  state: "qa&connect",
+};
+let reviewAvailable = true;
 let fixtureMode = "normal";
-const backend = createServer((request, response) => {
+const backend = createServer(async (request, response) => {
   const url = new URL(request.url, backendUrl);
+  if (url.pathname.startsWith("/oauth/chatgpt/authorize/")) {
+    const step = url.pathname.split("/").at(-1);
+    let params = url.searchParams;
+    if (step === "decision") {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      params = new URLSearchParams(Buffer.concat(chunks).toString());
+    }
+    const json = (status, value) => response.writeHead(status, {
+      "content-type": "application/json",
+    }).end(JSON.stringify(value));
+    const error = (reason, field) => json(400, { error: "invalid_request", reason, field });
+    assert.ok(!params.has("ui_locales"), "Locale is picked by Web");
+    for (const [key, expected] of Object.entries(oauthParams)) {
+      if (params.get(key) !== expected) return error("invalid_request", key);
+    }
+    if (step === "prepare" && request.method === "GET") {
+      assert.deepEqual(Object.fromEntries(params), oauthParams);
+      return json(200, { clientName: "ChatGPT", scopes: ["timeline.read"], reviewAvailable });
+    }
+    assert.equal(request.method, "POST");
+    assert.match(request.headers["content-type"], /^application\/x-www-form-urlencoded/);
+    const target = new URL(callback);
+    if (params.get("decision") === "deny") {
+      target.searchParams.set("error", "access_denied");
+    } else {
+      if (params.get("login_method") === "review") {
+        if (params.get("review_username") !== "reviewer-fixture" || params.get("review_password") !== "reviewer-only") {
+          return error("invalid_review_credentials", "review_credentials");
+        }
+      } else if (params.get("pairing_code") !== "connect-fixture") {
+        return error("invalid_pairing_code", "pairing_code");
+      }
+      target.searchParams.set("code", "fixture-code");
+    }
+    target.searchParams.set("state", params.get("state"));
+    response.writeHead(303, { location: target.href }).end();
+    return;
+  }
   requests.push({ method: request.method, url, headers: request.headers });
   if (request.method !== "GET" || url.pathname !== "/api/chatgpt/timeline/logs") {
     response.writeHead(404).end();
@@ -168,11 +219,86 @@ function assertReconnect(result, error) {
   assert.ok(challenge.includes(`error="${error}"`));
 }
 
+async function verifyApproval() {
+  const authorize = new URL("/chatgpt/oauth/authorize", baseUrl);
+  const send = async (fields, { method = "GET", locale = "ko", status = 200 } = {}) => {
+    const url = new URL(authorize);
+    const params = new URLSearchParams({ ...oauthParams, ...fields });
+    if (method === "GET") url.search = params.toString();
+    const response = await fetch(url, {
+      method,
+      body: method === "POST" ? params : undefined,
+      headers: { "accept-language": locale },
+      redirect: "manual",
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+    assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    return { html: await response.text(), headers: response.headers };
+  };
+  const { html: english } = await send({ ui_locales: "fr en-GB ko" });
+  assert.match(english, /<html lang="en">/);
+  assert.match(english, /Record connection code/);
+  assert.match(english, /Notes, places, and occasions stay in ottline/);
+  assert.match(english, /Connected devices in My space/);
+  assert.match(english, /<details class="approval-review surface">/);
+  assert.match(english, /qa&amp;connect/);
+  assert.doesNotMatch(english, /Redirect URI|Resource server|Requested scopes/);
+  const { html: korean, headers } = await send({}, { locale: "en;q=0.1, ko;q=0.9" });
+  assert.match(korean, /<html lang="ko">/);
+  assert.match(korean, /기록 연결 코드/);
+  assert.match(headers.get("content-security-policy"), /form-action 'self' https:\/\/client\.example/);
+
+  for (const pairingCode of ["", "private-wrong-code"]) {
+    const { html } = await send({
+      pairing_code: pairingCode, decision: "approve", login_method: "code",
+    }, { method: "POST", status: 400 });
+    assert.match(html, pairingCode ? /코드를 확인하지 못했어요/ : /기록 연결 코드를 입력해 주세요/);
+    assert.match(html, /aria-invalid="true" autofocus/);
+    assert.ok(!html.includes("private-wrong-code"));
+  }
+  const { html: reviewError } = await send({
+    ui_locales: "en", decision: "approve", login_method: "review",
+    review_username: "private-wrong-reviewer", review_password: "private-wrong-password",
+  }, { method: "POST", status: 400 });
+  assert.match(reviewError, /<details class="approval-review surface" open>/);
+  assert.match(reviewError, /Check your reviewer username and password/);
+  assert.doesNotMatch(reviewError, /private-wrong-/);
+
+  for (const [fields, key, value] of [
+    [{ decision: "approve", pairing_code: "connect-fixture" }, "code", "fixture-code"],
+    [{ decision: "approve", login_method: "review", review_username: "reviewer-fixture", review_password: "reviewer-only" }, "code", "fixture-code"],
+    [{ decision: "deny" }, "error", "access_denied"],
+  ]) {
+    const { headers: redirect } = await send(fields, { method: "POST", status: 303 });
+    const location = new URL(redirect.get("location"));
+    assert.equal(location.origin, new URL(callback).origin);
+    assert.equal(location.searchParams.get(key), value);
+    assert.equal(location.searchParams.get("state"), oauthParams.state);
+    assert.equal(location.searchParams.get("fixture"), "1");
+  }
+
+  const { html: invalid, headers: invalidHeaders } = await send({
+    redirect_uri: "https://unknown.invalid/callback",
+  }, { status: 400 });
+  assert.doesNotMatch(invalid, /<form|unknown\.invalid/);
+  assert.equal(invalidHeaders.get("location"), null);
+  reviewAvailable = false;
+  const { html: codesOnly } = await send({});
+  assert.doesNotMatch(codesOnly, /<details|review_password/);
+
+  console.log("PASS: Web OAuth approval, KO/EN and ui_locales, security headers, localized input errors, reviewer disclosure, approve/deny redirects and invalid request handling");
+}
+
 await new Promise((resolve, reject) => {
   backend.once("error", reject);
   backend.listen(Number(backendUrl.port), backendUrl.hostname, resolve);
 });
 try {
+  await verifyApproval();
   for (const requestedVersion of ["2025-06-18", "2025-11-25"]) {
     protocolVersion = undefined;
     requests.length = 0;
@@ -213,6 +339,8 @@ try {
     });
     assert.match(resource.result.contents[0].mimeType, /^text\/html/);
     assert.match(resource.result.contents[0].text, /<html|<!doctype html/i);
+    assert.match(resource.result.contents[0].text, /#f8f6f2[\s\S]+#15120f/);
+    assert.ok(resource.result.contents[0].text.includes(`${baseUrl.origin}/fonts/PretendardVariable.woff2`));
     const { resourceDomains } = resource.result.contents[0]._meta.ui.csp;
     assert.ok(resourceDomains.includes("https://image.tmdb.org"));
     assert.ok(resourceDomains.includes("https://books.google.com"));

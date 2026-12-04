@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const webRoot = path.resolve(__dirname, "..");
 const publicRoot = path.join(webRoot, "public");
-const outputRoot = path.join(publicRoot, "chatgpt-directory");
+const outputRoot = process.env.CHATGPT_SCREENSHOT_OUTPUT ?? path.join(publicRoot, "chatgpt-directory");
 const widgetTemplatePath = path.join(publicRoot, "chatgpt-widget-v2.html");
 const browsersPath = path.resolve(webRoot, "..", ".playwright-browsers");
 const previewRuntimePath = path.join(
@@ -285,7 +285,11 @@ function buildMockBridgeScript() {
 
 async function writePreviewRuntimeFile() {
   const template = await fs.readFile(widgetTemplatePath, "utf8");
+  const fontPath = pathToFileURL(path.join(publicRoot, "fonts", "PretendardVariable.woff2")).href;
+  const styles = (await fs.readFile(path.join(publicRoot, "chatgpt-v2.css"), "utf8"))
+    .replace("/fonts/PretendardVariable.woff2", fontPath);
   const previewHtml = template
+    .replace("/* __OTTLINE_V2_STYLES__ */", () => styles)
     .replace(
       "__OTTLINE_CHATGPT_CONFIG__",
       JSON.stringify(widgetConfig).replace(/</g, "\\u003c"),

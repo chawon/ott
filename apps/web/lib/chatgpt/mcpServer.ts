@@ -112,11 +112,11 @@ function createServer(
             defaultLocale: locale,
             i18n: chatGptWidgetI18n,
             tools: toolNames,
-          }),
+          }, publicOrigin),
           _meta: {
             ui: {
               csp: {
-                resourceDomains: [...publicCatalogCoverOrigins],
+                resourceDomains: [new URL(publicOrigin).origin, ...publicCatalogCoverOrigins],
               },
             },
           },
