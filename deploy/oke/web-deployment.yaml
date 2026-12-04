@@ -15,7 +15,7 @@ spec:
         app: ott-web
     spec:
       imagePullSecrets:
-        - name: ocir-pull-secret
+        - name: ocir-pull-vault
       containers:
         - name: web
           image: yny.ocir.io/axvqyylkrvmi/ott-web:665d1838d5861086aad3271e512d4aad266645f3
