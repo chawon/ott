@@ -104,6 +104,7 @@ jobs:
           docker exec --interactive ott-web-verify node --input-type=module < apps/web/scripts/verify-web-runtime.mjs
           docker exec --interactive ott-web-verify node --input-type=module < apps/web/scripts/test-seo-runtime.mjs
           docker exec --interactive ott-web-verify node --input-type=module < apps/web/scripts/test-chatgpt-mcp.mjs
+          WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-ai-timeline-copy.mjs
           npm run test:locale-navigation --workspace ott
           TIMELINE_TEST_URL=http://127.0.0.1:3000 npm run test:timeline-scroll --workspace ott
           WEB_STORAGE_PROFILE_DIR=/tmp/ott-web-storage-ci npm run test:web-storage --workspace ott -- --seed

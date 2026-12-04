@@ -32,6 +32,14 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
     const reviewError = page.error === "invalidReviewer";
     const codeError = Boolean(page.error) && !reviewError;
     const reviewInvalid = reviewError ? ' aria-invalid="true" aria-describedby="input-error"' : "";
+    const contextConsent = (helpId: string) => `
+      <div>
+        <label class="approval-context">
+          <input type="checkbox" name="include_context" value="true" autocomplete="off" aria-describedby="${helpId}">
+          ${copy.contextLabel}
+        </label>
+        <p id="${helpId}">${copy.contextHelp}</p>
+      </div>`;
 
     content = `
       <form class="approval-form surface" action="${action}" method="post">
@@ -44,6 +52,7 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
         </label>
         <p id="code-help">${copy.codeHint}</p>
         ${codeError ? errorText : ""}
+        ${contextConsent("code-context-help")}
         <div class="approval-actions">
           <button class="button approval-confirm" type="submit" name="decision" value="approve">${copy.connect}</button>
           <button class="button" type="submit" name="decision" value="deny" formnovalidate>${copy.deny}</button>
@@ -64,6 +73,7 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
                 autocomplete="current-password"${reviewInvalid} required>
             </label>
             ${reviewError ? errorText : ""}
+            ${contextConsent("review-context-help")}
             <div class="approval-actions">
               <button class="button approval-confirm" type="submit" name="decision" value="approve">${copy.reviewConnect}</button>
             </div>

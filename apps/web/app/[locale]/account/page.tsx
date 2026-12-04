@@ -12,6 +12,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import styles from "@/components/AccountSpace.module.css";
+import AiTimelineCopySection from "@/components/AiTimelineCopySection";
 import ProfileAvatar from "@/components/ProfileAvatar";
 import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
@@ -67,6 +68,7 @@ export default function AccountPage() {
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState(false);
   const [logs, setLogs] = useState<WatchLog[]>([]);
+  const [localRecords, setLocalRecords] = useState<"loading" | "ready" | "unavailable">("loading");
   const [exportRange, setExportRange] = useState<"ALL" | "video" | "book">(
     "ALL",
   );
@@ -99,6 +101,7 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
+    let readVersion = 0;
     function refreshAccount() {
       setUserId(getUserId());
       setDeviceId(getDeviceId());
@@ -106,12 +109,21 @@ export default function AccountPage() {
       setShowAndroidAppSection(isGooglePlayTwaContext());
       setInitializing(false);
       void loadDevices();
-      void listAllLogsLocal().then(setLogs);
+      const version = ++readVersion;
+      void listAllLogsLocal().then((records) => {
+        if (version !== readVersion) return;
+        setLogs(records);
+        setLocalRecords("ready");
+      }, () => {
+        if (version !== readVersion) return;
+        setLocalRecords("unavailable");
+      });
     }
     refreshAccount();
     for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
       window.addEventListener(event, refreshAccount);
     return () => {
+      readVersion++;
       for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
         window.removeEventListener(event, refreshAccount);
     };
@@ -698,6 +710,7 @@ export default function AccountPage() {
           )}
         </div>
       </div>
+      <AiTimelineCopySection logs={logs} state={localRecords} />
       <div className={styles.lowerGrid}>
         <section className={styles.panel}>
           <h2>{tAccount("exportTitle")}</h2>

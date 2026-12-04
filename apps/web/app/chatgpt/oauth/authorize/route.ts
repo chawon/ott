@@ -137,6 +137,13 @@ export async function POST(request: Request) {
     locale = resolveChatGptLocale(acceptLanguage, input.get("ui_locales"));
     const userAgent = request.headers.get("user-agent");
     const params = allowFields(input, [...oauthFields, ...approvalFields]);
+    if (
+      params.get("decision") === "approve" &&
+      input.get("include_context") === "true" &&
+      input.getAll("include_context").length === 1
+    ) {
+      params.set("include_context", "true");
+    }
     const upstream = await authorizeApi("decision", params, locale, userAgent);
     if (upstream.status === 303) {
       const location = upstream.headers.get("Location");
