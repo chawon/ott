@@ -133,9 +133,13 @@ public final class OttlineApiClient: @unchecked Sendable {
             throw ApiError(statusCode: 0, code: "network_error", message: "Non-HTTP response")
         }
         if (http.statusCode == 401 || http.statusCode == 403),
-           checkAuthRevocation,
-           request.value(forHTTPHeaderField: "X-User-Id") != nil {
-            onAuthRevoked?()
+           checkAuthRevocation, !Task.isCancelled,
+           let userId = request.value(forHTTPHeaderField: "X-User-Id"),
+           let deviceId = request.value(forHTTPHeaderField: "X-Device-Id") {
+            let current = prefs.snapshot
+            if current.userId == userId, current.deviceId == deviceId {
+                onAuthRevoked?()
+            }
         }
         if !(200...299).contains(http.statusCode) {
             var code: String?

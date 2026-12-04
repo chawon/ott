@@ -6,6 +6,57 @@ import UIKit
 
 // MARK: - 1. PERSONAL REPORT & RECAP STUDIO SCREEN
 
+struct PersonalReportRequest: Equatable {
+    struct Account: Hashable {
+        let userId: String?
+        let deviceId: String?
+    }
+
+    let account: Account
+    let logs: [WatchLog]
+    let hasPendingSync: Bool
+    let recapPeriod: YearEndRecapPeriod?
+    let locale: String
+}
+
+struct YearEndFirstSave {
+    let account: PersonalReportRequest.Account
+    let logId: String
+    let notice: YearEndRecordIssue?
+
+    func belongs(to request: PersonalReportRequest) -> Bool {
+        if account == request.account { return true }
+        // The first anonymous save can register this device while its report is opening.
+        return (account.userId ?? "").isEmpty && (account.deviceId ?? "").isEmpty
+            && request.logs.contains { $0.id == logId }
+    }
+}
+
+struct ReportRequestResult<Request: Equatable, Value> {
+    let request: Request
+    let value: Value
+
+    func value(for currentRequest: Request?) -> Value? {
+        currentRequest == request ? value : nil
+    }
+}
+
+struct YearEndCardRenderRequest: Equatable {
+    let payload: YearEndShareCardPayload
+    let locale: String
+    let attempt: Int
+}
+
+private struct PersonalReportContent {
+    let report: PersonalReport
+    let remote: PersonalReport?
+}
+
+private struct LocalRecapRenderRequest: Equatable {
+    let reportRequest: PersonalReportRequest
+    let kind: RecapCardKind
+}
+
 public struct ReportScreen: View {
     @ObservedObject public var repository: OttlineRepository
     public var onBack: () -> Void
@@ -23,18 +74,36 @@ public struct ReportScreen: View {
         PadLayoutMetrics.resolve(horizontalSizeClass: horizontalSizeClass, viewportWidth: viewportWidth)
     }
 
-    @State private var report: PersonalReport = PersonalReport()
-    @State private var remoteReport: PersonalReport? = nil
-    @State private var loading: Bool = true
+    @State private var loadedReport: ReportRequestResult<PersonalReportRequest, PersonalReportContent>?
     @State private var selectedRecapKind: RecapCardKind = .weekly
-    @State private var recapImage: UIImage?
+    @State private var localRecapImage: ReportRequestResult<LocalRecapRenderRequest, UIImage>?
+    @State private var localRecapRenderId: UUID?
     @State private var renderingRecap: Bool = false
     @State private var savedToast: String?
-    @State private var yearEndIssueNotice: YearEndRecordIssue? = nil
+    @State private var yearEndFirstSave: YearEndFirstSave?
     @State private var autoOpenYearEndPreviewToken: Int = 0
 
+    private var reportRequest: PersonalReportRequest {
+        let auth = repository.prefs.snapshot
+        return PersonalReportRequest(
+            account: .init(userId: auth.userId, deviceId: auth.deviceId),
+            logs: repository.logs,
+            hasPendingSync: repository.outboxCount > 0
+                || repository.logSyncStatuses.values.contains { $0 == "PENDING" || $0 == "FAILED" },
+            recapPeriod: YearEndRecapBuilder.period(),
+            locale: locale
+        )
+    }
+
+    private var recapImage: UIImage? {
+        localRecapImage?.value(for: .init(reportRequest: reportRequest, kind: selectedRecapKind))
+    }
+
     public var body: some View {
-        let logs = repository.logs
+        let request = reportRequest
+        let logs = request.logs
+        let reportContent = loadedReport?.value(for: request)
+        let report = reportContent?.report ?? PersonalReport()
         let nowMonth = RecordDate.monthKey(nil)
         let monthPosters: [SeasonalRecapPoster] = logs
             .filter { RecordDate.monthKey($0.watchedAt.isEmpty ? $0.createdAt : $0.watchedAt) == nowMonth }
@@ -55,15 +124,14 @@ public struct ReportScreen: View {
             ? OttlineStrings.tr("내 이용 리포트", "My usage report", locale: locale)
             : OttlineStrings.tr("\(nickname)의 이용 리포트", "\(nickname)'s usage report", locale: locale)
         let showH1Tab = PersonalReportBuilder.isH1RecapVisible() && report.seasonalRecap?.key == "2026-H1"
-        let yearEndPeriod = YearEndRecapBuilder.period()
-        let hasPendingSync = repository.outboxCount > 0
-            || repository.logSyncStatuses.values.contains { $0 == "PENDING" || $0 == "FAILED" }
+        let yearEndPeriod = request.recapPeriod
+        let firstSave = yearEndFirstSave.flatMap { $0.belongs(to: request) ? $0 : nil }
         let resolvedYearEnd = yearEndPeriod.map { period in
             YearEndRecapBuilder.resolveRecap(
                 period: period,
                 localLogs: logs,
-                hasPendingSync: hasPendingSync,
-                serverReport: remoteReport
+                hasPendingSync: request.hasPendingSync,
+                serverReport: reportContent?.remote
             )
         }
 
@@ -85,10 +153,11 @@ public struct ReportScreen: View {
                             period: yearEndPeriod,
                             resolved: resolvedYearEnd,
                             metrics: metrics,
-                            issueNotice: yearEndIssueNotice,
-                            autoOpenPreviewToken: autoOpenYearEndPreviewToken,
+                            issueNotice: firstSave?.notice,
+                            autoOpenPreviewToken: firstSave != nil && firstSave?.notice == nil ? autoOpenYearEndPreviewToken : 0,
+                            account: request.account,
                             onStartFirstRecord: {
-                                yearEndIssueNotice = nil
+                                yearEndFirstSave = nil
                                 onOpenQuickRecord(
                                     QuickRecordRequest(
                                         selectSource: "year_end_recap",
@@ -99,6 +168,7 @@ public struct ReportScreen: View {
                                 )
                             }
                         )
+                        .id(request.account)
                     }
 
                     // Summary Metrics Grid (6 cards)
@@ -314,14 +384,11 @@ public struct ReportScreen: View {
             }
         }
         .background(palette.background)
-        .task {
-            await loadReportData(logs: logs, monthPosters: monthPosters)
-        }
-        .onChange(of: repository.logs) { updatedLogs in
-            Task { await loadReportData(logs: updatedLogs, monthPosters: monthPosters) }
+        .task(id: request) {
+            await loadReportData(request: request, monthPosters: monthPosters)
         }
         .onChange(of: selectedRecapKind) { _ in
-            Task { await renderCurrentRecap(monthPosters: monthPosters) }
+            Task { await renderCurrentRecap(request: request, monthPosters: monthPosters) }
         }
         .onChange(of: lastYearEndSavedLog) { saved in
             handleSavedYearEndLog(saved, yearEndPeriod: yearEndPeriod)
@@ -333,21 +400,29 @@ public struct ReportScreen: View {
         }
     }
 
-    private func loadReportData(logs: [WatchLog], monthPosters: [SeasonalRecapPoster]) async {
-        loading = true
-        let localReport = PersonalReportBuilder.buildFromLocalLogs(logs)
-        report = localReport
-        let recapParam = YearEndRecapBuilder.period() != nil ? YearEndRecapBuilder.recapKey : nil
-        if !(repository.prefs.snapshot.userId ?? "").isEmpty,
-           let remote = try? await repository.api.getPersonalReport(recap: recapParam) {
-            remoteReport = remote
-            report = PersonalReportBuilder.merging(remote: remote, localLogs: logs)
+    @MainActor
+    private func loadReportData(request: PersonalReportRequest, monthPosters: [SeasonalRecapPoster]) async {
+        guard !Task.isCancelled, request == reportRequest else { return }
+        localRecapRenderId = nil
+        localRecapImage = nil
+        savedToast = nil
+        let local = PersonalReportBuilder.buildFromLocalLogs(request.logs)
+        loadedReport = .init(request: request, value: .init(report: local, remote: nil))
+
+        let recapKey = request.recapPeriod == nil ? nil : YearEndRecapBuilder.recapKey
+        if let userId = request.account.userId, !userId.isEmpty,
+           let deviceId = request.account.deviceId, !deviceId.isEmpty,
+           let remote = try? await repository.api.getPersonalReport(recap: recapKey) {
+            guard !Task.isCancelled, request == reportRequest else { return }
+            let merged = PersonalReportBuilder.merging(remote: remote, localLogs: request.logs)
+            loadedReport = .init(request: request, value: .init(report: merged, remote: remote))
         }
+
+        guard !Task.isCancelled, request == reportRequest else { return }
         if !PersonalReportBuilder.isH1RecapVisible() && selectedRecapKind == .halfYear {
             selectedRecapKind = .weekly
         }
-        loading = false
-        await renderCurrentRecap(monthPosters: monthPosters)
+        await renderCurrentRecap(request: request, monthPosters: monthPosters)
     }
 
     private func handleSavedYearEndLog(_ saved: WatchLog?, yearEndPeriod: YearEndRecapPeriod?) {
@@ -355,7 +430,7 @@ public struct ReportScreen: View {
         onConsumeYearEndSavedLog()
         guard let period = yearEndPeriod else { return }
         let issue = YearEndRecapBuilder.recordIssue(for: saved, period: period)
-        yearEndIssueNotice = issue
+        yearEndFirstSave = .init(account: reportRequest.account, logId: saved.id, notice: issue)
         if issue == nil {
             let summary = YearEndRecapBuilder.summarizeLogs([saved], period: period).recap
             repository.trackEvent(
@@ -548,19 +623,27 @@ public struct ReportScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func renderCurrentRecap(monthPosters: [SeasonalRecapPoster]) async {
+    @MainActor
+    private func renderCurrentRecap(request: PersonalReportRequest, monthPosters: [SeasonalRecapPoster]) async {
+        guard !Task.isCancelled, request == reportRequest,
+              let report = loadedReport?.value(for: request)?.report else { return }
+        let renderId = UUID()
+        localRecapRenderId = renderId
+        localRecapImage = nil
+        let kind = selectedRecapKind
         renderingRecap = true
-        let snap = repository.prefs.snapshot
-
-        // Render recap card locally using cached poster art (instant, works offline, matches Android native).
         let finalImage = await CardExporter.renderRecapCardImage(
-            kind: selectedRecapKind,
+            kind: kind,
             report: report,
             monthPosters: monthPosters,
-            nickname: snap.nickname,
-            locale: locale
+            nickname: repository.prefs.snapshot.nickname,
+            locale: request.locale
         )
-        recapImage = finalImage
+        guard !Task.isCancelled, localRecapRenderId == renderId,
+              request == reportRequest, kind == selectedRecapKind else { return }
+        localRecapImage = finalImage.map { image in
+            .init(request: .init(reportRequest: request, kind: kind), value: image)
+        }
         renderingRecap = false
     }
 }
@@ -648,6 +731,7 @@ private struct YearEndRecapSectionView: View {
     let metrics: PadLayoutMetrics
     let issueNotice: YearEndRecordIssue?
     let autoOpenPreviewToken: Int
+    let account: PersonalReportRequest.Account
     let onStartFirstRecord: () -> Void
 
     @Environment(\.ottlinePalette) private var palette
@@ -657,9 +741,9 @@ private struct YearEndRecapSectionView: View {
     @State private var selectedTheme: YearEndCardTheme = .film
     @State private var includeMoment: Bool = false
     @State private var renderAttempt: Int = 0
-    @State private var renderedImage: UIImage?
-    @State private var rendering: Bool = false
-    @State private var renderFailed: Bool = false
+    @State private var renderedImage: ReportRequestResult<YearEndCardRenderRequest, UIImage>?
+    @State private var failedRenderRequest: YearEndCardRenderRequest?
+    @State private var handledAutoOpenToken: Int = 0
     @State private var statusFeedback: String?
     @State private var statusIsError: Bool = false
     @State private var trackedImpression: Bool = false
@@ -671,25 +755,31 @@ private struct YearEndRecapSectionView: View {
         return YearEndRecapBuilder.moment(from: recap) != nil
     }
 
-    private var activePayload: YearEndShareCardPayload? {
-        guard let recap else { return nil }
-        return YearEndRecapBuilder.buildSharePayload(
-            recap: recap,
-            theme: selectedTheme,
-            includeMoment: includeMoment && hasMomentOption
-        )
+    private var isCurrentAccount: Bool {
+        let auth = repository.prefs.snapshot
+        return account == .init(userId: auth.userId, deviceId: auth.deviceId)
     }
 
-    private var renderTaskKey: String {
-        let payloadSig: String = {
-            guard let payload = activePayload,
-                  let data = try? JSONEncoder().encode(payload),
-                  let text = String(data: data, encoding: .utf8) else {
-                return "none"
-            }
-            return text
-        }()
-        return "\(previewOpen)|\(locale)|\(renderAttempt)|\(payloadSig)"
+    private var renderRequest: YearEndCardRenderRequest? {
+        guard previewOpen, isCurrentAccount, let recap,
+              let payload = YearEndRecapBuilder.buildSharePayload(
+                  recap: recap,
+                  theme: selectedTheme,
+                  includeMoment: includeMoment && hasMomentOption
+              ) else { return nil }
+        return .init(payload: payload, locale: locale, attempt: renderAttempt)
+    }
+
+    private func openPreview() {
+        guard !previewOpen else { return }
+        renderAttempt += 1
+        previewOpen = true
+    }
+
+    private func autoOpenPreviewIfReady() {
+        guard autoOpenPreviewToken > handledAutoOpenToken, recap != nil else { return }
+        handledAutoOpenToken = autoOpenPreviewToken
+        openPreview()
     }
 
     private func baseEventProps() -> [String: String] {
@@ -773,6 +863,7 @@ private struct YearEndRecapSectionView: View {
     }
 
     var body: some View {
+        let request = renderRequest
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if metrics.detailTwoColumns, let recap {
@@ -814,37 +905,23 @@ private struct YearEndRecapSectionView: View {
                 trackedImpression = true
                 repository.trackEvent("year_end_recap_impression", properties: baseEventProps())
             }
+            autoOpenPreviewIfReady()
         }
-        .onChange(of: autoOpenPreviewToken) { nextToken in
-            if nextToken > 0, recap != nil {
-                previewOpen = true
-            }
-        }
-        .task(id: renderTaskKey) {
-            guard previewOpen, let payload = activePayload else {
-                rendering = false
-                return
-            }
-            rendering = true
-            renderFailed = false
+        .onChange(of: autoOpenPreviewToken) { _ in autoOpenPreviewIfReady() }
+        .onChange(of: recap != nil) { _ in autoOpenPreviewIfReady() }
+        .task(id: request) {
+            guard let request, !Task.isCancelled, request == renderRequest else { return }
+            renderedImage = nil
+            failedRenderRequest = nil
             statusFeedback = nil
-            do {
-                let pngData = try await repository.api.renderServerShareCard(payload, locale: locale)
-                if Task.isCancelled { return }
-                if let img = UIImage(data: pngData), !pngData.isEmpty {
-                    renderedImage = img
-                    renderFailed = false
-                    repository.trackEvent("year_end_recap_card_generate", properties: cardEventProps(payload: payload))
-                } else {
-                    renderedImage = nil
-                    renderFailed = true
-                }
-            } catch {
-                if Task.isCancelled { return }
-                renderedImage = nil
-                renderFailed = true
+            let data = try? await repository.api.renderServerShareCard(request.payload, locale: request.locale)
+            guard !Task.isCancelled, request == renderRequest else { return }
+            if let data, let image = UIImage(data: data) {
+                renderedImage = .init(request: request, value: image)
+                repository.trackEvent("year_end_recap_card_generate", properties: cardEventProps(payload: request.payload))
+            } else {
+                failedRenderRequest = request
             }
-            rendering = false
         }
     }
 
@@ -870,7 +947,7 @@ private struct YearEndRecapSectionView: View {
 
                 if !previewOpen {
                     Button {
-                        previewOpen = true
+                        openPreview()
                     } label: {
                         HStack(spacing: 6) {
                             OttlineLucideIcon(kind: .sparkles, size: 15, color: palette.onBrandOrange)
@@ -1070,10 +1147,16 @@ private struct YearEndRecapSectionView: View {
                 )
             }
 
-            if let renderedImage, let payload = activePayload {
+            if let request = renderRequest, renderedImage?.value(for: request) != nil {
                 HStack(spacing: 10) {
                     Button {
-                        CardExporter.saveImageToPhotos(renderedImage) { ok in
+                        guard request == renderRequest, let image = renderedImage?.value(for: request) else { return }
+                        let properties = cardEventProps(payload: request.payload)
+                        CardExporter.saveImageToPhotos(image) { ok in
+                            if ok, isCurrentAccount {
+                                repository.trackEvent("year_end_recap_card_download", properties: properties)
+                            }
+                            guard request == renderRequest else { return }
                             if ok {
                                 statusIsError = false
                                 statusFeedback = OttlineStrings.tr(
@@ -1081,7 +1164,6 @@ private struct YearEndRecapSectionView: View {
                                     "Saved share card to Photos.",
                                     locale: locale
                                 )
-                                repository.trackEvent("year_end_recap_card_download", properties: cardEventProps(payload: payload))
                             } else {
                                 statusIsError = true
                                 statusFeedback = OttlineStrings.tr(
@@ -1109,12 +1191,16 @@ private struct YearEndRecapSectionView: View {
                     .buttonStyle(.plain)
 
                     Button {
+                        guard request == renderRequest, let image = renderedImage?.value(for: request) else { return }
+                        let properties = cardEventProps(payload: request.payload)
                         CardExporter.presentImageShareSheet(
-                            renderedImage,
-                            title: OttlineStrings.tr("2026년 연말 결산", "Your 2026 recap", locale: locale),
+                            image,
+                            title: OttlineStrings.tr("2026년 연말 결산", "Your 2026 recap", locale: request.locale),
                             fileName: "ottline-2026-recap.png"
-                        )
-                        repository.trackEvent("year_end_recap_card_web_share", properties: cardEventProps(payload: payload))
+                        ) {
+                            guard isCurrentAccount else { return }
+                            repository.trackEvent("year_end_recap_card_web_share", properties: properties)
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             OttlineLucideIcon(kind: .share2, size: 15, color: palette.onBrandOrange)
@@ -1147,8 +1233,8 @@ private struct YearEndRecapSectionView: View {
                         .stroke(palette.border, lineWidth: 1)
                 )
 
-            if let renderedImage, !rendering {
-                Image(uiImage: renderedImage)
+            if let image = renderedImage?.value(for: renderRequest) {
+                Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -1157,7 +1243,7 @@ private struct YearEndRecapSectionView: View {
                             ? "2026 share card in the \(themeLabel(selectedTheme)) style"
                             : "\(themeLabel(selectedTheme)) 스타일의 2026년 공유 카드"
                     )
-            } else if renderFailed {
+            } else if let failedRenderRequest, failedRenderRequest == renderRequest {
                 VStack(spacing: 12) {
                     Text(OttlineStrings.tr(
                         "공유 카드를 만들려면 인터넷 연결을 확인한 뒤 다시 시도해 주세요.",

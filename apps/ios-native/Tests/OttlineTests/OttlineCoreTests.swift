@@ -1593,6 +1593,7 @@ final class OttlineCoreTests: XCTestCase {
         }
 
         nonisolated(unsafe) static var captured: [CapturedRequest] = []
+        nonisolated(unsafe) static var reportStatus: (() -> Int)?
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -1679,7 +1680,8 @@ final class OttlineCoreTests: XCTestCase {
               }
             }
             """.data(using: .utf8)!
-            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            let statusCode = Self.reportStatus?() ?? 200
+            let resp = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: reportJson)
             client?.urlProtocolDidFinishLoading(self)
@@ -1955,6 +1957,150 @@ final class OttlineCoreTests: XCTestCase {
                 XCTAssertTrue((dict["kMDItemKeywords"] ?? "").contains("오티티라인"))
             }
         }
+    }
+
+    func testYearEndRenderedImageRequiresMatchingStyleAndPrivacyChoice() {
+        func request(
+            theme: String = "film",
+            moment: YearEndShareMoment? = nil,
+            locale: String = "ko",
+            attempt: Int = 1
+        ) -> YearEndCardRenderRequest {
+            .init(
+                payload: .init(
+                    theme: theme,
+                    totalLogs: 1,
+                    typeCounts: ["movie": 1],
+                    posterItems: [.init(title: "Arrival", titleType: "movie", posterUrl: nil)],
+                    moment: moment
+                ),
+                locale: locale,
+                attempt: attempt
+            )
+        }
+        let moment = YearEndShareMoment(place: "HOME", occasion: "ALONE")
+        let withMoment = request(moment: moment)
+        let old = ReportRequestResult(request: withMoment, value: Data([1]))
+        XCTAssertEqual(old.value(for: withMoment), Data([1]))
+        XCTAssertNil(old.value(for: request()))
+        XCTAssertNil(old.value(for: request(theme: "postcard", moment: moment)))
+        XCTAssertNil(old.value(for: request(moment: moment, locale: "en")))
+        XCTAssertNil(old.value(for: request(moment: moment, attempt: 2)))
+        XCTAssertNil(old.value(for: nil))
+
+        let withoutMoment = request()
+        let latest = ReportRequestResult(request: withoutMoment, value: Data([2]))
+        XCTAssertEqual(latest.value(for: withoutMoment), Data([2]))
+        XCTAssertNil(latest.value(for: withMoment))
+    }
+
+    func testStaleRemoteYearEndReportDoesNotMaskLocalRecords() throws {
+        let period = try XCTUnwrap(YearEndRecapBuilder.period(now: makeKstDate(2026, 12, 3, 12)))
+        let oldAccount = PersonalReportRequest.Account(userId: "user-a", deviceId: "device-a")
+        let newAccount = PersonalReportRequest.Account(userId: "user-b", deviceId: "device-b")
+        let kept = WatchLog(
+            id: "kept",
+            title: Title(id: "arrival", type: .movie, name: "Arrival"),
+            status: .done,
+            createdAt: "2026-12-01T00:00:00Z",
+            watchedAt: "2026-12-01T00:00:00Z"
+        )
+        let removed = WatchLog(
+            id: "removed",
+            title: Title(id: "contact", type: .movie, name: "Contact"),
+            status: .done,
+            createdAt: "2026-12-02T00:00:00Z",
+            watchedAt: "2026-12-02T00:00:00Z"
+        )
+
+        func request(_ account: PersonalReportRequest.Account, _ logs: [WatchLog], pending: Bool = false) -> PersonalReportRequest {
+            .init(account: account, logs: logs, hasPendingSync: pending, recapPeriod: period, locale: "ko")
+        }
+        func resolve(
+            _ result: ReportRequestResult<PersonalReportRequest, PersonalReport>,
+            _ current: PersonalReportRequest
+        ) -> ResolvedYearEndRecap {
+            YearEndRecapBuilder.resolveRecap(
+                period: period,
+                localLogs: current.logs,
+                hasPendingSync: current.hasPendingSync,
+                serverReport: result.value(for: current)
+            )
+        }
+
+        let initial = request(oldAccount, [kept, removed])
+        let initialRecap = try XCTUnwrap(YearEndRecapBuilder.summarizeLogs(initial.logs, period: period).recap)
+        let old = ReportRequestResult(
+            request: initial,
+            value: PersonalReport(totalLogs: 2, seasonalRecap: initialRecap)
+        )
+        XCTAssertEqual(resolve(old, initial).source, .server)
+
+        let afterDeletion = request(oldAccount, [kept])
+        XCTAssertEqual(resolve(old, afterDeletion).source, .local)
+        XCTAssertEqual(resolve(old, afterDeletion).recap?.totalLogs, 1)
+        let duringSync = request(oldAccount, [kept], pending: true)
+        let duringSyncResult = ReportRequestResult(request: duringSync, value: old.value)
+        XCTAssertNil(duringSyncResult.value(for: afterDeletion))
+        XCTAssertEqual(resolve(duringSyncResult, afterDeletion).recap?.totalLogs, 1)
+
+        let switched = request(newAccount, [])
+        XCTAssertNil(resolve(old, switched).recap)
+        let anonymous = PersonalReportRequest.Account(userId: nil, deviceId: nil)
+        XCTAssertNil(resolve(old, request(anonymous, [])).recap)
+
+        let firstSave = YearEndFirstSave(account: anonymous, logId: kept.id, notice: nil)
+        XCTAssertTrue(firstSave.belongs(to: request(anonymous, [kept])))
+        XCTAssertTrue(firstSave.belongs(to: request(newAccount, [kept])))
+        XCTAssertFalse(firstSave.belongs(to: switched))
+        let anotherAccountSave = YearEndFirstSave(account: oldAccount, logId: kept.id, notice: nil)
+        XCTAssertFalse(anotherAccountSave.belongs(to: request(newAccount, [kept])))
+    }
+
+    func testRejectedReportForPreviousDeviceDoesNotRevokeCurrentSession() async throws {
+        let suiteName = "ottline.test.report-auth.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: "app.ottline.test.report-auth.\(UUID().uuidString)"
+        )
+        prefs.saveAuth(userId: "user-a", deviceId: "device-a", pairingCode: "CODEAAAA", nickname: nil)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [YearEndMockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = OttlineApiClient(prefs: prefs, session: session)
+        defer {
+            YearEndMockURLProtocol.reportStatus = nil
+            session.invalidateAndCancel()
+            prefs.clearAccountSession()
+        }
+
+        var revocations = 0
+        api.onAuthRevoked = { revocations += 1 }
+        YearEndMockURLProtocol.reportStatus = {
+            prefs.saveAuth(userId: "user-b", deviceId: "device-b", pairingCode: "CODEBBBB", nickname: nil)
+            return 401
+        }
+        do {
+            _ = try await api.getPersonalReport(recap: YearEndRecapBuilder.recapKey)
+            XCTFail("Expected the previous request to be rejected")
+        } catch let error as ApiError {
+            XCTAssertEqual(error.statusCode, 401)
+        }
+        XCTAssertEqual(prefs.snapshot.userId, "user-b")
+        XCTAssertEqual(prefs.snapshot.deviceId, "device-b")
+        XCTAssertEqual(revocations, 0)
+
+        YearEndMockURLProtocol.reportStatus = { 403 }
+        do {
+            _ = try await api.getPersonalReport(recap: YearEndRecapBuilder.recapKey)
+            XCTFail("Expected the current request to be rejected")
+        } catch let error as ApiError {
+            XCTAssertEqual(error.statusCode, 403)
+        }
+        XCTAssertEqual(revocations, 1)
     }
 
     func testYearEndApiReportQueryAndStatelessShareCardPrivacy() async throws {

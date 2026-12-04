@@ -459,7 +459,7 @@ public enum CardExporter {
         UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
     }
 
-    public static func saveImageToPhotos(_ image: UIImage, completion: @escaping @Sendable (Bool) -> Void) {
+    public static func saveImageToPhotos(_ image: UIImage, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 DispatchQueue.main.async { completion(false) }
@@ -475,20 +475,35 @@ public enum CardExporter {
 
     public static func writeTemporaryPng(_ image: UIImage, fileName: String) -> URL? {
         guard let data = image.pngData() else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        try? data.write(to: url, options: .atomic)
-        return url
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(fileName)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
+        }
     }
 
     @MainActor
     public static func presentImageShareSheet(
         _ image: UIImage,
         title: String,
-        fileName: String = "ottline-share-card.png"
+        fileName: String = "ottline-share-card.png",
+        onCompleted: (() -> Void)? = nil
     ) {
         let pngUrl = writeTemporaryPng(image, fileName: fileName)
         let itemSource = ShareCardActivityItemSource(image: image, fileUrl: pngUrl, title: title)
-        presentActivitySheet(items: [itemSource])
+        presentActivitySheet(items: [itemSource]) { completed in
+            if let pngUrl {
+                try? FileManager.default.removeItem(at: pngUrl.deletingLastPathComponent())
+            }
+            if completed {
+                onCompleted?()
+            }
+        }
     }
 
     @MainActor
@@ -502,13 +517,14 @@ public enum CardExporter {
     }
 
     @MainActor
-    private static func presentActivitySheet(items: [Any]) {
+    private static func presentActivitySheet(items: [Any], completion: ((Bool) -> Void)? = nil) {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })
                 ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               let rootVC = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
                 ?? scene.windows.first?.rootViewController else {
+            completion?(false)
             return
         }
         var topVC = rootVC
@@ -516,6 +532,11 @@ public enum CardExporter {
             topVC = presented
         }
         let activityVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let completion {
+            activityVC.completionWithItemsHandler = { _, completed, _, error in
+                completion(completed && error == nil)
+            }
+        }
         if let popover = activityVC.popoverPresentationController {
             popover.sourceView = topVC.view
             popover.sourceRect = CGRect(
