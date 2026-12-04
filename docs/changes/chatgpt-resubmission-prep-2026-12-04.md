@@ -187,7 +187,7 @@ OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한
 | 구분 | 12월 5일(토) 주말 재심사 필수 정합 ([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)) | 12월 18~23일 통합판 확장 항목 (주말 접수 차단 조건 아님) |
 | --- | --- | --- |
 | **기본 조회 허용 필드** | API `#224` 확정 계약([#224 댓글](https://github.com/chawon/ott/issues/224#issuecomment-7411473108)): `GET /api/chatgpt/timeline/logs`(`Authorization: Bearer ...`)로 `title.{name, type, year, posterUrl}`, `status`, `rating`(`1\|3\|5\|null`), `ott`, `watchedAt`(KST `YYYY-MM-DD`)만 반환하고 허용 조회 조건은 `limit`·`titleType`·`status`·`ott`·`sort`로 제한. **`note`·`place`·`occasion`·`q` 및 내부 ID·연결 코드는 응답·위젯·조회 조건에서 완전 제외** | OAuth 승인 화면에서 사용자가 직접 선택한 경우에만 `note`·`place`·`occasion` 허용하는 선택 동의 확장 |
-| **동의·연결 안내 문구** | 한·영 OAuth 승인 화면([ChatGptOAuthController.java](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java))과 `/chatgpt`([copy.ts](../../apps/web/lib/chatgpt/copy.ts)), 포털 `Metadata > About`에서 `"감상 메모"`/`"notes"`를 제거해 실제 반환 항목과 일치 | `내 공간`(`My space`), `기록 연결 코드`(`record connection code`), `복구 카드`, 책 상태(`읽었어요/읽는 중/읽고 싶어요`), 세 가지 느낌(`최고예요·볼만해요·아쉬워요` / `인생책·무난해요·아쉬워요`), `YYYY-MM-DD` 전면 v2 디자인·용어 정렬 |
+| **동의·연결 화면과 문구 (v2 톤 정렬)** | 제품 오너 지시(2026-12-04): 한·영 OAuth 승인 화면([ChatGptOAuthController.java](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java)), `/chatgpt` 안내([page.tsx](../../apps/web/app/chatgpt/page.tsx)·[copy.ts](../../apps/web/lib/chatgpt/copy.ts)), ChatGPT 위젯([chatgpt-widget-v2.html](../../apps/web/public/chatgpt-widget-v2.html)), 포털 `Metadata > About`에서 `"감상 메모"`/`"notes"`를 제거하고 **[DESIGN.md](../../DESIGN.md) v2 톤**(`#F8F6F2`/`#FFFFFF`/`#0F0F0F`·다크 `#15120F`/`#211C18`/`#FFF8EF`·네이비 `#1E4D8C`·오렌지 `#FF9933` 주 액션·`8px` 모서리·`48px` 컨트롤)과 **친절한 해요체/sentence case 문구**로 정렬. OAuth 화면 상단의 원시 개발자 메타 박스(`Redirect URI`·`Resource server`·`Requested scopes`)를 걷어내고 `기록 연결 코드` 중심으로 배치하며, 심사자 로그인(`Review username`/`password`)은 하단 `<details>` 접기 영역으로 분리하고 `ui_locales` 우선 반영 | `내 공간` 3사 오프라인 복사 UI, 선택 동의 체크박스(`메모·장소·상황 포함`) 화면 확장 |
 | **호환 클라이언트·표지** | ChatGPT 위젯(`structuredContent`) 및 실제 대화 응답 정합 검증(도서 표지 CSP가 주말 후보에 미포함이면 실제 렌더링 상태를 확인해 대표 캡처 구성) | `content` 마크다운 텍스트 요약 병행으로 **Claude 커스텀 커넥터** 실연결, Kakao·Google Books 도서 표지 CSP 확장, `내 공간` 3사 오프라인 기록 복사 |
 | **계정·기기 경계** | 샘플 계정(`Demo-Main`), 빈 기록(`Demo-Empty` → `200 []`), 만료·기기 해제 즉시 차단(`401 {"error":"invalid_token"}`, 범위 부족 `403 {"error":"insufficient_scope"}`) 확인 | 재인증 시 AI 기기 1개 유지, `refresh_token`/폐기 시 `invalid_grant`, HTTPS 리다이렉트 제한 강화 |
 
@@ -263,7 +263,7 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 
 | ID | 검증 대상 | 절차 | 기대 결과 |
 | --- | --- | --- | --- |
-| **W-C1** | 개인 메모·장소·상황 `0건` 미노출 및 동의 안내 일치 | `Demo-Main`(DB에 합성 메모·장소·상황 포함)으로 `tools/list`, OAuth 승인 화면(KO/EN), `P1`·`P2`·`P4` 실행 | ① `tools/list` `inputSchema`에 `place`·`occasion` 없음, ② 응답·위젯·모델 답변 어디에도 합성 `note`·`place`·`occasion` 내용 `0건` 노출, ③ OAuth 승인 화면과 `/chatgpt` 한·영 안내에 메모·장소·상황 수집 문구 없음 |
+| **W-C1** | 개인 메모·장소·상황 `0건` 미노출 및 v2 화면·동의 안내 일치 | `Demo-Main`(DB에 합성 메모·장소·상황 포함)으로 `tools/list`, OAuth 승인 화면(KO/EN·`ui_locales`), `/chatgpt` 안내, 위젯, `P1`·`P2`·`P4` 실행 | ① `tools/list` `inputSchema`에 `place`·`occasion` 없음, ② 응답·위젯·모델 답변 어디에도 합성 `note`·`place`·`occasion` 내용 `0건` 노출, ③ OAuth 승인 화면·`/chatgpt`·위젯에 메모·장소·상황 수집 문구가 없고 v2 페이퍼/다크 토큰·친절한 한·영 문구·일반 사용자 중심 레이아웃(원시 URI 메타 박스 미노출, 심사자 로그인 `<details>` 접기)으로 정렬됨 |
 | **W-C2** | 미입력 느낌·메모 완결 처리 및 도서 표지 실측 | `Demo-Main` #3(영화)·#11(책) 및 책 4건 위젯 확인 | 느낌·메모가 비어 있어도 `"메모 미작성"`·`"느낌 없음"` 같은 결핍 문구가 없으며, 도서 표지가 주말 후보에서 실제 표시되는지 확인해 캡처 세트에 반영 |
 | **W-C3** | 기기 연결 해제 직후 접근 차단 및 타 기기 보존 | ottline `연결된 기기`에서 ChatGPT AI 기기 해제 후 기존 세션에서 `P1` 재요청 | 기존 액세스 토큰 조회 즉시 차단(`401` / 재연결 유도), 같은 계정의 웹·모바일 기기 페어링과 기존 기록·수정 이력은 무손실 보존 |
 | **W-C4** | 타 계정 데이터 격리 | `Demo-Main` 연결 세션에서 `Demo-Isolation` 마커 작품(`위플래시`, `어린 왕자`) 질의 | `Demo-Isolation` 기록 `0건` 노출, 연결된 본인 계정 기록만 반환 |
@@ -283,7 +283,7 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 
 포털 규격(`706px` 폭 기준 및 `@2x` 고해상도 대응, 실제 ChatGPT 대화창 라이트/다크 확인)으로 아래 5~6장을 확보한다.
 
-1. **OAuth 연결 화면(KO/EN)**: 주말 후보에서 정리된 읽기 전용 기본 항목 안내 및 리뷰/사용자 연결 화면
+1. **OAuth 연결 화면(KO/EN)**: v2 페이퍼/다크 토큰과 친절한 한·영 문구(`내 타임라인을 ChatGPT에 연결할까요?` / `Connect your timeline to ChatGPT?`)로 정리되고, 원시 URI 메타 박스 없이 `기록 연결 코드` 입력 + 하단 `<details>` 심사자 로그인이 분리된 실제 연결 화면
 2. **전체 최근 기록 + 기시청 제외 추천 대화(EN)**: `P1` 프롬프트 → 위젯 렌더링 + 모델 답변
 3. **영화·시리즈 필터 대화(EN)**: `P2` 또는 `P3` 프롬프트 → 필터 결과 위젯 + 진행 중 상태
 4. **한국어 최근 기록·책 조회 대화(KO)**: `P1` 또는 `P4` 프롬프트 → 한국어 질의·위젯·답변 대조 *(도서 표지 CSP가 주말 후보에 없으면 표지가 안정적으로 보이는 영화·시리즈 한국어 대화로 대표 캡처 구성)*
