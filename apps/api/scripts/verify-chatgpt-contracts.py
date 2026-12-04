@@ -124,12 +124,17 @@ with ThreadPoolExecutor(max_workers=2) as parallel:
 assert ai_devices(first) == original_devices
 
 filters = "?place=HOME&occasion=ALONE"
-_, still_basic = request(TIMELINE + filters, token=default_access)
+_, still_basic = request(TIMELINE, token=default_access)
 assert still_basic == basic
+headers, denied = request(TIMELINE + filters, token=default_access, expect=403)
+assert denied == {"error": "context_consent_required"}
+assert headers.get("WWW-Authenticate") is None
 _, selected = request(TIMELINE + filters, token=selected_access)
 assert len(selected) == 1 and set(selected[0]) == BASIC_FIELDS | CONTEXT.keys()
 assert selected[0]["title"]["name"] == "Consent A1" and selected[0]["watchedAt"] == "2026-10-08"
 assert {key: selected[0][key] for key in CONTEXT} == CONTEXT
+_, no_match = request(TIMELINE + "?place=THEATER&occasion=ALONE", token=selected_access)
+assert no_match == []
 
 other_access = approve(second, client_id, context=True)
 _, other_records = request(TIMELINE + filters, token=other_access)
@@ -150,4 +155,4 @@ replacement = approve(first, client_id)
 replacement_devices = ai_devices(first)
 assert len(replacement_devices) == 1 and replacement_devices != original_devices
 request(TIMELINE, token=replacement)
-print("PASS ChatGPT default and selected consent, expiry, concurrent reconnection, revocation and account isolation")
+print("PASS ChatGPT filter authorization, consent, expiry, reconnection, revocation and account isolation")

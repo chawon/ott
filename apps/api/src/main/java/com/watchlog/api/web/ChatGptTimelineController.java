@@ -65,16 +65,21 @@ public class ChatGptTimelineController {
                             "Bearer error=\"insufficient_scope\", scope=\"" + ChatGptTokenService.TIMELINE_READ_SCOPE + "\"")
                     .body(Map.of("error", "insufficient_scope"));
         }
-        Place placeFilter = null;
-        Occasion occasionFilter = null;
-        if (grant.canReadContext()) {
-            try {
-                if (place != null && !place.isBlank()) placeFilter = Place.valueOf(place);
-                if (occasion != null && !occasion.isBlank()) occasionFilter = Occasion.valueOf(occasion);
-            } catch (IllegalArgumentException invalidContextFilter) {
-                return ResponseEntity.badRequest().cacheControl(PRIVATE_NO_STORE)
-                        .body(Map.of("error", "invalid_request"));
-            }
+        boolean hasPlaceFilter = place != null && !place.isBlank();
+        boolean hasOccasionFilter = occasion != null && !occasion.isBlank();
+        if ((hasPlaceFilter || hasOccasionFilter) && !grant.canReadContext()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .cacheControl(PRIVATE_NO_STORE)
+                    .body(Map.of("error", "context_consent_required"));
+        }
+        Place placeFilter;
+        Occasion occasionFilter;
+        try {
+            placeFilter = hasPlaceFilter ? Place.valueOf(place) : null;
+            occasionFilter = hasOccasionFilter ? Occasion.valueOf(occasion) : null;
+        } catch (IllegalArgumentException invalidContextFilter) {
+            return ResponseEntity.badRequest().cacheControl(PRIVATE_NO_STORE)
+                    .body(Map.of("error", "invalid_request"));
         }
         return ResponseEntity.ok()
                 .cacheControl(PRIVATE_NO_STORE)
