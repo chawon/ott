@@ -27,9 +27,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
               and (cast(:origin as text) is null or w.origin = cast(:origin as text))
               and (
                 cast(:contentType as text) is null
-                or (
-                  cast(:contentType as text) = 'book'
-                  and exists (select 1 from titles ct where ct.id = w.title_id and ct.type = 'book')
+                or exists (
+                  select 1 from titles ct where ct.id = w.title_id and ct.type = cast(:contentType as text)
                 )
                 or (
                   cast(:contentType as text) = 'video'
@@ -90,9 +89,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
               and (cast(:origin as text) is null or w.origin = cast(:origin as text))
               and (
                 cast(:contentType as text) is null
-                or (
-                  cast(:contentType as text) = 'book'
-                  and exists (select 1 from titles ct where ct.id = w.title_id and ct.type = 'book')
+                or exists (
+                  select 1 from titles ct where ct.id = w.title_id and ct.type = cast(:contentType as text)
                 )
                 or (
                   cast(:contentType as text) = 'video'

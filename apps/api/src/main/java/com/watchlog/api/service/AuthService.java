@@ -160,9 +160,14 @@ public class AuthService {
         if (userId == null || deviceId == null) {
             throw new ResponseStatusException(UNAUTHORIZED, "Active device is required");
         }
-        if (!userDeviceRepository.existsByIdAndUser_Id(deviceId, userId)) {
+        if (!userDeviceRepository.existsForSession(deviceId, userId, false)) {
             throw new ResponseStatusException(UNAUTHORIZED, "Device has been unlinked");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isActiveChatGptDevice(UUID userId, UUID deviceId) {
+        return userId != null && deviceId != null && userDeviceRepository.existsForSession(deviceId, userId, true);
     }
 
     @Transactional(readOnly = true)

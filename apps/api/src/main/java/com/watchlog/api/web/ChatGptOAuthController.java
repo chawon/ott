@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -86,6 +87,9 @@ public class ChatGptOAuthController {
                 throw new IllegalArgumentException("code_challenge_method must be S256");
             }
             var client = oauthService.verifyClient(clientId, redirectUri);
+            oauthService.verifyCodeChallenge(codeChallenge);
+            oauthService.requestedScopes(scope);
+            oauthService.verifyResource(resource);
             return html(renderAuthorizePage(copy, client.clientName(), clientId, redirectUri, codeChallenge, scope, state, resource, null));
         } catch (IllegalArgumentException e) {
             return html(renderAuthorizePage(copy, "ottline ChatGPT client", clientId, redirectUri, codeChallenge, scope, state, resource, e.getMessage()));
@@ -181,7 +185,9 @@ public class ChatGptOAuthController {
 
     private ResponseEntity<String> html(String body) {
         return ResponseEntity.ok()
-                .contentType(MediaType.TEXT_HTML)
+                .contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("Referrer-Policy", "no-referrer")
                 .body(body);
     }
 
@@ -362,19 +368,19 @@ public class ChatGptOAuthController {
 
                         <div>
                           <label for="pairing_code">%s</label>
-                          <input id="pairing_code" name="pairing_code" autocomplete="off" placeholder="%s" />
-                          <p class="help">%s</p>
+                          <input id="pairing_code" name="pairing_code" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="pairing_code_help" placeholder="%s" />
+                          <p class="help" id="pairing_code_help">%s</p>
                         </div>
 
                         <div>
                           <label for="review_username">%s</label>
-                          <input id="review_username" name="review_username" autocomplete="username" placeholder="%s" />
+                          <input id="review_username" name="review_username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="%s" />
                         </div>
 
                         <div>
                           <label for="review_password">%s</label>
-                          <input id="review_password" type="password" name="review_password" autocomplete="current-password" placeholder="%s" />
-                          <p class="help">%s</p>
+                          <input id="review_password" type="password" name="review_password" autocomplete="current-password" aria-describedby="review_password_help" placeholder="%s" />
+                          <p class="help" id="review_password_help">%s</p>
                         </div>
 
                         <div class="actions">
@@ -426,13 +432,13 @@ public class ChatGptOAuthController {
                     "ottline ChatGPT 연결 승인",
                     "ottline for ChatGPT",
                     "%s 연결 승인",
-                    "ChatGPT가 ottline 최근 기록과 감상 메모를 읽기 전용으로 요청하고 있습니다.",
+                    "ChatGPT가 ottline에 동기화된 최근 기록을 읽어요. 전달되는 항목은 작품명·연도·매체·표지, 상태·느낌·플랫폼·감상일이에요. 메모·장소·상황은 ottline에 남아요.",
                     "요청된 권한",
                     "리디렉션 URI",
                     "리소스 서버",
-                    "페어링 코드",
-                    "ottline 페어링 코드를 입력하세요",
-                    "ottline 설정(Account)에서 확인한 페어링 또는 복구 코드를 입력하세요. ottline.app에 기록이 있어야 ChatGPT에서 읽을 내용이 생깁니다.",
+                    "기록 연결 코드",
+                    "ottline 기록 연결 코드를 입력하세요",
+                    "내 공간이나 복구 카드에서 확인한 코드를 입력하세요. 연결을 끊으려면 내 공간의 ‘연결된 기기’에서 이 연결을 해제하세요.",
                     "리뷰용 사용자명",
                     "앱 심사용으로만 사용",
                     "리뷰용 비밀번호",
@@ -449,13 +455,13 @@ public class ChatGptOAuthController {
                 "Authorize ottline for ChatGPT",
                 "ottline for ChatGPT",
                 "Authorize %s",
-                "ChatGPT is requesting read-only access to your ottline recent logs and notes.",
+                "ChatGPT can read the recent records you synced to ottline. It receives the title, year, media type, cover, status, reaction, platform, and watch or reading date. Notes, places, and occasions stay in ottline.",
                 "Requested scopes",
                 "Redirect URI",
                 "Resource server",
-                "Pairing code",
-                "Enter your ottline pairing code",
-                "Use the pairing or recovery code shown in ottline Settings / Account. ChatGPT only becomes useful after your ottline.app account already has recent logs.",
+                "Record connection code",
+                "Enter your ottline record connection code",
+                "Enter the code from My space or your recovery card. To disconnect, open Connected devices in My space and remove this connection.",
                 "Review username",
                 "Only for app review",
                 "Review password",
@@ -479,8 +485,10 @@ public class ChatGptOAuthController {
             case "Client has no redirect URIs" -> "등록된 redirect URI가 없습니다.";
             case "redirect_uri is required" -> "redirect_uri가 필요합니다.";
             case "redirect_uri is not registered" -> "등록되지 않은 redirect_uri입니다.";
+            case "redirect_uri must use HTTPS" -> "HTTPS로 등록한 콜백 주소를 사용해 주세요.";
             case "code_challenge is required" -> "code_challenge이 필요합니다.";
-            case "Pairing code is required" -> "페어링 코드가 필요합니다.";
+            case "Invalid S256 code challenge" -> "PKCE S256 요청을 확인해 주세요.";
+            case "Pairing code is required" -> "기록 연결 코드를 입력하세요.";
             case "Invalid review credentials" -> "리뷰용 자격증명이 올바르지 않습니다.";
             case "Review credentials are not configured" -> "리뷰용 자격증명이 아직 설정되지 않았습니다.";
             default -> error;

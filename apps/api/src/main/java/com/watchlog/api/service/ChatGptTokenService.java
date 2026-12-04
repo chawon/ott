@@ -10,10 +10,15 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class ChatGptTokenService {
+
+    public static final String TIMELINE_READ_SCOPE = "timeline.read";
 
     private static final String TOKEN_PREFIX = "ottcg";
     private static final String TOKEN_VERSION = "v1";
@@ -71,6 +76,22 @@ public class ChatGptTokenService {
             throw new IllegalArgumentException("Invalid token", e);
         }
     }
+
+    public AccessGrant verifyAccessToken(String token) {
+        Map<String, Object> payload = verify(token);
+        if (!"access".equals(payload.get("type"))
+                || !Objects.equals(properties.getOauthIssuer(), payload.get("iss"))
+                || !Objects.equals(properties.getResourceServerUrl(), payload.get("aud"))
+                || !(payload.get("cid") instanceof String clientId) || clientId.isBlank()
+                || !(payload.get("uid") instanceof String userId)
+                || !(payload.get("did") instanceof String deviceId)
+                || !(payload.get("scp") instanceof List<?> scopes)) {
+            throw new IllegalArgumentException("Invalid access token");
+        }
+        return new AccessGrant(UUID.fromString(userId), UUID.fromString(deviceId), scopes.contains(TIMELINE_READ_SCOPE));
+    }
+
+    public record AccessGrant(UUID userId, UUID deviceId, boolean canReadTimeline) {}
 
     private String signPayloadSegment(String payloadSegment) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");

@@ -16,12 +16,16 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 public class ChatGptOAuthService {
 
-    private static final List<String> SUPPORTED_SCOPES = List.of("timeline.read");
+    private static final List<String> SUPPORTED_SCOPES = List.of(ChatGptTokenService.TIMELINE_READ_SCOPE);
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43}");
+    private static final Pattern PKCE_VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
+    private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
 
     private final ChatGptProperties properties;
     private final ChatGptAuthorizationCodeRepository authorizationCodeRepository;
@@ -65,26 +69,58 @@ public class ChatGptOAuthService {
     }
 
     public RegisteredClient verifyClient(String clientId, String redirectUri) {
+        RegisteredClient client = verifyClient(clientId);
+        verifyRedirectUri(client, redirectUri);
+        return client;
+    }
+
+    public RegisteredClient verifyClient(String clientId) {
         Map<String, Object> payload = tokenService.verify(clientId);
         if (!"client".equals(payload.get("type"))) {
             throw new IllegalArgumentException("Invalid client type");
         }
-        @SuppressWarnings("unchecked")
-        List<String> redirectUris = (List<String>) payload.get("redirect_uris");
-        if (redirectUris == null || redirectUris.isEmpty()) {
+        if (!(payload.get("redirect_uris") instanceof List<?> uris) || uris.isEmpty()
+                || uris.stream().anyMatch(uri -> !(uri instanceof String))) {
             throw new IllegalArgumentException("Client has no redirect URIs");
-        }
-        if (redirectUri == null || redirectUri.isBlank()) {
-            throw new IllegalArgumentException("redirect_uri is required");
-        }
-        if (!redirectUris.contains(redirectUri)) {
-            throw new IllegalArgumentException("redirect_uri is not registered");
         }
         return new RegisteredClient(
                 clientId,
-                redirectUris,
+                uris.stream().map(String.class::cast).toList(),
                 Objects.toString(payload.get("client_name"), "ottline ChatGPT client")
         );
+    }
+
+    public void verifyRedirectUri(RegisteredClient client, String redirectUri) {
+        if (redirectUri == null || redirectUri.isBlank()) {
+            throw new IllegalArgumentException("redirect_uri is required");
+        }
+        if (!client.redirectUris().contains(redirectUri)) {
+            throw new IllegalArgumentException("redirect_uri is not registered");
+        }
+        requireSecureRedirectUri(redirectUri);
+    }
+
+    public void verifyCodeChallenge(String codeChallenge) {
+        if (codeChallenge == null || !PKCE_CHALLENGE.matcher(codeChallenge).matches()) {
+            throw new IllegalArgumentException("Invalid S256 code challenge");
+        }
+    }
+
+    public List<String> requestedScopes(String scope) {
+        return normalizeScopes(splitScopes(scope));
+    }
+
+    public String verifyResource(String resource) {
+        String canonical = properties.getResourceServerUrl();
+        if (resource != null && !resource.isBlank() && !canonical.equals(resource)) {
+            throw new IllegalArgumentException("Invalid OAuth resource");
+        }
+        return canonical;
+    }
+
+    public boolean reviewAvailable() {
+        return hasText(properties.getReviewUsername()) && hasText(properties.getReviewPassword())
+                && hasText(properties.getReviewPairingCode());
     }
 
     @Transactional
@@ -99,9 +135,9 @@ public class ChatGptOAuthService {
             String reviewPassword,
             String userAgent
     ) {
-        if (codeChallenge == null || codeChallenge.isBlank()) {
-            throw new IllegalArgumentException("code_challenge is required");
-        }
+        verifyCodeChallenge(codeChallenge);
+        String audience = verifyResource(resource);
+        List<String> grantedScopes = normalizeScopes(scopes);
 
         String resolvedPairingCode = resolvePairingCode(pairingCode, reviewUsername, reviewPassword);
         AuthPairResponse auth = authService.pair(resolvedPairingCode, null, userAgent);
@@ -113,8 +149,8 @@ public class ChatGptOAuthService {
                         clientId,
                         redirectUri,
                         codeChallenge,
-                        String.join(" ", normalizeScopes(scopes)),
-                        resource,
+                        String.join(" ", grantedScopes),
+                        audience,
                         UUID.fromString(auth.userId().toString()),
                         UUID.fromString(auth.deviceId().toString()),
                         OffsetDateTime.now().plusSeconds(properties.getAuthorizationCodeTtlSeconds())
@@ -135,11 +171,11 @@ public class ChatGptOAuthService {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("code is required");
         }
-        if (codeVerifier == null || codeVerifier.isBlank()) {
-            throw new IllegalArgumentException("code_verifier is required");
+        if (codeVerifier == null || !PKCE_VERIFIER.matcher(codeVerifier).matches()) {
+            throw new IllegalArgumentException("Invalid PKCE code_verifier");
         }
 
-        ChatGptAuthorizationCodeEntity entity = authorizationCodeRepository.findById(code)
+        ChatGptAuthorizationCodeEntity entity = authorizationCodeRepository.findForUpdateByCode(code)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid authorization code"));
         if (entity.getUsedAt() != null) {
             throw new IllegalArgumentException("Authorization code has already been used");
@@ -156,20 +192,19 @@ public class ChatGptOAuthService {
         if (!Objects.equals(entity.getCodeChallenge(), toCodeChallenge(codeVerifier))) {
             throw new IllegalArgumentException("code_verifier does not match code_challenge");
         }
-        if (resource != null && !resource.isBlank() && !Objects.equals(entity.getResource(), resource)) {
+        String audience = verifyResource(entity.getResource());
+        if (hasText(resource) && !Objects.equals(audience, resource)) {
             throw new IllegalArgumentException("resource does not match authorization code");
         }
 
-        authService.requireActiveDevice(entity.getUserId(), entity.getDeviceId());
+        if (!authService.isActiveChatGptDevice(entity.getUserId(), entity.getDeviceId())) {
+            throw new IllegalArgumentException("Invalid authorization code");
+        }
         entity.markUsed();
 
         long issuedAt = System.currentTimeMillis() / 1000;
         long expiresAt = issuedAt + properties.getAccessTokenTtlSeconds();
         List<String> scopes = splitScopes(entity.getScopes());
-        String audience = entity.getResource() == null || entity.getResource().isBlank()
-                ? properties.getResourceServerUrl()
-                : entity.getResource();
-
         String accessToken = tokenService.sign(new LinkedHashMap<>(Map.of(
                 "type", "access",
                 "iss", properties.getOauthIssuer(),
@@ -204,13 +239,38 @@ public class ChatGptOAuthService {
             if (redirectUri == null || redirectUri.isBlank()) {
                 throw new IllegalArgumentException("redirect_uri cannot be blank");
             }
-            URI uri = URI.create(redirectUri);
-            if (uri.getScheme() == null || uri.getHost() == null) {
-                throw new IllegalArgumentException("redirect_uri must be an absolute URI");
-            }
-            sanitized.add(uri.toString());
+            requireSecureRedirectUri(redirectUri);
+            sanitized.add(redirectUri);
         }
         return sanitized;
+    }
+
+    private void requireSecureRedirectUri(String redirectUri) {
+        URI uri;
+        try {
+            uri = URI.create(redirectUri);
+        } catch (IllegalArgumentException invalidUri) {
+            throw new IllegalArgumentException("Invalid redirect_uri");
+        }
+        if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("Invalid redirect_uri");
+        }
+        if ("https".equalsIgnoreCase(uri.getScheme())) return;
+        if ("http".equalsIgnoreCase(uri.getScheme()) && properties.isAllowLoopbackHttpRedirects()
+                && isLoopback(URI.create(properties.getOauthIssuer()))
+                && isLoopback(URI.create(properties.getResourceServerUrl()))
+                && isLoopback(uri)) {
+            return;
+        }
+        throw new IllegalArgumentException("redirect_uri must use HTTPS");
+    }
+
+    private static boolean isLoopback(URI uri) {
+        return uri.getHost() != null && LOOPBACK_HOSTS.contains(uri.getHost().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private String resolvePairingCode(String pairingCode, String reviewUsername, String reviewPassword) {
