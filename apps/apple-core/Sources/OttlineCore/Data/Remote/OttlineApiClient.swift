@@ -76,7 +76,8 @@ public final class OttlineApiClient: @unchecked Sendable {
         requireAuth: Bool = false,
         extraHeaders: [String: String] = [:],
         useWebRoot: Bool = false,
-        timeoutInterval: TimeInterval = 20
+        timeoutInterval: TimeInterval = 20,
+        includeIdentityHeaders: Bool = true
     ) throws -> URLRequest {
         let root = useWebRoot ? webBaseUrl : baseApiUrl
         let fullStr = "\(root)\(path.hasPrefix("/") ? path : "/\(path)")"
@@ -102,13 +103,17 @@ public final class OttlineApiClient: @unchecked Sendable {
             req.setValue("true", forHTTPHeaderField: "ngrok-skip-browser-warning")
         }
 
-        let snap = prefs.snapshot
-        if let uid = snap.userId, !uid.isEmpty,
-           let did = snap.deviceId, !did.isEmpty {
-            req.setValue(uid, forHTTPHeaderField: "X-User-Id")
-            req.setValue(did, forHTTPHeaderField: "X-Device-Id")
-        } else if requireAuth {
-            throw ApiError(statusCode: 401, code: "unauthenticated", message: "Authentication required")
+        if includeIdentityHeaders {
+            let snap = prefs.snapshot
+            if let uid = snap.userId, !uid.isEmpty,
+               let did = snap.deviceId, !did.isEmpty {
+                req.setValue(uid, forHTTPHeaderField: "X-User-Id")
+                req.setValue(did, forHTTPHeaderField: "X-Device-Id")
+            } else if requireAuth {
+                throw ApiError(statusCode: 401, code: "unauthenticated", message: "Authentication required")
+            }
+        } else {
+            req.httpShouldHandleCookies = false
         }
 
         for (k, v) in extraHeaders {
@@ -128,9 +133,13 @@ public final class OttlineApiClient: @unchecked Sendable {
             throw ApiError(statusCode: 0, code: "network_error", message: "Non-HTTP response")
         }
         if (http.statusCode == 401 || http.statusCode == 403),
-           checkAuthRevocation,
-           request.value(forHTTPHeaderField: "X-User-Id") != nil {
-            onAuthRevoked?()
+           checkAuthRevocation, !Task.isCancelled,
+           let userId = request.value(forHTTPHeaderField: "X-User-Id"),
+           let deviceId = request.value(forHTTPHeaderField: "X-Device-Id") {
+            let current = prefs.snapshot
+            if current.userId == userId, current.deviceId == deviceId {
+                onAuthRevoked?()
+            }
         }
         if !(200...299).contains(http.statusCode) {
             var code: String?
@@ -439,8 +448,12 @@ public final class OttlineApiClient: @unchecked Sendable {
 
     // MARK: - 5. Reports, Recommendations, Feedback, Analytics, ShareCard
 
-    public func getPersonalReport() async throws -> PersonalReport {
-        let req = try makeRequest(path: "/nalytic/me/report", requireAuth: true)
+    public func getPersonalReport(recap: String? = nil) async throws -> PersonalReport {
+        var q: [URLQueryItem] = []
+        if let recap = recap?.trimmingCharacters(in: .whitespacesAndNewlines), !recap.isEmpty {
+            q.append(URLQueryItem(name: "recap", value: recap))
+        }
+        let req = try makeRequest(path: "/nalytic/me/report", queryItems: q, requireAuth: true)
         return try await send(req, as: PersonalReport.self)
     }
 
@@ -558,15 +571,23 @@ public final class OttlineApiClient: @unchecked Sendable {
         }
     }
 
-    public func renderServerShareCard<T: Encodable>(_ payload: T) async throws -> Data {
+    public func renderServerShareCard<T: Encodable>(_ payload: T, locale: String? = nil) async throws -> Data {
         let body = try JSONEncoder().encode(payload)
+        let path: String = {
+            guard let locale else { return "/og/share-card" }
+            let lang = locale.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("en") ? "en" : "ko"
+            return "/\(lang)/og/share-card"
+        }()
         var req = try makeRequest(
-            path: "/og/share-card",
+            path: path,
             method: "POST",
             bodyData: body,
-            useWebRoot: true
+            requireAuth: false,
+            useWebRoot: true,
+            includeIdentityHeaders: false
         )
         req.setValue("image/png", forHTTPHeaderField: "Accept")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         return try await sendData(req, checkAuthRevocation: false)
     }
 }

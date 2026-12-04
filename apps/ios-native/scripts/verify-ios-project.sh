@@ -67,9 +67,16 @@ if grep -rnE 'curated-contents|getCuratedContents|CuratedContentItem' "$APPLE_CO
   exit 1
 fi
 
-# 8. Verify Korean brand Spotlight aliases (`오티티라인`, `오티티 라인`) and unlaunched ChatGPT exclusion (#187, #32)
+# 8. Verify Korean brand Spotlight aliases (`오티티라인`, `오티티 라인`), localized InfoPlist.strings, and unlaunched ChatGPT exclusion (#187, #32)
 grep -q '"오티티라인"' "$APPLE_CORE_DIR/Sources/OttlineCore/Notifications/SpotlightIndexManager.swift"
 grep -q '"오티티 라인"' "$APPLE_CORE_DIR/Sources/OttlineCore/Notifications/SpotlightIndexManager.swift"
+grep -q 'CoreSpotlightContinuation' "$ROOT_DIR/Sources/OttlineApp/Info.plist"
+for lang in ko en; do
+  STR="$ROOT_DIR/Sources/OttlineApp/Resources/${lang}.lproj/InfoPlist.strings"
+  test -s "$STR"
+  grep -q '오티티라인' "$STR"
+  grep -q '"CFBundleDisplayName" = "ottline";' "$STR"
+done
 if grep -rn 'ChatGPT' "$ROOT_DIR/Sources"; then
   echo "ERROR: Unlaunched ChatGPT channel must not appear in iOS/iPadOS UI"
   exit 1

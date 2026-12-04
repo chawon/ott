@@ -35,6 +35,7 @@ public struct OttlineRootContainerView: View {
     @State private var overlayStack: [ActiveOverlayScreen] = []
     @State private var quickRecordRequest: QuickRecordRequest?
     @State private var rootShareCardLog: WatchLog?
+    @State private var lastYearEndSavedLog: WatchLog?
     @State private var showSplash: Bool = {
         #if DEBUG
         return ProcessInfo.processInfo.environment["OTTLINE_SKIP_SPLASH"] != "1"
@@ -158,6 +159,12 @@ public struct OttlineRootContainerView: View {
             },
             onOpenShareCard: { log in
                 rootShareCardLog = log
+            },
+            onRecordSaved: { saved in
+                if req.selectSource == "year_end_recap" {
+                    lastYearEndSavedLog = saved
+                    quickRecordRequest = nil
+                }
             }
         )
         .environment(\.ottlinePalette, palette)
@@ -483,7 +490,10 @@ public struct OttlineRootContainerView: View {
             ReportScreen(
                 repository: repository,
                 onBack: { _ = overlayStack.popLast() },
-                onOpenTitleDetail: { tid in overlayStack.append(.titleDetail(tid)) }
+                onOpenTitleDetail: { tid in overlayStack.append(.titleDetail(tid)) },
+                onOpenQuickRecord: { req in quickRecordRequest = req },
+                lastYearEndSavedLog: lastYearEndSavedLog,
+                onConsumeYearEndSavedLog: { lastYearEndSavedLog = nil }
             )
         case .bookshelf(let kdcMajor):
             BookshelfScreen(

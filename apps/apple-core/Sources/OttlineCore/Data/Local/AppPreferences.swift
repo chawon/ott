@@ -566,6 +566,15 @@ public final class AppPreferences: ObservableObject {
         defaults.set(Array(set), forKey: "ottline.v2.dismissed_next_watch")
     }
 
+    public func isRecapNoticeDismissed(key: String) -> Bool {
+        defaults.bool(forKey: "ottline.v2.recapNotice.dismissed.\(key)")
+    }
+
+    public func setRecapNoticeDismissed(key: String, dismissed: Bool = true) {
+        defaults.set(dismissed, forKey: "ottline.v2.recapNotice.dismissed.\(key)")
+        reload()
+    }
+
     // MARK: - Durable Pending Recommendation Request IDs (per account & locale)
 
     private static let pendingRecommendationRequestsKey = "ottline.v2.pending_recommendation_requests"

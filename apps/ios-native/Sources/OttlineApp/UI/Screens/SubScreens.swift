@@ -6,10 +6,64 @@ import UIKit
 
 // MARK: - 1. PERSONAL REPORT & RECAP STUDIO SCREEN
 
+struct PersonalReportRequest: Equatable {
+    struct Account: Hashable {
+        let userId: String?
+        let deviceId: String?
+    }
+
+    let account: Account
+    let logs: [WatchLog]
+    let hasPendingSync: Bool
+    let recapPeriod: YearEndRecapPeriod?
+    let locale: String
+}
+
+struct YearEndFirstSave {
+    let account: PersonalReportRequest.Account
+    let logId: String
+    let notice: YearEndRecordIssue?
+
+    func belongs(to request: PersonalReportRequest) -> Bool {
+        if account == request.account { return true }
+        // The first anonymous save can register this device while its report is opening.
+        return (account.userId ?? "").isEmpty && (account.deviceId ?? "").isEmpty
+            && request.logs.contains { $0.id == logId }
+    }
+}
+
+struct ReportRequestResult<Request: Equatable, Value> {
+    let request: Request
+    let value: Value
+
+    func value(for currentRequest: Request?) -> Value? {
+        currentRequest == request ? value : nil
+    }
+}
+
+struct YearEndCardRenderRequest: Equatable {
+    let payload: YearEndShareCardPayload
+    let locale: String
+    let attempt: Int
+}
+
+private struct PersonalReportContent {
+    let report: PersonalReport
+    let remote: PersonalReport?
+}
+
+private struct LocalRecapRenderRequest: Equatable {
+    let reportRequest: PersonalReportRequest
+    let kind: RecapCardKind
+}
+
 public struct ReportScreen: View {
     @ObservedObject public var repository: OttlineRepository
     public var onBack: () -> Void
     public var onOpenTitleDetail: (String) -> Void
+    public var onOpenQuickRecord: (QuickRecordRequest) -> Void = { _ in }
+    public var lastYearEndSavedLog: WatchLog? = nil
+    public var onConsumeYearEndSavedLog: () -> Void = {}
 
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
@@ -20,15 +74,36 @@ public struct ReportScreen: View {
         PadLayoutMetrics.resolve(horizontalSizeClass: horizontalSizeClass, viewportWidth: viewportWidth)
     }
 
-    @State private var report: PersonalReport = PersonalReport()
-    @State private var loading: Bool = true
+    @State private var loadedReport: ReportRequestResult<PersonalReportRequest, PersonalReportContent>?
     @State private var selectedRecapKind: RecapCardKind = .weekly
-    @State private var recapImage: UIImage?
+    @State private var localRecapImage: ReportRequestResult<LocalRecapRenderRequest, UIImage>?
+    @State private var localRecapRenderId: UUID?
     @State private var renderingRecap: Bool = false
     @State private var savedToast: String?
+    @State private var yearEndFirstSave: YearEndFirstSave?
+    @State private var autoOpenYearEndPreviewToken: Int = 0
+
+    private var reportRequest: PersonalReportRequest {
+        let auth = repository.prefs.snapshot
+        return PersonalReportRequest(
+            account: .init(userId: auth.userId, deviceId: auth.deviceId),
+            logs: repository.logs,
+            hasPendingSync: repository.outboxCount > 0
+                || repository.logSyncStatuses.values.contains { $0 == "PENDING" || $0 == "FAILED" },
+            recapPeriod: YearEndRecapBuilder.period(),
+            locale: locale
+        )
+    }
+
+    private var recapImage: UIImage? {
+        localRecapImage?.value(for: .init(reportRequest: reportRequest, kind: selectedRecapKind))
+    }
 
     public var body: some View {
-        let logs = repository.logs
+        let request = reportRequest
+        let logs = request.logs
+        let reportContent = loadedReport?.value(for: request)
+        let report = reportContent?.report ?? PersonalReport()
         let nowMonth = RecordDate.monthKey(nil)
         let monthPosters: [SeasonalRecapPoster] = logs
             .filter { RecordDate.monthKey($0.watchedAt.isEmpty ? $0.createdAt : $0.watchedAt) == nowMonth }
@@ -48,7 +123,17 @@ public struct ReportScreen: View {
         let headerTitle = nickname.isEmpty
             ? OttlineStrings.tr("내 이용 리포트", "My usage report", locale: locale)
             : OttlineStrings.tr("\(nickname)의 이용 리포트", "\(nickname)'s usage report", locale: locale)
-        let showH1Tab = PersonalReportBuilder.isH1RecapVisible() && report.seasonalRecap != nil
+        let showH1Tab = PersonalReportBuilder.isH1RecapVisible() && report.seasonalRecap?.key == "2026-H1"
+        let yearEndPeriod = request.recapPeriod
+        let firstSave = yearEndFirstSave.flatMap { $0.belongs(to: request) ? $0 : nil }
+        let resolvedYearEnd = yearEndPeriod.map { period in
+            YearEndRecapBuilder.resolveRecap(
+                period: period,
+                localLogs: logs,
+                hasPendingSync: request.hasPendingSync,
+                serverReport: reportContent?.remote
+            )
+        }
 
         VStack(spacing: 0) {
             subScreenHeader(title: headerTitle, onBack: onBack, metrics: metrics)
@@ -62,6 +147,30 @@ public struct ReportScreen: View {
                         minSpacing: 20
                     ) {
                         VStack(alignment: .leading, spacing: 20) {
+                    if let yearEndPeriod, let resolvedYearEnd {
+                        YearEndRecapSectionView(
+                            repository: repository,
+                            period: yearEndPeriod,
+                            resolved: resolvedYearEnd,
+                            metrics: metrics,
+                            issueNotice: firstSave?.notice,
+                            autoOpenPreviewToken: firstSave != nil && firstSave?.notice == nil ? autoOpenYearEndPreviewToken : 0,
+                            account: request.account,
+                            onStartFirstRecord: {
+                                yearEndFirstSave = nil
+                                onOpenQuickRecord(
+                                    QuickRecordRequest(
+                                        selectSource: "year_end_recap",
+                                        autoFocusSearch: true,
+                                        autoExpandMoment: yearEndPeriod.isJanuary,
+                                        showJanuaryYearEndDateHint: yearEndPeriod.isJanuary
+                                    )
+                                )
+                            }
+                        )
+                        .id(request.account)
+                    }
+
                     // Summary Metrics Grid (6 cards)
                     let summaryColumns = Array(
                         repeating: GridItem(.flexible(), spacing: 10),
@@ -275,22 +384,65 @@ public struct ReportScreen: View {
             }
         }
         .background(palette.background)
-        .task {
-            loading = true
-            let localReport = PersonalReportBuilder.buildFromLocalLogs(logs)
-            report = localReport
-            if !(repository.prefs.snapshot.userId ?? "").isEmpty,
-               let remote = try? await repository.api.getPersonalReport() {
-                report = PersonalReportBuilder.merging(remote: remote, localLogs: logs)
-            }
-            if !PersonalReportBuilder.isH1RecapVisible() && selectedRecapKind == .halfYear {
-                selectedRecapKind = .weekly
-            }
-            loading = false
-            await renderCurrentRecap(monthPosters: monthPosters)
+        .task(id: request) {
+            await loadReportData(request: request, monthPosters: monthPosters)
         }
         .onChange(of: selectedRecapKind) { _ in
-            Task { await renderCurrentRecap(monthPosters: monthPosters) }
+            Task { await renderCurrentRecap(request: request, monthPosters: monthPosters) }
+        }
+        .onChange(of: lastYearEndSavedLog) { saved in
+            handleSavedYearEndLog(saved, yearEndPeriod: yearEndPeriod)
+        }
+        .onAppear {
+            if lastYearEndSavedLog != nil {
+                handleSavedYearEndLog(lastYearEndSavedLog, yearEndPeriod: yearEndPeriod)
+            }
+        }
+    }
+
+    @MainActor
+    private func loadReportData(request: PersonalReportRequest, monthPosters: [SeasonalRecapPoster]) async {
+        guard !Task.isCancelled, request == reportRequest else { return }
+        localRecapRenderId = nil
+        localRecapImage = nil
+        savedToast = nil
+        let local = PersonalReportBuilder.buildFromLocalLogs(request.logs)
+        loadedReport = .init(request: request, value: .init(report: local, remote: nil))
+
+        let recapKey = request.recapPeriod == nil ? nil : YearEndRecapBuilder.recapKey
+        if let userId = request.account.userId, !userId.isEmpty,
+           let deviceId = request.account.deviceId, !deviceId.isEmpty,
+           let remote = try? await repository.api.getPersonalReport(recap: recapKey) {
+            guard !Task.isCancelled, request == reportRequest else { return }
+            let merged = PersonalReportBuilder.merging(remote: remote, localLogs: request.logs)
+            loadedReport = .init(request: request, value: .init(report: merged, remote: remote))
+        }
+
+        guard !Task.isCancelled, request == reportRequest else { return }
+        if !PersonalReportBuilder.isH1RecapVisible() && selectedRecapKind == .halfYear {
+            selectedRecapKind = .weekly
+        }
+        await renderCurrentRecap(request: request, monthPosters: monthPosters)
+    }
+
+    private func handleSavedYearEndLog(_ saved: WatchLog?, yearEndPeriod: YearEndRecapPeriod?) {
+        guard let saved else { return }
+        onConsumeYearEndSavedLog()
+        guard let period = yearEndPeriod else { return }
+        let issue = YearEndRecapBuilder.recordIssue(for: saved, period: period)
+        yearEndFirstSave = .init(account: reportRequest.account, logId: saved.id, notice: issue)
+        if issue == nil {
+            let summary = YearEndRecapBuilder.summarizeLogs([saved], period: period).recap
+            repository.trackEvent(
+                "year_end_recap_first_record",
+                properties: [
+                    "recapKey": YearEndRecapBuilder.recapKey,
+                    "source": YearEndRecapSource.local.rawValue,
+                    "totalLogs": String(summary?.totalLogs ?? 1),
+                    "posterCount": String(summary?.posters.count ?? 1)
+                ]
+            )
+            autoOpenYearEndPreviewToken += 1
         }
     }
 
@@ -471,20 +623,674 @@ public struct ReportScreen: View {
         .buttonStyle(.plain)
     }
 
-    private func renderCurrentRecap(monthPosters: [SeasonalRecapPoster]) async {
+    @MainActor
+    private func renderCurrentRecap(request: PersonalReportRequest, monthPosters: [SeasonalRecapPoster]) async {
+        guard !Task.isCancelled, request == reportRequest,
+              let report = loadedReport?.value(for: request)?.report else { return }
+        let renderId = UUID()
+        localRecapRenderId = renderId
+        localRecapImage = nil
+        let kind = selectedRecapKind
         renderingRecap = true
-        let snap = repository.prefs.snapshot
-
-        // Render recap card locally using cached poster art (instant, works offline, matches Android native).
         let finalImage = await CardExporter.renderRecapCardImage(
-            kind: selectedRecapKind,
+            kind: kind,
             report: report,
             monthPosters: monthPosters,
-            nickname: snap.nickname,
-            locale: locale
+            nickname: repository.prefs.snapshot.nickname,
+            locale: request.locale
         )
-        recapImage = finalImage
+        guard !Task.isCancelled, localRecapRenderId == renderId,
+              request == reportRequest, kind == selectedRecapKind else { return }
+        localRecapImage = ReportRequestResult(
+            request: LocalRecapRenderRequest(reportRequest: request, kind: kind),
+            value: finalImage
+        )
         renderingRecap = false
+    }
+}
+
+// MARK: - 1b. 2026 YEAR-END RECAP SECTION & B/C SERVER SHARE CARD PREVIEW (#200)
+
+private struct YearEndRecapCoverTile: View {
+    let poster: SeasonalRecapPoster
+
+    @Environment(\.ottlinePalette) private var palette
+    @State private var loadedImage: UIImage?
+    @State private var loadFailed: Bool = false
+
+    private var candidateUrls: [URL] {
+        var urls: [URL] = []
+        if let canonical = YearEndRecapBuilder.canonicalCoverUrl(poster.posterUrl).flatMap(URL.init(string:)) {
+            urls.append(canonical)
+        }
+        if let raw = poster.posterUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let rawUrl = URL(string: raw),
+           !urls.contains(rawUrl) {
+            urls.append(rawUrl)
+        }
+        return urls
+    }
+
+    var body: some View {
+        let displayImage = OttlinePosterImageCache.shared.cachedFirstAvailable(urls: candidateUrls) ?? loadedImage
+        VStack(spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(palette.paperStrong)
+                if let displayImage {
+                    Image(uiImage: displayImage)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text(poster.title)
+                        .font(OttlineFont.semiBold(12))
+                        .foregroundStyle(palette.mutedInk)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(4)
+                        .padding(8)
+                }
+            }
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(palette.border, lineWidth: 1)
+            )
+
+            Text(poster.title)
+                .font(OttlineFont.medium(12))
+                .foregroundStyle(palette.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .task(id: candidateUrls.map(\.absoluteString).joined(separator: "|") + "|" + poster.titleId) {
+            loadFailed = false
+            let urls = candidateUrls
+            guard !urls.isEmpty else {
+                loadedImage = nil
+                return
+            }
+            if let cached = OttlinePosterImageCache.shared.cachedFirstAvailable(urls: urls) {
+                loadedImage = cached
+                return
+            }
+            if let fetched = await OttlinePosterImageCache.shared.loadFirstAvailable(urls: urls) {
+                loadedImage = fetched
+            } else {
+                loadedImage = nil
+                loadFailed = true
+            }
+        }
+    }
+}
+
+private struct YearEndRecapSectionView: View {
+    @ObservedObject var repository: OttlineRepository
+    let period: YearEndRecapPeriod
+    let resolved: ResolvedYearEndRecap
+    let metrics: PadLayoutMetrics
+    let issueNotice: YearEndRecordIssue?
+    let autoOpenPreviewToken: Int
+    let account: PersonalReportRequest.Account
+    let onStartFirstRecord: () -> Void
+
+    @Environment(\.ottlinePalette) private var palette
+    @Environment(\.appLocale) private var locale
+
+    @State private var previewOpen: Bool = false
+    @State private var selectedTheme: YearEndCardTheme = .film
+    @State private var includeMoment: Bool = false
+    @State private var renderAttempt: Int = 0
+    @State private var renderedImage: ReportRequestResult<YearEndCardRenderRequest, UIImage>?
+    @State private var failedRenderRequest: YearEndCardRenderRequest?
+    @State private var handledAutoOpenToken: Int = 0
+    @State private var statusFeedback: String?
+    @State private var statusIsError: Bool = false
+    @State private var trackedImpression: Bool = false
+
+    private var recap: SeasonalRecap? { resolved.recap }
+
+    private var hasMomentOption: Bool {
+        guard let recap else { return false }
+        return YearEndRecapBuilder.moment(from: recap) != nil
+    }
+
+    private var isCurrentAccount: Bool {
+        let auth = repository.prefs.snapshot
+        return account == .init(userId: auth.userId, deviceId: auth.deviceId)
+    }
+
+    private var renderRequest: YearEndCardRenderRequest? {
+        guard previewOpen, isCurrentAccount, let recap,
+              let payload = YearEndRecapBuilder.buildSharePayload(
+                  recap: recap,
+                  theme: selectedTheme,
+                  includeMoment: includeMoment && hasMomentOption
+              ) else { return nil }
+        return .init(payload: payload, locale: locale, attempt: renderAttempt)
+    }
+
+    private func openPreview() {
+        guard !previewOpen else { return }
+        renderAttempt += 1
+        previewOpen = true
+    }
+
+    private func autoOpenPreviewIfReady() {
+        guard autoOpenPreviewToken > handledAutoOpenToken, recap != nil else { return }
+        handledAutoOpenToken = autoOpenPreviewToken
+        openPreview()
+    }
+
+    private func baseEventProps() -> [String: String] {
+        [
+            "recapKey": YearEndRecapBuilder.recapKey,
+            "source": resolved.source.rawValue,
+            "totalLogs": String(recap?.totalLogs ?? 0),
+            "posterCount": String(recap?.posters.count ?? 0)
+        ]
+    }
+
+    private func cardEventProps(payload: YearEndShareCardPayload) -> [String: String] {
+        var props = baseEventProps()
+        props["theme"] = payload.theme
+        props["includeMoment"] = payload.moment != nil ? "true" : "false"
+        return props
+    }
+
+    private var periodBadgeText: String {
+        if period.isJanuary {
+            return OttlineStrings.tr("2026년 한 해 동안", "All of 2026", locale: locale)
+        }
+        return OttlineStrings.tr("올해 지금까지", "2026 so far", locale: locale)
+    }
+
+    private func recordCountText(_ count: Int) -> String {
+        if locale == "en" {
+            return count == 1 ? "1 record" : "\(count) records"
+        }
+        return "\(count)건의 기록"
+    }
+
+    private func mediaBreakdownText(recap: SeasonalRecap) -> String {
+        if recap.totalLogs == 1 {
+            return OttlineStrings.tr(
+                "2026년 타임라인에 남긴 한 편이에요.",
+                "One story from your 2026 timeline.",
+                locale: locale
+            )
+        }
+        let counts = YearEndRecapBuilder.normalizedTypeCounts(for: recap)
+        let parts: [String] = YearEndRecapBuilder.mediaOrder.compactMap { type in
+            let n = counts[type.rawValue] ?? 0
+            guard n > 0 else { return nil }
+            let label = OttlineStrings.titleTypeLabel(type, locale: locale)
+            return "\(label) \(n)"
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func issueNoticeText(_ issue: YearEndRecordIssue) -> String {
+        switch issue {
+        case .wishlist:
+            return OttlineStrings.tr(
+                "보고 싶은 목록에 담아 두었어요. 본 작품이라면 상태를 바꾸거나 다른 작품을 기록해 주세요.",
+                "Saved for later. If you’ve started it, change its status or keep a record of another title.",
+                locale: locale
+            )
+        case .newYear:
+            return OttlineStrings.tr(
+                "2027년 기록으로 남았어요. 2026년 결산에 담으려면 상세에서 감상 날짜를 2026년으로 고쳐 주세요.",
+                "Saved as a 2027 record. In its details, change the date to 2026 to include it in your recap.",
+                locale: locale
+            )
+        case .outsideYear:
+            return OttlineStrings.tr(
+                "타임라인에 보관했어요. 연말 카드에 담으려면 상세에서 2026년 감상 날짜를 확인해 주세요.",
+                "Kept on your timeline. Check the watch or read date in its details to include it in your 2026 recap.",
+                locale: locale
+            )
+        }
+    }
+
+    private func themeLabel(_ theme: YearEndCardTheme) -> String {
+        switch theme {
+        case .film:
+            return OttlineStrings.tr("시네마 필름", "Cinema film", locale: locale)
+        case .postcard:
+            return OttlineStrings.tr("오픈 엽서 & 티켓", "Postcard & ticket", locale: locale)
+        }
+    }
+
+    var body: some View {
+        let request = renderRequest
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if metrics.detailTwoColumns, let recap {
+                    HStack(alignment: .center, spacing: 24) {
+                        summaryColumn
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        coverGallery(posters: recap.posters)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 18) {
+                        summaryColumn
+                        if let recap {
+                            coverGallery(posters: recap.posters)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    }
+                }
+            }
+            .padding(metrics.isSpread ? 22 : 16)
+
+            if previewOpen, recap != nil {
+                Rectangle()
+                    .fill(palette.border)
+                    .frame(height: 1)
+
+                previewStudioSection
+                    .padding(metrics.isSpread ? 22 : 16)
+            }
+        }
+        .background(palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(palette.border, lineWidth: 1)
+        )
+        .onAppear {
+            if !trackedImpression {
+                trackedImpression = true
+                repository.trackEvent("year_end_recap_impression", properties: baseEventProps())
+            }
+            autoOpenPreviewIfReady()
+        }
+        .onChange(of: autoOpenPreviewToken) { _ in autoOpenPreviewIfReady() }
+        .onChange(of: recap != nil) { _ in autoOpenPreviewIfReady() }
+        .task(id: request) {
+            guard let request, !Task.isCancelled, request == renderRequest else { return }
+            renderedImage = nil
+            failedRenderRequest = nil
+            statusFeedback = nil
+            let data = try? await repository.api.renderServerShareCard(request.payload, locale: request.locale)
+            guard !Task.isCancelled, request == renderRequest else { return }
+            if let data, let image = UIImage(data: data) {
+                renderedImage = .init(request: request, value: image)
+                repository.trackEvent("year_end_recap_card_generate", properties: cardEventProps(payload: request.payload))
+            } else {
+                failedRenderRequest = request
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var summaryColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(periodBadgeText)
+                .font(OttlineFont.semiBold(13))
+                .foregroundStyle(palette.mutedInk)
+
+            Text(OttlineStrings.tr("2026년 연말 결산", "Your 2026 recap", locale: locale))
+                .font(OttlineFont.bold(22))
+                .foregroundStyle(palette.ink)
+
+            if let recap {
+                Text(recordCountText(recap.totalLogs))
+                    .font(OttlineFont.semiBold(16))
+                    .foregroundStyle(palette.ink)
+
+                Text(mediaBreakdownText(recap: recap))
+                    .font(OttlineFont.regular(13.5))
+                    .foregroundStyle(palette.mutedInk)
+
+                if !previewOpen {
+                    Button {
+                        openPreview()
+                    } label: {
+                        HStack(spacing: 6) {
+                            OttlineLucideIcon(kind: .sparkles, size: 15, color: palette.onBrandOrange)
+                            Text(OttlineStrings.tr("공유 카드 미리보기", "Preview share card", locale: locale))
+                                .font(OttlineFont.semiBold(14))
+                        }
+                        .foregroundStyle(palette.onBrandOrange)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 46)
+                        .background(palette.brandOrange)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                }
+            } else {
+                Text(OttlineStrings.tr(
+                    "2026년 기억에 남은 한 편부터 남겨볼까요?",
+                    "Start your 2026 recap with one title",
+                    locale: locale
+                ))
+                .font(OttlineFont.semiBold(16))
+                .foregroundStyle(palette.ink)
+
+                Text(
+                    resolved.hasWishlist
+                    ? OttlineStrings.tr(
+                        "보고 싶은 작품을 담아 두었어요. 2026년에 실제로 보고 읽은 작품을 하나 남기면 연말 카드가 열려요.",
+                        "You have titles saved for later. Keep a record of something you watched or read in 2026 to open your card.",
+                        locale: locale
+                    )
+                    : OttlineStrings.tr(
+                        "보고 읽은 영화·시리즈·책 한 편을 찾아 ‘기록 남기기’를 누르면 연말 공유 카드가 열려요.",
+                        "Find a movie, series, or book you watched or read. Tap ‘Keep this record’ to open your year-end card.",
+                        locale: locale
+                    )
+                )
+                .font(OttlineFont.regular(13.5))
+                .foregroundStyle(palette.mutedInk)
+                .lineSpacing(3)
+
+                if let issueNotice {
+                    Text(issueNoticeText(issueNotice))
+                        .font(OttlineFont.medium(13))
+                        .foregroundStyle(palette.primaryAccent)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.paperStrong)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
+                Button(action: onStartFirstRecord) {
+                    Text(OttlineStrings.tr("한 편 기록하기", "Keep your first title", locale: locale))
+                        .font(OttlineFont.semiBold(14.5))
+                        .foregroundStyle(palette.onBrandOrange)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 46)
+                        .background(palette.brandOrange)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+
+            if resolved.source == .local {
+                Text(OttlineStrings.tr(
+                    "이 기기에 저장된 기록 기준이에요.",
+                    "This recap uses records saved on this device.",
+                    locale: locale
+                ))
+                .font(OttlineFont.regular(12.5))
+                .foregroundStyle(palette.mutedInk)
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func coverGallery(posters: [SeasonalRecapPoster]) -> some View {
+        if posters.count == 1, let single = posters.first {
+            YearEndRecapCoverTile(poster: single)
+                .frame(maxWidth: 176)
+        } else {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+            LazyVGrid(columns: columns, alignment: .center, spacing: 12) {
+                ForEach(posters.prefix(6), id: \.titleId) { item in
+                    YearEndRecapCoverTile(poster: item)
+                }
+            }
+            .frame(maxWidth: 420)
+        }
+    }
+
+    @ViewBuilder
+    private var previewStudioSection: some View {
+        if metrics.detailTwoColumns {
+            HStack(alignment: .top, spacing: 24) {
+                previewControlsColumn
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                previewImageFrame
+                    .frame(width: 280)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                previewControlsColumn
+                previewImageFrame
+                    .frame(maxWidth: 300)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+        }
+    }
+
+    private var previewControlsColumn: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(OttlineStrings.tr("공유 카드 미리보기", "Preview share card", locale: locale))
+                    .font(OttlineFont.bold(18))
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Button {
+                    previewOpen = false
+                } label: {
+                    Text(OttlineStrings.tr("미리보기 닫기", "Close preview", locale: locale))
+                        .font(OttlineFont.semiBold(13))
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 40)
+                        .background(palette.paperStrong)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(palette.border, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(OttlineStrings.tr("카드 스타일", "Card style", locale: locale))
+                    .font(OttlineFont.semiBold(13.5))
+                    .foregroundStyle(palette.ink)
+
+                HStack(spacing: 8) {
+                    ForEach(YearEndCardTheme.allCases, id: \.self) { style in
+                        let selected = selectedTheme == style
+                        Button {
+                            selectedTheme = style
+                            statusFeedback = nil
+                        } label: {
+                            HStack(spacing: 6) {
+                                if selected {
+                                    OttlineLucideIcon(kind: .check, size: 14, color: palette.onBrandNavy)
+                                }
+                                Text(themeLabel(style))
+                                    .font(selected ? OttlineFont.semiBold(13.5) : OttlineFont.medium(13.5))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .foregroundStyle(selected ? palette.onBrandNavy : palette.ink)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(selected ? palette.brandNavy : palette.paperStrong)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(selected ? palette.brandNavy : palette.border, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if hasMomentOption {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: $includeMoment) {
+                        Text(OttlineStrings.tr("장소·상황 카드에 담기", "Include place and occasion", locale: locale))
+                            .font(OttlineFont.medium(14))
+                            .foregroundStyle(palette.ink)
+                    }
+                    .tint(palette.brandNavy)
+
+                    Text(OttlineStrings.tr(
+                        "선택한 경우에만 장소와 상황이 카드에 들어가요.",
+                        "Place and occasion appear on the card when you choose to include them.",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(12.5))
+                    .foregroundStyle(palette.mutedInk)
+                }
+                .padding(12)
+                .background(palette.paperStrong)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(palette.border, lineWidth: 1)
+                )
+            }
+
+            if let request = renderRequest, renderedImage?.value(for: request) != nil {
+                HStack(spacing: 10) {
+                    Button {
+                        guard request == renderRequest, let image = renderedImage?.value(for: request) else { return }
+                        let properties = cardEventProps(payload: request.payload)
+                        CardExporter.saveImageToPhotos(image) { ok in
+                            if ok, isCurrentAccount {
+                                repository.trackEvent("year_end_recap_card_download", properties: properties)
+                            }
+                            guard request == renderRequest else { return }
+                            if ok {
+                                statusIsError = false
+                                statusFeedback = OttlineStrings.tr(
+                                    "공유 카드를 사진함에 저장했어요.",
+                                    "Saved share card to Photos.",
+                                    locale: locale
+                                )
+                            } else {
+                                statusIsError = true
+                                statusFeedback = OttlineStrings.tr(
+                                    "사진 저장 권한을 확인해 주세요.",
+                                    "Check Photos permission and try saving again.",
+                                    locale: locale
+                                )
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            OttlineLucideIcon(kind: .download, size: 15, color: palette.ink)
+                            Text(OttlineStrings.tr("이미지 저장", "Save image", locale: locale))
+                                .font(OttlineFont.semiBold(14))
+                        }
+                        .foregroundStyle(palette.ink)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(palette.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(palette.border, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        guard request == renderRequest, let image = renderedImage?.value(for: request) else { return }
+                        let properties = cardEventProps(payload: request.payload)
+                        CardExporter.presentImageShareSheet(
+                            image,
+                            title: OttlineStrings.tr("2026년 연말 결산", "Your 2026 recap", locale: request.locale),
+                            fileName: "ottline-2026-recap.png"
+                        ) {
+                            guard isCurrentAccount else { return }
+                            repository.trackEvent("year_end_recap_card_web_share", properties: properties)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            OttlineLucideIcon(kind: .share2, size: 15, color: palette.onBrandOrange)
+                            Text(OttlineStrings.tr("이미지 공유", "Share image", locale: locale))
+                                .font(OttlineFont.semiBold(14))
+                        }
+                        .foregroundStyle(palette.onBrandOrange)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(palette.brandOrange)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let statusFeedback {
+                Text(statusFeedback)
+                    .font(OttlineFont.medium(13))
+                    .foregroundStyle(statusIsError ? palette.danger : palette.success)
+            }
+        }
+    }
+
+    private var previewImageFrame: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(palette.paperStrong)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(palette.border, lineWidth: 1)
+                )
+
+            if let image = renderedImage?.value(for: renderRequest) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel(
+                        locale == "en"
+                            ? "2026 share card in the \(themeLabel(selectedTheme)) style"
+                            : "\(themeLabel(selectedTheme)) 스타일의 2026년 공유 카드"
+                    )
+            } else if let failedRenderRequest, failedRenderRequest == renderRequest {
+                VStack(spacing: 12) {
+                    Text(OttlineStrings.tr(
+                        "공유 카드를 만들려면 인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+                        "Check your internet connection and try making the share card again.",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(13))
+                    .foregroundStyle(palette.mutedInk)
+                    .multilineTextAlignment(.center)
+
+                    Button {
+                        renderAttempt += 1
+                    } label: {
+                        HStack(spacing: 5) {
+                            OttlineLucideIcon(kind: .rotateCcw, size: 14, color: palette.ink)
+                            Text(OttlineStrings.tr("다시 시도", "Try again", locale: locale))
+                                .font(OttlineFont.semiBold(13.5))
+                        }
+                        .foregroundStyle(palette.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 42)
+                        .background(palette.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(palette.border, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(20)
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text(OttlineStrings.tr(
+                        "공유 카드를 만드는 중이에요…",
+                        "Making your share card…",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(13))
+                    .foregroundStyle(palette.mutedInk)
+                }
+                .padding(20)
+            }
+        }
+        .aspectRatio(9.0 / 16.0, contentMode: .fit)
     }
 }
 

@@ -19,6 +19,8 @@ public struct QuickRecordRequest: Equatable, Identifiable, Sendable {
     public var prefilledPlatform: String?
     public var autoFocusSearch: Bool
     public var openNoteStage: Bool
+    public var autoExpandMoment: Bool
+    public var showJanuaryYearEndDateHint: Bool
 
     public init(
         initialQuery: String = "",
@@ -30,7 +32,9 @@ public struct QuickRecordRequest: Equatable, Identifiable, Sendable {
         existingLog: WatchLog? = nil,
         prefilledPlatform: String? = nil,
         autoFocusSearch: Bool = true,
-        openNoteStage: Bool = false
+        openNoteStage: Bool = false,
+        autoExpandMoment: Bool = false,
+        showJanuaryYearEndDateHint: Bool = false
     ) {
         self.initialQuery = initialQuery
         self.initialTypeTab = initialTypeTab
@@ -42,6 +46,8 @@ public struct QuickRecordRequest: Equatable, Identifiable, Sendable {
         self.prefilledPlatform = prefilledPlatform
         self.autoFocusSearch = autoFocusSearch
         self.openNoteStage = openNoteStage
+        self.autoExpandMoment = autoExpandMoment
+        self.showJanuaryYearEndDateHint = showJanuaryYearEndDateHint
     }
 }
 
@@ -53,6 +59,7 @@ public struct QuickRecordSheet: View {
     public var onOpenTitleDetail: (String) -> Void
     public var onOpenPublicDiscussion: (String) -> Void
     public var onOpenShareCard: (WatchLog) -> Void
+    public var onRecordSaved: ((WatchLog) -> Void)?
 
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
@@ -115,7 +122,8 @@ public struct QuickRecordSheet: View {
         onOpenTimeline: @escaping () -> Void,
         onOpenTitleDetail: @escaping (String) -> Void,
         onOpenPublicDiscussion: @escaping (String) -> Void = { _ in },
-        onOpenShareCard: @escaping (WatchLog) -> Void = { _ in }
+        onOpenShareCard: @escaping (WatchLog) -> Void = { _ in },
+        onRecordSaved: ((WatchLog) -> Void)? = nil
     ) {
         self.request = request
         self._repository = ObservedObject(wrappedValue: repository)
@@ -124,6 +132,7 @@ public struct QuickRecordSheet: View {
         self.onOpenTitleDetail = onOpenTitleDetail
         self.onOpenPublicDiscussion = onOpenPublicDiscussion
         self.onOpenShareCard = onOpenShareCard
+        self.onRecordSaved = onRecordSaved
 
         let normalizedTab = request.initialTypeTab.lowercased()
         let allowedTabs: Set<String> = ["all", "movie", "series", "book"]
@@ -1135,6 +1144,16 @@ public struct QuickRecordSheet: View {
                 OttlineDeferredSection { seriesSeasonEpisodeSection(title: title) }
             }
 
+            if request.showJanuaryYearEndDateHint {
+                Text(OttlineStrings.tr(
+                    "2026년에 보고 읽은 날짜를 확인해 주세요.",
+                    "Check that the watch or read date is in 2026.",
+                    locale: locale
+                ))
+                .font(OttlineFont.medium(12.5))
+                .foregroundStyle(palette.primaryAccent)
+            }
+
             OttlineDeferredSection { momentDateCard(isBook: isBook) }
             OttlineDeferredSection { momentPlatformCard(isBook: isBook) }
 
@@ -1764,7 +1783,7 @@ public struct QuickRecordSheet: View {
             noteText = existing.note ?? ""
             spoiler = existing.spoiler
         }
-        momentExpanded = false
+        momentExpanded = request.autoExpandMoment
         stage = .status
     }
 
@@ -1935,9 +1954,10 @@ public struct QuickRecordSheet: View {
             candidateTitle: title,
             draft: draft,
             existingLogId: savedLog?.id,
-            source: isEditingExisting ? "edit_log" : "quick_record"
+            source: isEditingExisting ? "edit_log" : (request.selectSource ?? "quick_record")
         )
         savedLog = saved
+        onRecordSaved?(saved)
 
         if wasEditStage, shareInTogether, let body = draft.note, !body.isEmpty {
             _ = try? await repository.shareNoteToTogether(log: saved, noteBody: body)

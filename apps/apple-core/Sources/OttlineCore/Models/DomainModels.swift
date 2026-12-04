@@ -1206,6 +1206,7 @@ public struct SeasonalRecap: Codable, Equatable, Sendable {
     public var doneRatePct: Double
     public var noteFillPct: Double
     public var posters: [SeasonalRecapPoster]
+    public var typeCounts: [String: Int]?
 
     public init(
         key: String,
@@ -1217,7 +1218,8 @@ public struct SeasonalRecap: Codable, Equatable, Sendable {
         topOccasion: String? = nil,
         doneRatePct: Double = 0,
         noteFillPct: Double = 0,
-        posters: [SeasonalRecapPoster] = []
+        posters: [SeasonalRecapPoster] = [],
+        typeCounts: [String: Int]? = nil
     ) {
         self.key = key
         self.startDate = startDate
@@ -1229,6 +1231,7 @@ public struct SeasonalRecap: Codable, Equatable, Sendable {
         self.doneRatePct = doneRatePct
         self.noteFillPct = noteFillPct
         self.posters = posters
+        self.typeCounts = typeCounts
     }
 }
 

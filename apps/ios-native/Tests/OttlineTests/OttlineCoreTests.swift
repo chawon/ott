@@ -1579,4 +1579,611 @@ final class OttlineCoreTests: XCTestCase {
         guardState.markMutation(for: "d-movie-old")
         XCTAssertFalse(guardState.shouldApplyLoad(for: "d-movie-old", token: load2))
     }
+
+    // MARK: - 16. 2026 Year-End Recap, Stateless Share Card & Continue-Series Deduplication (`#200`, `#207`)
+
+    private final class YearEndMockURLProtocol: URLProtocol {
+        struct CapturedRequest {
+            let method: String
+            let path: String
+            let query: String?
+            let headers: [String: String]
+            let bodyText: String
+            let httpShouldHandleCookies: Bool
+        }
+
+        nonisolated(unsafe) static var captured: [CapturedRequest] = []
+        nonisolated(unsafe) static var reportStatus: (() -> Int)?
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        private static func readBody(from request: URLRequest) -> String {
+            if let data = request.httpBody, let s = String(data: data, encoding: .utf8) {
+                return s
+            }
+            if let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    if count <= 0 { break }
+                    data.append(buffer, count: count)
+                }
+                return String(data: data, encoding: .utf8) ?? ""
+            }
+            return ""
+        }
+
+        override func startLoading() {
+            let url = request.url ?? URL(string: "https://ottline.app")!
+            let headers = request.allHTTPHeaderFields ?? [:]
+            let bodyText = Self.readBody(from: request)
+            Self.captured.append(
+                CapturedRequest(
+                    method: request.httpMethod ?? "GET",
+                    path: url.path,
+                    query: url.query,
+                    headers: headers,
+                    bodyText: bodyText,
+                    httpShouldHandleCookies: request.httpShouldHandleCookies
+                )
+            )
+
+            if url.path.hasSuffix("/og/share-card") {
+                let pngBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+                let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!
+                client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: pngBytes)
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
+
+            let reportJson = """
+            {
+              "totalLogs": 3,
+              "thisMonthLogs": 1,
+              "doneRatePct": 100,
+              "ratingFillPct": 100,
+              "noteFillPct": 33.3,
+              "topType": "movie",
+              "topPlace": "HOME",
+              "topOccasion": "ALONE",
+              "streakDays": 1,
+              "longestStreakDays": 2,
+              "previousWeekLogs": 1,
+              "previousWeekPosters": [],
+              "monthlyTopGenreCount": 0,
+              "seasonalRecap": {
+                "key": "2026-YEAR",
+                "startDate": "2026-01-01",
+                "endDate": "2026-12-03",
+                "totalLogs": 3,
+                "topType": "movie",
+                "topPlace": "HOME",
+                "topOccasion": "ALONE",
+                "doneRatePct": 100,
+                "noteFillPct": 33.3,
+                "typeCounts": {"movie": 2, "series": 0, "book": 1},
+                "posters": [
+                  {
+                    "titleId": "t-m1",
+                    "title": "컨택트",
+                    "titleType": "movie",
+                    "posterUrl": "https://image.tmdb.org/t/p/w500/abc123.jpg",
+                    "count": 2,
+                    "lastLoggedAt": "2026-12-02T12:00:00Z"
+                  }
+                ]
+              }
+            }
+            """.data(using: .utf8)!
+            let statusCode = Self.reportStatus?() ?? 200
+            let resp = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: reportJson)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    private func makeKstDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0, _ second: Int = 0) -> Date {
+        var comps = DateComponents()
+        comps.calendar = Calendar(identifier: .gregorian)
+        comps.timeZone = RecordDate.kstTimeZone
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = second
+        return Calendar(identifier: .gregorian).date(from: comps)!
+    }
+
+    func testYearEndRecapPeriodSummaryResolveAndSharePayload() throws {
+        // 1. KST window boundaries
+        XCTAssertNil(YearEndRecapBuilder.period(now: makeKstDate(2026, 11, 30, 23, 59, 59)))
+
+        let dec1 = YearEndRecapBuilder.period(now: makeKstDate(2026, 12, 1, 0, 0, 0))
+        XCTAssertEqual(dec1, YearEndRecapPeriod(startDate: "2026-01-01", endDate: "2026-12-01", isJanuary: false))
+
+        let dec3 = YearEndRecapBuilder.period(now: makeKstDate(2026, 12, 3, 22, 30, 0))
+        XCTAssertEqual(dec3, YearEndRecapPeriod(startDate: "2026-01-01", endDate: "2026-12-03", isJanuary: false))
+
+        let jan5 = YearEndRecapBuilder.period(now: makeKstDate(2027, 1, 5, 12, 0, 0))
+        XCTAssertEqual(jan5, YearEndRecapPeriod(startDate: "2026-01-01", endDate: "2026-12-31", isJanuary: true))
+
+        XCTAssertNil(YearEndRecapBuilder.period(now: makeKstDate(2027, 1, 11, 0, 0, 0)))
+
+        // 2. Empty & WISHLIST-only summary
+        let period = try XCTUnwrap(dec3)
+        let emptyResult = YearEndRecapBuilder.summarizeLogs([], period: period)
+        XCTAssertNil(emptyResult.recap)
+        XCTAssertFalse(emptyResult.hasWishlist)
+
+        let wishlistLog = WatchLog(
+            id: "log-wish",
+            title: Title(id: "t-wish", type: .movie, name: "아직 안 본 영화"),
+            status: .wishlist,
+            watchedAt: "2026-12-02T10:00:00Z"
+        )
+        let wishOnly = YearEndRecapBuilder.summarizeLogs([wishlistLog], period: period)
+        XCTAssertNil(wishOnly.recap)
+        XCTAssertTrue(wishOnly.hasWishlist)
+        XCTAssertEqual(YearEndRecapBuilder.recordIssue(for: wishlistLog, period: period), .wishlist)
+
+        // 3. Record date issues (Jan 2027 vs 2025 vs valid 2026)
+        let jan2027Log = WatchLog(
+            id: "log-jan27",
+            title: Title(id: "t-j27", type: .book, name: "새해 첫 책"),
+            status: .done,
+            watchedAt: "2027-01-02T09:00:00Z"
+        )
+        let y2025Log = WatchLog(
+            id: "log-2025",
+            title: Title(id: "t-2025", type: .movie, name: "작년 영화"),
+            status: .done,
+            watchedAt: "2025-12-20T09:00:00Z"
+        )
+        XCTAssertEqual(YearEndRecapBuilder.recordIssue(for: jan2027Log, period: try XCTUnwrap(jan5)), .newYear)
+        XCTAssertEqual(YearEndRecapBuilder.recordIssue(for: y2025Log, period: period), .outsideYear)
+
+        // 4. Multi-log ranking, dedup by titleId, status/year filtering, max 6 posters
+        let logInProgress = WatchLog(
+            id: "log-s1",
+            title: Title(id: "t-series", type: .series, name: "더 베어", posterUrl: "https://image.tmdb.org/t/p/w500/bear.jpg"),
+            status: .inProgress,
+            rating: 5.0,
+            watchedAt: "2026-12-01T10:00:00Z",
+            place: .home,
+            occasion: .alone
+        )
+        let logDoneHigh = WatchLog(
+            id: "log-m1-a",
+            title: Title(id: "t-m1", type: .movie, name: "컨택트", posterUrl: "https://image.tmdb.org/t/p/w342/arrival.jpg"),
+            status: .done,
+            rating: 4.5,
+            note: "비공개 한줄평은 절대 공유 카드에 들어가면 안 된다",
+            watchedAt: "2026-08-10T10:00:00Z",
+            place: .home,
+            occasion: .alone
+        )
+        let logDoneDuplicate = WatchLog(
+            id: "log-m1-b",
+            title: Title(id: "t-m1", type: .movie, name: "컨택트"),
+            status: .done,
+            rating: 2.0,
+            watchedAt: "2026-11-20T10:00:00Z",
+            place: .transit,
+            occasion: .alone
+        )
+        let logBook = WatchLog(
+            id: "log-b1",
+            title: Title(
+                id: "t-b1",
+                type: .book,
+                name: "프로젝트 헤일메리",
+                posterUrl: "https://search1.kakaocdn.net/thumb/R120x174.q85/?fname=http%3A%2F%2Ft1.daumcdn.net%2Flbook%2Fimage%2F5991808%3Ftimestamp%3D20260101"
+            ),
+            status: .done,
+            rating: 4.0,
+            watchedAt: "2026-10-15T10:00:00Z",
+            place: .cafe,
+            occasion: .friends
+        )
+
+        let extraMovies = (2...7).map { idx in
+            WatchLog(
+                id: "log-m-\(idx)",
+                title: Title(id: "t-m-\(idx)", type: .movie, name: "영화 \(idx)", posterUrl: "https://evil.example.com/p\(idx).jpg"),
+                status: .done,
+                rating: 3.0,
+                watchedAt: String(format: "2026-05-%02dT10:00:00Z", idx)
+            )
+        }
+
+        let summary = YearEndRecapBuilder.summarizeLogs(
+            [wishlistLog, y2025Log, logInProgress, logDoneHigh, logDoneDuplicate, logBook] + extraMovies,
+            period: period
+        )
+        XCTAssertTrue(summary.hasWishlist)
+        let recap = try XCTUnwrap(summary.recap)
+        XCTAssertEqual(recap.key, "2026-YEAR")
+        XCTAssertEqual(recap.totalLogs, 10) // 2(m1) + 1(s1) + 1(b1) + 6(extra)
+        XCTAssertEqual(recap.posters.count, 6) // capped at 6
+        XCTAssertEqual(recap.posters.first?.titleId, "t-m1") // DONE + rating 4.5 beats IN_PROGRESS + 5.0
+        XCTAssertEqual(recap.posters.first?.count, 2)
+        XCTAssertEqual(recap.posters[1].titleId, "t-b1") // DONE + rating 4.0 is second
+        XCTAssertEqual(recap.typeCounts?["movie"], 8)
+        XCTAssertEqual(recap.typeCounts?["series"], 1)
+        XCTAssertEqual(recap.typeCounts?["book"], 1)
+        XCTAssertEqual(recap.topPlace, "HOME")
+        XCTAssertEqual(recap.topOccasion, "ALONE")
+
+        // 5. canonicalCoverUrl allowlist + Kakao fname unwrap + TMDB w780 rewrite
+        XCTAssertEqual(
+            YearEndRecapBuilder.canonicalCoverUrl("https://image.tmdb.org/t/p/w342/arrival.jpg"),
+            "https://image.tmdb.org/t/p/w780/arrival.jpg"
+        )
+        XCTAssertEqual(
+            YearEndRecapBuilder.canonicalCoverUrl(
+                "https://search1.kakaocdn.net/thumb/R120x174.q85/?fname=http%3A%2F%2Ft1.daumcdn.net%2Flbook%2Fimage%2F5991808%3Ftimestamp%3D20260101"
+            ),
+            "https://t1.daumcdn.net/lbook/image/5991808?timestamp=20260101"
+        )
+        XCTAssertEqual(
+            YearEndRecapBuilder.canonicalCoverUrl("http://books.google.com/books/content?id=abc_123&printsec=frontcover&img=1&zoom=5"),
+            "https://books.google.com/books/content?id=abc_123&printsec=frontcover&img=1&zoom=1"
+        )
+        XCTAssertEqual(
+            YearEndRecapBuilder.canonicalCoverUrl("https://shopping-phinf.pstatic.net/main_12345/12345.jpg"),
+            "https://shopping-phinf.pstatic.net/main_12345/12345.jpg"
+        )
+        XCTAssertNil(YearEndRecapBuilder.canonicalCoverUrl("https://evil.example.com/poster.jpg"))
+        XCTAssertNil(YearEndRecapBuilder.canonicalCoverUrl("https://user:pass@image.tmdb.org/t/p/w500/a.jpg"))
+        XCTAssertNil(YearEndRecapBuilder.canonicalCoverUrl("file:///etc/passwd"))
+
+        // 6. Share payload excludes moment by default and includes when toggled, with zero private data
+        let payloadNoMoment = try XCTUnwrap(YearEndRecapBuilder.buildSharePayload(recap: recap, theme: .film, includeMoment: false))
+        XCTAssertEqual(payloadNoMoment.cardType, "recap")
+        XCTAssertEqual(payloadNoMoment.recapKind, "year-end")
+        XCTAssertEqual(payloadNoMoment.recapKey, "2026-YEAR")
+        XCTAssertEqual(payloadNoMoment.theme, "film")
+        XCTAssertEqual(payloadNoMoment.format, "story")
+        XCTAssertNil(payloadNoMoment.moment)
+        XCTAssertEqual(payloadNoMoment.posterItems.first?.posterUrl, "https://image.tmdb.org/t/p/w780/arrival.jpg")
+        XCTAssertEqual(payloadNoMoment.posterItems[1].posterUrl, "https://t1.daumcdn.net/lbook/image/5991808?timestamp=20260101")
+        XCTAssertNil(payloadNoMoment.posterItems.last?.posterUrl) // evil.example.com stripped
+        XCTAssertEqual(payloadNoMoment.typeCounts.values.reduce(0, +), payloadNoMoment.totalLogs)
+
+        let payloadWithMoment = try XCTUnwrap(YearEndRecapBuilder.buildSharePayload(recap: recap, theme: .postcard, includeMoment: true))
+        XCTAssertEqual(payloadWithMoment.theme, "postcard")
+        XCTAssertEqual(payloadWithMoment.moment, YearEndShareMoment(place: "HOME", occasion: "ALONE"))
+
+        // 7. resolveRecap: pendingSync prefers local; connected uses server when clean; offline falls back to local
+        let serverRecap = SeasonalRecap(
+            key: "2026-YEAR",
+            startDate: period.startDate,
+            endDate: period.endDate,
+            totalLogs: 4,
+            topType: "movie",
+            topPlace: "HOME",
+            topOccasion: "ALONE",
+            posters: [SeasonalRecapPoster(titleId: "srv-1", title: "서버 영화", titleType: "movie", posterUrl: nil, count: 4)],
+            typeCounts: ["movie": 4, "series": 0, "book": 0]
+        )
+        let serverReport = PersonalReport(totalLogs: 4, seasonalRecap: serverRecap)
+
+        let resolvedClean: ResolvedYearEndRecap = YearEndRecapBuilder.resolveRecap(
+            period: period,
+            localLogs: [logDoneHigh],
+            hasPendingSync: false,
+            serverReport: serverReport
+        )
+        XCTAssertEqual(resolvedClean.source, YearEndRecapSource.server)
+        XCTAssertEqual(resolvedClean.recap?.totalLogs, 4)
+
+        let resolvedPending: ResolvedYearEndRecap = YearEndRecapBuilder.resolveRecap(
+            period: period,
+            localLogs: [logDoneHigh],
+            hasPendingSync: true,
+            serverReport: serverReport
+        )
+        XCTAssertEqual(resolvedPending.source, YearEndRecapSource.local)
+        XCTAssertEqual(resolvedPending.recap?.totalLogs, 1)
+
+        let resolvedOffline: ResolvedYearEndRecap = YearEndRecapBuilder.resolveRecap(
+            period: period,
+            localLogs: [logDoneHigh],
+            hasPendingSync: false,
+            serverReport: nil
+        )
+        XCTAssertEqual(resolvedOffline.source, YearEndRecapSource.local)
+        XCTAssertEqual(resolvedOffline.recap?.totalLogs, 1)
+
+        // 8. PersonalReportBuilder.merging keeps 2026-YEAR during campaign and clears outside window
+        let mergedActive = PersonalReportBuilder.merging(remote: serverReport, localLogs: [logDoneHigh], now: makeKstDate(2026, 12, 3, 12, 0, 0))
+        XCTAssertEqual(mergedActive.seasonalRecap?.key, "2026-YEAR")
+        let mergedExpired = PersonalReportBuilder.merging(remote: serverReport, localLogs: [logDoneHigh], now: makeKstDate(2027, 1, 11, 0, 0, 0))
+        XCTAssertNil(mergedExpired.seasonalRecap)
+
+        // 9. #207 continueSeries deduplication: earlier IN_PROGRESS + newer DONE on same titleId -> nil
+        let olderInProgress = WatchLog(
+            id: "s-old",
+            title: Title(id: "t-same-series", type: .series, name: "세브란스"),
+            status: .inProgress,
+            seasonNumber: 1,
+            episodeNumber: 5,
+            watchedAt: "2026-11-01T10:00:00Z"
+        )
+        let newerDone = WatchLog(
+            id: "s-new",
+            title: Title(id: "t-same-series", type: .series, name: "세브란스"),
+            status: .done,
+            seasonNumber: 1,
+            episodeNumber: 9,
+            watchedAt: "2026-11-10T10:00:00Z"
+        )
+        let dedupedReport = PersonalReportBuilder.buildFromLocalLogs([olderInProgress, newerDone])
+        XCTAssertNil(dedupedReport.continueSeriesTitleId)
+
+        let anotherInProgress = WatchLog(
+            id: "s-active",
+            title: Title(id: "t-other-series", type: .series, name: "더 베어"),
+            status: .inProgress,
+            seasonNumber: 2,
+            episodeNumber: 3,
+            watchedAt: "2026-11-05T10:00:00Z"
+        )
+        let nextActiveReport = PersonalReportBuilder.buildFromLocalLogs([olderInProgress, newerDone, anotherInProgress])
+        XCTAssertEqual(nextActiveReport.continueSeriesTitleId, "t-other-series")
+        XCTAssertEqual(nextActiveReport.continueSeriesSeasonNumber, 2)
+        XCTAssertEqual(nextActiveReport.continueSeriesEpisodeNumber, 3)
+
+        // 10. #187 iOS bundle Info.plist & localized InfoPlist.strings carry Spotlight keywords while keeping display name "ottline"
+        let hostBundle = Bundle.main
+        XCTAssertEqual(hostBundle.object(forInfoDictionaryKey: "CoreSpotlightContinuation") as? Bool, true)
+        XCTAssertEqual(hostBundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "ottline")
+        for lang in ["ko", "en"] {
+            let stringsUrl = hostBundle.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: lang)
+            XCTAssertNotNil(stringsUrl, "Expected \(lang).lproj/InfoPlist.strings in iOS app bundle")
+            if let stringsUrl, let dict = NSDictionary(contentsOf: stringsUrl) as? [String: String] {
+                XCTAssertEqual(dict["CFBundleDisplayName"], "ottline")
+                XCTAssertTrue((dict["MDItemKeywords"] ?? "").contains("오티티라인"))
+                XCTAssertTrue((dict["MDItemKeywords"] ?? "").contains("오티티 라인"))
+                XCTAssertTrue((dict["kMDItemKeywords"] ?? "").contains("오티티라인"))
+            }
+        }
+    }
+
+    func testYearEndRenderedImageRequiresMatchingStyleAndPrivacyChoice() {
+        func request(
+            theme: String = "film",
+            moment: YearEndShareMoment? = nil,
+            locale: String = "ko",
+            attempt: Int = 1
+        ) -> YearEndCardRenderRequest {
+            .init(
+                payload: .init(
+                    theme: theme,
+                    totalLogs: 1,
+                    typeCounts: ["movie": 1],
+                    posterItems: [.init(title: "Arrival", titleType: "movie", posterUrl: nil)],
+                    moment: moment
+                ),
+                locale: locale,
+                attempt: attempt
+            )
+        }
+        let moment = YearEndShareMoment(place: "HOME", occasion: "ALONE")
+        let withMoment = request(moment: moment)
+        let old = ReportRequestResult(request: withMoment, value: Data([1]))
+        XCTAssertEqual(old.value(for: withMoment), Data([1]))
+        XCTAssertNil(old.value(for: request()))
+        XCTAssertNil(old.value(for: request(theme: "postcard", moment: moment)))
+        XCTAssertNil(old.value(for: request(moment: moment, locale: "en")))
+        XCTAssertNil(old.value(for: request(moment: moment, attempt: 2)))
+        XCTAssertNil(old.value(for: nil))
+
+        let withoutMoment = request()
+        let latest = ReportRequestResult(request: withoutMoment, value: Data([2]))
+        XCTAssertEqual(latest.value(for: withoutMoment), Data([2]))
+        XCTAssertNil(latest.value(for: withMoment))
+    }
+
+    func testStaleRemoteYearEndReportDoesNotMaskLocalRecords() throws {
+        let period = try XCTUnwrap(YearEndRecapBuilder.period(now: makeKstDate(2026, 12, 3, 12)))
+        let oldAccount = PersonalReportRequest.Account(userId: "user-a", deviceId: "device-a")
+        let newAccount = PersonalReportRequest.Account(userId: "user-b", deviceId: "device-b")
+        let kept = WatchLog(
+            id: "kept",
+            title: Title(id: "arrival", type: .movie, name: "Arrival"),
+            status: .done,
+            createdAt: "2026-12-01T00:00:00Z",
+            watchedAt: "2026-12-01T00:00:00Z"
+        )
+        let removed = WatchLog(
+            id: "removed",
+            title: Title(id: "contact", type: .movie, name: "Contact"),
+            status: .done,
+            createdAt: "2026-12-02T00:00:00Z",
+            watchedAt: "2026-12-02T00:00:00Z"
+        )
+
+        func request(_ account: PersonalReportRequest.Account, _ logs: [WatchLog], pending: Bool = false) -> PersonalReportRequest {
+            .init(account: account, logs: logs, hasPendingSync: pending, recapPeriod: period, locale: "ko")
+        }
+        func resolve(
+            _ result: ReportRequestResult<PersonalReportRequest, PersonalReport>,
+            _ current: PersonalReportRequest
+        ) -> ResolvedYearEndRecap {
+            YearEndRecapBuilder.resolveRecap(
+                period: period,
+                localLogs: current.logs,
+                hasPendingSync: current.hasPendingSync,
+                serverReport: result.value(for: current)
+            )
+        }
+
+        let initial = request(oldAccount, [kept, removed])
+        let initialRecap = try XCTUnwrap(YearEndRecapBuilder.summarizeLogs(initial.logs, period: period).recap)
+        let old = ReportRequestResult(
+            request: initial,
+            value: PersonalReport(totalLogs: 2, seasonalRecap: initialRecap)
+        )
+        XCTAssertEqual(resolve(old, initial).source, .server)
+
+        let afterDeletion = request(oldAccount, [kept])
+        XCTAssertEqual(resolve(old, afterDeletion).source, .local)
+        XCTAssertEqual(resolve(old, afterDeletion).recap?.totalLogs, 1)
+        let duringSync = request(oldAccount, [kept], pending: true)
+        let duringSyncResult = ReportRequestResult(request: duringSync, value: old.value)
+        XCTAssertNil(duringSyncResult.value(for: afterDeletion))
+        XCTAssertEqual(resolve(duringSyncResult, afterDeletion).recap?.totalLogs, 1)
+
+        let switched = request(newAccount, [])
+        XCTAssertNil(resolve(old, switched).recap)
+        let anonymous = PersonalReportRequest.Account(userId: nil, deviceId: nil)
+        XCTAssertNil(resolve(old, request(anonymous, [])).recap)
+
+        let firstSave = YearEndFirstSave(account: anonymous, logId: kept.id, notice: nil)
+        XCTAssertTrue(firstSave.belongs(to: request(anonymous, [kept])))
+        XCTAssertTrue(firstSave.belongs(to: request(newAccount, [kept])))
+        XCTAssertFalse(firstSave.belongs(to: switched))
+        let anotherAccountSave = YearEndFirstSave(account: oldAccount, logId: kept.id, notice: nil)
+        XCTAssertFalse(anotherAccountSave.belongs(to: request(newAccount, [kept])))
+    }
+
+    func testRejectedReportForPreviousDeviceDoesNotRevokeCurrentSession() async throws {
+        let suiteName = "ottline.test.report-auth.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: "app.ottline.test.report-auth.\(UUID().uuidString)"
+        )
+        prefs.saveAuth(userId: "user-a", deviceId: "device-a", pairingCode: "CODEAAAA", nickname: nil)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [YearEndMockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = OttlineApiClient(prefs: prefs, session: session)
+        defer {
+            YearEndMockURLProtocol.reportStatus = nil
+            session.invalidateAndCancel()
+            prefs.clearAccountSession()
+        }
+
+        var revocations = 0
+        api.onAuthRevoked = { revocations += 1 }
+        YearEndMockURLProtocol.reportStatus = {
+            prefs.saveAuth(userId: "user-b", deviceId: "device-b", pairingCode: "CODEBBBB", nickname: nil)
+            return 401
+        }
+        do {
+            _ = try await api.getPersonalReport(recap: YearEndRecapBuilder.recapKey)
+            XCTFail("Expected the previous request to be rejected")
+        } catch let error as ApiError {
+            XCTAssertEqual(error.statusCode, 401)
+        }
+        XCTAssertEqual(prefs.snapshot.userId, "user-b")
+        XCTAssertEqual(prefs.snapshot.deviceId, "device-b")
+        XCTAssertEqual(revocations, 0)
+
+        YearEndMockURLProtocol.reportStatus = { 403 }
+        do {
+            _ = try await api.getPersonalReport(recap: YearEndRecapBuilder.recapKey)
+            XCTFail("Expected the current request to be rejected")
+        } catch let error as ApiError {
+            XCTAssertEqual(error.statusCode, 403)
+        }
+        XCTAssertEqual(revocations, 1)
+    }
+
+    func testYearEndApiReportQueryAndStatelessShareCardPrivacy() async throws {
+        let suiteName = "ottline.test.yearend.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: "app.ottline.test.yearend.\(UUID().uuidString)"
+        )
+        prefs.saveAuth(
+            userId: "u-secret-99",
+            deviceId: "d-secret-88",
+            pairingCode: "PAIR9999",
+            nickname: "비공개닉네임",
+            personaKey: nil
+        )
+
+        // Notice dismiss flag persistence
+        XCTAssertFalse(prefs.isRecapNoticeDismissed(key: "2026-YEAR"))
+        prefs.setRecapNoticeDismissed(key: "2026-YEAR", dismissed: true)
+        XCTAssertTrue(prefs.isRecapNoticeDismissed(key: "2026-YEAR"))
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [YearEndMockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        YearEndMockURLProtocol.captured = []
+
+        let api = OttlineApiClient(prefs: prefs, session: session)
+
+        // 1. Authenticated personal report passes ?recap=2026-YEAR and identity headers
+        let report = try await api.getPersonalReport(recap: YearEndRecapBuilder.recapKey)
+        XCTAssertEqual(report.seasonalRecap?.key, "2026-YEAR")
+        XCTAssertEqual(report.seasonalRecap?.typeCounts?["movie"], 2)
+        XCTAssertEqual(report.seasonalRecap?.typeCounts?["book"], 1)
+
+        let reportReq = try XCTUnwrap(YearEndMockURLProtocol.captured.last)
+        XCTAssertEqual(reportReq.method, "GET")
+        XCTAssertEqual(reportReq.path, "/api/nalytic/me/report")
+        XCTAssertEqual(reportReq.query, "recap=2026-YEAR")
+        XCTAssertEqual(reportReq.headers["X-User-Id"], "u-secret-99")
+        XCTAssertEqual(reportReq.headers["X-Device-Id"], "d-secret-88")
+
+        // 2. Stateless share card POSTs to /{ko|en}/og/share-card with ZERO identity headers/cookies/private fields
+        let payload = YearEndShareCardPayload(
+            theme: "film",
+            totalLogs: 1,
+            typeCounts: ["movie": 1, "series": 0, "book": 0],
+            posterItems: [
+                YearEndSharePosterItem(
+                    title: "컨택트",
+                    titleType: "movie",
+                    posterUrl: "https://image.tmdb.org/t/p/w780/arrival.jpg"
+                )
+            ],
+            moment: nil
+        )
+
+        let koPng = try await api.renderServerShareCard(payload, locale: "ko")
+        XCTAssertGreaterThan(koPng.count, 4)
+        let koReq = try XCTUnwrap(YearEndMockURLProtocol.captured.last)
+        XCTAssertEqual(koReq.method, "POST")
+        XCTAssertEqual(koReq.path, "/ko/og/share-card")
+        XCTAssertEqual(koReq.headers["Accept"], "image/png")
+        XCTAssertFalse(koReq.httpShouldHandleCookies)
+        XCTAssertNil(koReq.headers["X-User-Id"])
+        XCTAssertNil(koReq.headers["X-Device-Id"])
+        XCTAssertNil(koReq.headers["X-Client-Id"])
+        XCTAssertNil(koReq.headers["Authorization"])
+        XCTAssertNil(koReq.headers["Cookie"])
+        XCTAssertFalse(koReq.bodyText.contains("u-secret-99"))
+        XCTAssertFalse(koReq.bodyText.contains("d-secret-88"))
+        XCTAssertFalse(koReq.bodyText.contains("PAIR9999"))
+        XCTAssertFalse(koReq.bodyText.contains("비공개닉네임"))
+        XCTAssertFalse(koReq.bodyText.contains("\"note\""))
+
+        _ = try await api.renderServerShareCard(payload, locale: "en")
+        let enReq = try XCTUnwrap(YearEndMockURLProtocol.captured.last)
+        XCTAssertEqual(enReq.path, "/en/og/share-card")
+        XCTAssertNil(enReq.headers["X-User-Id"])
+        XCTAssertNil(enReq.headers["X-Device-Id"])
+        XCTAssertFalse(enReq.httpShouldHandleCookies)
+    }
 }

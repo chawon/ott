@@ -40,11 +40,17 @@
 			</array>
 		</dict>
 	</array>
+	<key>CoreSpotlightContinuation</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.lifestyle</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>MDItemKeywords</key>
+	<string>ottline, 오티티라인, 오티티 라인, 오트라인, 영화 기록, 드라마 기록, 시리즈 기록, 독서 기록, 시청 기록, 책 기록, 타임라인</string>
+	<key>kMDItemKeywords</key>
+	<string>ottline, 오티티라인, 오티티 라인, 오트라인, 영화 기록, 드라마 기록, 시리즈 기록, 독서 기록, 시청 기록, 책 기록, 타임라인</string>
 </dict>
 </plist>

@@ -778,7 +778,16 @@ public enum PersonalReportBuilder {
         let daysSinceLastLog: Int? = latestIso.flatMap { RecordDate.parseDate($0) }.map {
             max(0, Int(Date().timeIntervalSince($0) / 86400))
         }
-        let continueSeries = sortedLogs.first { $0.status == .inProgress && $0.title.type == .series }
+        var seenSeriesTitleIds = Set<String>()
+        var continueSeries: WatchLog?
+        for log in sortedLogs where log.title.type == .series {
+            if seenSeriesTitleIds.insert(log.title.id).inserted {
+                if log.status == .inProgress {
+                    continueSeries = log
+                    break
+                }
+            }
+        }
 
         var statusCounts: [String: Int] = [:]
         var typeCounts: [String: Int] = [:]
@@ -833,7 +842,7 @@ public enum PersonalReportBuilder {
         )
     }
 
-    public static func merging(remote: PersonalReport, localLogs: [WatchLog]) -> PersonalReport {
+    public static func merging(remote: PersonalReport, localLogs: [WatchLog], now: Date = Date()) -> PersonalReport {
         let local = buildFromLocalLogs(localLogs)
         var merged = remote
         if merged.avgRating == nil { merged.avgRating = local.avgRating }
@@ -844,8 +853,486 @@ public enum PersonalReportBuilder {
         if merged.topOtts.isEmpty { merged.topOtts = local.topOtts }
         if merged.monthlyTrend.isEmpty { merged.monthlyTrend = local.monthlyTrend }
         if merged.topGenres.isEmpty { merged.topGenres = local.topGenres }
-        if !isH1RecapVisible() { merged.seasonalRecap = nil }
+        if let seasonal = merged.seasonalRecap {
+            let keepYearEnd = seasonal.key == YearEndRecapBuilder.recapKey && YearEndRecapBuilder.period(now: now) != nil
+            let keepH1 = seasonal.key == "2026-H1" && isH1RecapVisible(now: now)
+            if !keepYearEnd && !keepH1 {
+                merged.seasonalRecap = nil
+            }
+        }
         return merged
+    }
+}
+
+// MARK: - 5b. YearEndRecapBuilder (`2026-YEAR`, KST Boundaries & Stateless B/C Share Card)
+
+public struct YearEndRecapPeriod: Equatable, Sendable {
+    public let startDate: String
+    public let endDate: String
+    public let isJanuary: Bool
+
+    public init(startDate: String, endDate: String, isJanuary: Bool) {
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isJanuary = isJanuary
+    }
+}
+
+public enum YearEndRecordIssue: String, Equatable, Sendable {
+    case wishlist
+    case newYear
+    case outsideYear
+}
+
+public enum YearEndRecapSource: String, Equatable, Sendable {
+    case server
+    case local
+}
+
+public enum YearEndCardTheme: String, CaseIterable, Codable, Sendable {
+    case film = "film"
+    case postcard = "postcard"
+}
+
+public struct YearEndSummaryResult: Equatable, Sendable {
+    public let recap: SeasonalRecap?
+    public let hasWishlist: Bool
+
+    public init(recap: SeasonalRecap?, hasWishlist: Bool) {
+        self.recap = recap
+        self.hasWishlist = hasWishlist
+    }
+}
+
+public struct ResolvedYearEndRecap: Equatable, Sendable {
+    public let recap: SeasonalRecap?
+    public let source: YearEndRecapSource
+    public let hasWishlist: Bool
+
+    public init(recap: SeasonalRecap?, source: YearEndRecapSource, hasWishlist: Bool) {
+        self.recap = recap
+        self.source = source
+        self.hasWishlist = hasWishlist
+    }
+}
+
+public struct YearEndShareMoment: Codable, Equatable, Sendable {
+    public let place: String?
+    public let occasion: String?
+
+    public init(place: String? = nil, occasion: String? = nil) {
+        self.place = place
+        self.occasion = occasion
+    }
+}
+
+public struct YearEndSharePosterItem: Codable, Equatable, Sendable {
+    public let title: String
+    public let titleType: String
+    public let posterUrl: String?
+
+    public init(title: String, titleType: String, posterUrl: String?) {
+        self.title = title
+        self.titleType = titleType
+        self.posterUrl = posterUrl
+    }
+}
+
+public struct YearEndShareCardPayload: Codable, Equatable, Sendable {
+    public let cardType: String
+    public let recapKind: String
+    public let recapKey: String
+    public let theme: String
+    public let format: String
+    public let totalLogs: Int
+    public let typeCounts: [String: Int]
+    public let posterItems: [YearEndSharePosterItem]
+    public let moment: YearEndShareMoment?
+
+    public init(
+        cardType: String = "recap",
+        recapKind: String = "year-end",
+        recapKey: String = YearEndRecapBuilder.recapKey,
+        theme: String,
+        format: String = "story",
+        totalLogs: Int,
+        typeCounts: [String: Int],
+        posterItems: [YearEndSharePosterItem],
+        moment: YearEndShareMoment? = nil
+    ) {
+        self.cardType = cardType
+        self.recapKind = recapKind
+        self.recapKey = recapKey
+        self.theme = theme
+        self.format = format
+        self.totalLogs = totalLogs
+        self.typeCounts = typeCounts
+        self.posterItems = posterItems
+        self.moment = moment
+    }
+}
+
+public enum YearEndRecapBuilder {
+    public static let recapKey = "2026-YEAR"
+    public static let firstDay = "2026-01-01"
+    public static let lastDay = "2026-12-31"
+    public static let mediaOrder: [TitleType] = [.movie, .series, .book]
+
+    private static func kstDate(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0, second: Int = 0) -> Date {
+        var comps = DateComponents()
+        comps.calendar = Calendar(identifier: .gregorian)
+        comps.timeZone = RecordDate.kstTimeZone
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = second
+        return Calendar(identifier: .gregorian).date(from: comps) ?? Date.distantPast
+    }
+
+    public static let visibleFrom: Date = kstDate(year: 2026, month: 12, day: 1, hour: 0, minute: 0, second: 0)
+    public static let visibleUntil: Date = kstDate(year: 2027, month: 1, day: 11, hour: 0, minute: 0, second: 0)
+
+    public static func kstDayString(from date: Date) -> String {
+        let df = DateFormatter()
+        df.calendar = Calendar(identifier: .gregorian)
+        df.timeZone = RecordDate.kstTimeZone
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: date)
+    }
+
+    public static func period(now: Date = Date()) -> YearEndRecapPeriod? {
+        guard now >= visibleFrom && now < visibleUntil else { return nil }
+        let today = kstDayString(from: now)
+        let isJanuary = today > lastDay
+        return YearEndRecapPeriod(
+            startDate: firstDay,
+            endDate: isJanuary ? lastDay : today,
+            isJanuary: isJanuary
+        )
+    }
+
+    public static func recordIssue(for log: WatchLog, period: YearEndRecapPeriod) -> YearEndRecordIssue? {
+        if log.status == .wishlist { return .wishlist }
+        let rawIso = log.watchedAt.isEmpty ? log.createdAt : log.watchedAt
+        let day = RecordDate.recordDateInput(rawIso)
+        if period.isJanuary && day > lastDay { return .newYear }
+        if day < period.startDate || day > period.endDate { return .outsideYear }
+        return nil
+    }
+
+    private static func isPreferred(_ lhs: WatchLog, over rhs: WatchLog, tieByLogId: Bool) -> Bool {
+        let lhsDone = lhs.status == .done ? 1 : 0
+        let rhsDone = rhs.status == .done ? 1 : 0
+        if lhsDone != rhsDone { return lhsDone > rhsDone }
+
+        let lhsRating = (lhs.rating ?? 0) >= 3 ? (lhs.rating ?? 0) : 0
+        let rhsRating = (rhs.rating ?? 0) >= 3 ? (rhs.rating ?? 0) : 0
+        if lhsRating != rhsRating { return lhsRating > rhsRating }
+
+        let lhsMs = RecordDate.parseInstantMillis(lhs.watchedAt.isEmpty ? lhs.createdAt : lhs.watchedAt)
+        let rhsMs = RecordDate.parseInstantMillis(rhs.watchedAt.isEmpty ? rhs.createdAt : rhs.watchedAt)
+        if lhsMs != rhsMs { return lhsMs > rhsMs }
+
+        if tieByLogId {
+            return lhs.id.lowercased() < rhs.id.lowercased()
+        } else {
+            return lhs.title.id.lowercased() < rhs.title.id.lowercased()
+        }
+    }
+
+    private static func topCode(from counts: [String: Int]) -> String {
+        counts.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            return lhs.key < rhs.key
+        }.first?.key ?? "-"
+    }
+
+    private static func posterUrl(for log: WatchLog) -> String? {
+        if let season = log.seasonPosterUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !season.isEmpty {
+            return season
+        }
+        if let base = log.title.posterUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !base.isEmpty {
+            return base
+        }
+        return nil
+    }
+
+    public static func summarizeLogs(_ logs: [WatchLog], period: YearEndRecapPeriod) -> YearEndSummaryResult {
+        var titles: [String: [WatchLog]] = [:]
+        var types: [String: Int] = [:]
+        var places: [String: Int] = [:]
+        var occasions: [String: Int] = [:]
+        var totalLogs = 0
+        var doneCount = 0
+        var noteCount = 0
+        var hasWishlist = false
+
+        for log in logs {
+            let rawIso = log.watchedAt.isEmpty ? log.createdAt : log.watchedAt
+            let day = RecordDate.recordDateInput(rawIso)
+            if day < period.startDate || day > period.endDate { continue }
+            if log.status == .wishlist {
+                hasWishlist = true
+                continue
+            }
+            guard log.status == .done || log.status == .inProgress else { continue }
+
+            totalLogs += 1
+            if log.status == .done { doneCount += 1 }
+            if let note = log.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                noteCount += 1
+            }
+            types[log.title.type.rawValue, default: 0] += 1
+            if let place = log.place { places[place.rawValue, default: 0] += 1 }
+            if let occasion = log.occasion { occasions[occasion.rawValue, default: 0] += 1 }
+            titles[log.title.id, default: []].append(log)
+        }
+
+        guard totalLogs > 0 else {
+            return YearEndSummaryResult(recap: nil, hasWishlist: hasWishlist)
+        }
+
+        let rankedGroups: [[WatchLog]] = titles.values.map { group in
+            group.sorted { isPreferred($0, over: $1, tieByLogId: true) }
+        }.sorted { lhs, rhs in
+            guard let a = lhs.first, let b = rhs.first else { return false }
+            return isPreferred(a, over: b, tieByLogId: false)
+        }
+
+        let posters: [SeasonalRecapPoster] = rankedGroups.prefix(6).compactMap { records in
+            guard let best = records.first else { return nil }
+            let chosenPoster = records.compactMap(posterUrl(for:)).first
+            let latestWatched = records.reduce(best.watchedAt.isEmpty ? best.createdAt : best.watchedAt) { latest, item in
+                let candidate = item.watchedAt.isEmpty ? item.createdAt : item.watchedAt
+                return RecordDate.parseInstantMillis(candidate) > RecordDate.parseInstantMillis(latest) ? candidate : latest
+            }
+            return SeasonalRecapPoster(
+                titleId: best.title.id,
+                title: best.title.name,
+                titleType: best.title.type.rawValue,
+                posterUrl: chosenPoster,
+                count: records.count,
+                lastLoggedAt: latestWatched
+            )
+        }
+
+        let normalizedTypeCounts: [String: Int] = [
+            TitleType.movie.rawValue: types[TitleType.movie.rawValue] ?? 0,
+            TitleType.series.rawValue: types[TitleType.series.rawValue] ?? 0,
+            TitleType.book.rawValue: types[TitleType.book.rawValue] ?? 0
+        ]
+
+        let recap = SeasonalRecap(
+            key: recapKey,
+            startDate: period.startDate,
+            endDate: period.endDate,
+            totalLogs: totalLogs,
+            topType: topCode(from: types),
+            topPlace: topCode(from: places),
+            topOccasion: topCode(from: occasions),
+            doneRatePct: ((Double(doneCount) / Double(totalLogs)) * 1000.0).rounded() / 10.0,
+            noteFillPct: ((Double(noteCount) / Double(totalLogs)) * 1000.0).rounded() / 10.0,
+            posters: posters,
+            typeCounts: normalizedTypeCounts
+        )
+        return YearEndSummaryResult(recap: recap, hasWishlist: hasWishlist)
+    }
+
+    public static func resolveRecap(
+        period: YearEndRecapPeriod,
+        localLogs: [WatchLog],
+        hasPendingSync: Bool,
+        serverReport: PersonalReport?
+    ) -> ResolvedYearEndRecap {
+        let localSummary = summarizeLogs(localLogs, period: period)
+        let serverRecap: SeasonalRecap? = {
+            guard let candidate = serverReport?.seasonalRecap,
+                  candidate.key == recapKey,
+                  candidate.startDate == period.startDate,
+                  candidate.endDate == period.endDate,
+                  candidate.totalLogs > 0,
+                  !candidate.posters.isEmpty else {
+                return nil
+            }
+            return candidate
+        }()
+
+        if hasPendingSync || (serverRecap == nil && localSummary.recap != nil) {
+            return ResolvedYearEndRecap(
+                recap: localSummary.recap,
+                source: .local,
+                hasWishlist: localSummary.hasWishlist
+            )
+        }
+        if let serverRecap {
+            return ResolvedYearEndRecap(
+                recap: serverRecap,
+                source: .server,
+                hasWishlist: localSummary.hasWishlist
+            )
+        }
+        return ResolvedYearEndRecap(
+            recap: nil,
+            source: serverReport != nil ? .server : .local,
+            hasWishlist: localSummary.hasWishlist
+        )
+    }
+
+    public static func moment(from recap: SeasonalRecap) -> YearEndShareMoment? {
+        let validPlace: String? = {
+            guard let raw = recap.topPlace?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  raw != "-",
+                  Place(rawValue: raw) != nil else {
+                return nil
+            }
+            return raw
+        }()
+        let validOccasion: String? = {
+            guard let raw = recap.topOccasion?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  raw != "-",
+                  Occasion(rawValue: raw) != nil else {
+                return nil
+            }
+            return raw
+        }()
+        guard validPlace != nil || validOccasion != nil else { return nil }
+        return YearEndShareMoment(place: validPlace, occasion: validOccasion)
+    }
+
+    public static func normalizedTypeCounts(for recap: SeasonalRecap) -> [String: Int] {
+        if let counts = recap.typeCounts {
+            let m = max(0, counts["movie"] ?? 0)
+            let s = max(0, counts["series"] ?? 0)
+            let b = max(0, counts["book"] ?? 0)
+            if m + s + b == recap.totalLogs {
+                return ["movie": m, "series": s, "book": b]
+            }
+        }
+        var m = 0
+        var s = 0
+        var b = 0
+        for p in recap.posters {
+            let c = max(1, p.count)
+            switch (p.titleType ?? "movie").lowercased() {
+            case "series": s += c
+            case "book": b += c
+            default: m += c
+            }
+        }
+        let sum = m + s + b
+        let diff = recap.totalLogs - sum
+        if diff != 0 {
+            switch (recap.topType ?? "movie").lowercased() {
+            case "series": s = max(0, s + diff)
+            case "book": b = max(0, b + diff)
+            default: m = max(0, m + diff)
+            }
+        }
+        return ["movie": m, "series": s, "book": b]
+    }
+
+    /// Unwraps Kakao proxy book thumbs and whitelists portable catalog cover URLs matching Web `yearEndCoverUrl`.
+    public static func canonicalCoverUrl(_ source: String?) -> String? {
+        guard let raw = source?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              raw.count <= 2048 else {
+            return nil
+        }
+        var candidate = raw
+        if let comps = URLComponents(string: raw),
+           comps.host?.lowercased() == "search1.kakaocdn.net",
+           let fname = comps.queryItems?.first(where: { $0.name == "fname" })?.value,
+           !fname.isEmpty {
+            candidate = fname.removingPercentEncoding ?? fname
+        }
+
+        guard var comps = URLComponents(string: candidate),
+              let scheme = comps.scheme?.lowercased(),
+              (scheme == "https" || scheme == "http"),
+              comps.user == nil,
+              comps.password == nil,
+              comps.port == nil,
+              let host = comps.host?.lowercased() else {
+            return nil
+        }
+        comps.scheme = "https"
+        comps.fragment = nil
+        let path = comps.path
+
+        if host == "image.tmdb.org" {
+            let pattern = #"^/t/p/(?:w\d+|original)/[A-Za-z0-9._-]+$"#
+            if path.range(of: pattern, options: .regularExpression) != nil {
+                let normalizedPath = path.replacingOccurrences(
+                    of: #"/p/[^/]+/"#,
+                    with: "/p/w780/",
+                    options: .regularExpression
+                )
+                return "https://image.tmdb.org\(normalizedPath)"
+            }
+            return nil
+        }
+
+        if host == "t1.daumcdn.net" {
+            if path.range(of: #"^/lbook/image/\d+$"#, options: .regularExpression) != nil {
+                if let ts = comps.queryItems?.first(where: { $0.name == "timestamp" })?.value,
+                   ts.range(of: #"^\d+$"#, options: .regularExpression) != nil {
+                    return "https://t1.daumcdn.net\(path)?timestamp=\(ts)"
+                }
+                return "https://t1.daumcdn.net\(path)"
+            }
+            return nil
+        }
+
+        if host == "books.google.com" && path == "/books/content" {
+            if let id = comps.queryItems?.first(where: { $0.name == "id" })?.value,
+               id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil {
+                return "https://books.google.com/books/content?id=\(id)&printsec=frontcover&img=1&zoom=1"
+            }
+            return nil
+        }
+
+        if host == "bookthumb-phinf.pstatic.net" || host == "shopping-phinf.pstatic.net" {
+            if path.range(of: #"^/(?:cover/|main_)[A-Za-z0-9._/-]+$"#, options: .regularExpression) != nil {
+                return "https://\(host)\(path)"
+            }
+            return nil
+        }
+
+        return nil
+    }
+
+    public static func buildSharePayload(
+        recap: SeasonalRecap,
+        theme: YearEndCardTheme,
+        includeMoment: Bool
+    ) -> YearEndShareCardPayload? {
+        guard recap.totalLogs > 0 else { return nil }
+        let items: [YearEndSharePosterItem] = recap.posters.prefix(6).compactMap { poster in
+            let trimmedTitle = String(poster.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
+            guard !trimmedTitle.isEmpty else { return nil }
+            let rawType = (poster.titleType ?? "movie").lowercased()
+            let validType = (rawType == "series" || rawType == "book") ? rawType : "movie"
+            return YearEndSharePosterItem(
+                title: trimmedTitle,
+                titleType: validType,
+                posterUrl: canonicalCoverUrl(poster.posterUrl)
+            )
+        }
+        guard !items.isEmpty, items.count <= recap.totalLogs else { return nil }
+
+        let counts = normalizedTypeCounts(for: recap)
+        let selectedMoment = includeMoment ? moment(from: recap) : nil
+        return YearEndShareCardPayload(
+            theme: theme.rawValue,
+            format: "story",
+            totalLogs: recap.totalLogs,
+            typeCounts: counts,
+            posterItems: items,
+            moment: selectedMoment
+        )
     }
 }
 
