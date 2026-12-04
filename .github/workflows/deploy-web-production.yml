@@ -8,17 +8,41 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  build-and-push-web:
+  validate-source:
     runs-on: ubuntu-24.04-arm
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - name: Checkout dispatch revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify main ancestry and Web CI
+        id: revision
+        env:
+          DEPLOY_SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/validate-production-revision.sh deploy-web.yml
+
+  build-and-push-web:
+    needs: validate-source
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ needs.validate-source.outputs.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -38,9 +62,12 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: |
-            ${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/ott-web:${{ inputs.sha }}
+            ${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/ott-web:${{ needs.validate-source.outputs.sha }}
 
       - name: Update Production Web Manifest
+        env:
+          DEPLOY_SHA: ${{ needs.validate-source.outputs.sha }}
+          WEB_IMAGE: ${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/ott-web:${{ needs.validate-source.outputs.sha }}
         run: |
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
@@ -52,9 +79,7 @@ jobs:
           wget https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_${YQ_ARCH} -O /usr/local/bin/yq
           chmod +x /usr/local/bin/yq
 
-          SHORT_SHA="${{ inputs.sha }}"
-          SHORT_SHA="${SHORT_SHA:0:7}"
-          WEB_IMAGE="${{ secrets.OCIR_REGISTRY }}/${{ secrets.OCIR_NAMESPACE }}/ott-web:${{ inputs.sha }}"
+          SHORT_SHA="${DEPLOY_SHA:0:7}"
 
           echo "Updating Production Web image to: $WEB_IMAGE"
           yq -i "select(.kind == \"Deployment\").spec.template.spec.containers[0].image = \"$WEB_IMAGE\"" deploy/oke/web-deployment.yaml
@@ -62,7 +87,7 @@ jobs:
 
           if [[ -n $(git status -s) ]]; then
             git add deploy/oke/web-deployment.yaml
-            git commit -m "chore(web): update production image tag to ${{ inputs.sha }}"
+            git commit -m "chore(web): update production image tag to $DEPLOY_SHA"
             git pull --rebase origin main
             git push
           else
@@ -71,7 +96,7 @@ jobs:
 
       - name: Verify production web version
         env:
-          EXPECTED_APP_VERSION: ${{ inputs.sha }}
+          EXPECTED_APP_VERSION: ${{ needs.validate-source.outputs.sha }}
         run: node apps/web/scripts/ping-indexnow.mjs verify-production
 
       - name: Notify IndexNow (Bing, best effort)
