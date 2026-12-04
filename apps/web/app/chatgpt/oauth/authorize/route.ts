@@ -14,7 +14,10 @@ const oauthFields = [
 const approvalFields = [
   "decision", "login_method", "pairing_code", "review_username", "review_password",
 ];
-const prepareResult = z.object({ reviewAvailable: z.boolean() });
+const prepareResult = z.object({
+  clientName: z.string(),
+  reviewAvailable: z.boolean(),
+});
 const decisionError = z.object({
   reason: z.string(),
   field: z.string().nullish(),
@@ -102,12 +105,12 @@ async function preparedPage(
   }
   if (!upstream.ok) throw new Error("Could not validate authorization request");
 
-  const { reviewAvailable } = prepareResult.parse(await upstream.json());
+  const { clientName, reviewAvailable } = prepareResult.parse(await upstream.json());
   const uiLocales = input.get("ui_locales");
   if (uiLocales) params.set("ui_locales", uiLocales);
   return approvalResponse(
     locale,
-    { params, reviewAvailable, error },
+    { params, clientName, reviewAvailable, error },
     error ? 400 : 200,
     callbackOrigin(params),
   );

@@ -3,7 +3,7 @@ import { type ChatGptLocale, getChatGptCopy } from "@/lib/chatgpt/copy";
 type InputError = "codeRequired" | "invalidCode" | "invalidReviewer";
 
 type ApprovalPage =
-  | { params: URLSearchParams; reviewAvailable: boolean; error?: InputError }
+  | { params: URLSearchParams; clientName: string; reviewAvailable: boolean; error?: InputError }
   | { error: "invalidRequest" | "unavailable" };
 
 function escapeHtml(value: string) {
@@ -17,6 +17,9 @@ function escapeHtml(value: string) {
 
 export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
   const { approval: copy, page: guidance } = getChatGptCopy(locale);
+  const title = escapeHtml("params" in page
+    ? copy.title.replace("{app}", () => page.clientName.trim() || copy.unnamedClient)
+    : copy.requestTitle);
   const error = page.error ? copy[page.error] : null;
   const errorText = error ? `<p id="input-error" class="approval-error" role="alert">${error}</p>` : "";
   const action = "/chatgpt/oauth/authorize";
@@ -75,13 +78,13 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="stylesheet" href="/chatgpt-v2.css">
-    <title>${copy.title} · ottline</title>
+    <title>${title} · ottline</title>
   </head>
   <body>
     <main class="approval-shell">
       <header class="approval-header surface">
         <p class="brand-label">ottline</p>
-        <h1>${copy.title}</h1>
+        <h1>${title}</h1>
         ${"params" in page ? `
           <p>${copy.lead}</p>
           <section class="approval-scope surface">

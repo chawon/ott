@@ -26,17 +26,17 @@ const sharedAccess = {
   ko: [
     "최근 기록의 작품명·연도·매체·표지, 상태·느낌·플랫폼·감상일을 읽어요.",
     "메모·장소·상황은 ottline에 남아요.",
-    "읽기 전용 연결이라 ChatGPT에서 기록을 추가하거나 바꿀 수 없어요.",
+    "읽기 전용 연결이라 연결한 앱에서 기록을 추가하거나 바꿀 수 없어요.",
   ],
   en: [
-    "ChatGPT can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
+    "The app can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
     "Notes, places, and occasions stay in ottline.",
-    "The connection is read-only. ChatGPT can view your records.",
+    "The connection is read-only. Your records stay as they are.",
   ],
 } as const;
 
 const disconnectBody = {
-  ko: "언제든 내 공간의 ‘연결된 기기’에서 ChatGPT 연결을 끊을 수 있어요.",
+  ko: "언제든 내 공간의 ‘연결된 기기’에서 연결을 끊을 수 있어요.",
   en: "Disconnect anytime under Connected devices in My space.",
 } as const;
 
@@ -101,7 +101,9 @@ const chatGptCopy = {
       supportLabel: "문의",
     },
     approval: {
-      title: "내 타임라인을 ChatGPT에 연결할까요?",
+      title: "내 타임라인을 ‘{app}’에 연결할까요?",
+      requestTitle: "타임라인 연결 요청",
+      unnamedClient: "이름 없는 앱",
       lead: "ottline에 남긴 영화·시리즈·책의 최근 기록을 대화에서 읽어올 수 있어요.",
       codeLabel: "기록 연결 코드",
       codeHint: "코드는 내 공간이나 보관해 둔 복구 카드에서 확인할 수 있어요.",
@@ -114,9 +116,9 @@ const chatGptCopy = {
       codeRequired: "기록 연결 코드를 입력해 주세요.",
       invalidCode: "코드를 확인하지 못했어요. 내 공간이나 복구 카드에서 다시 확인해 주세요.",
       invalidReviewer: "심사자 아이디와 비밀번호를 다시 확인해 주세요.",
-      invalidRequest: "이 연결 요청을 확인할 수 없어요. ChatGPT에서 최근 기록을 다시 요청해 주세요.",
-      unavailable: "지금은 연결 화면을 열 수 없어요. 잠시 후 ChatGPT에서 다시 시도해 주세요.",
-      helpLink: "ChatGPT 연결 안내",
+      invalidRequest: "이 연결 요청을 확인할 수 없어요. 연결을 시작한 앱에서 최근 기록을 다시 요청해 주세요.",
+      unavailable: "지금은 연결 화면을 열 수 없어요. 잠시 후 연결을 시작한 앱에서 다시 시도해 주세요.",
+      helpLink: "연결 안내",
     },
     tools: {
       authRequired: "최근 기록을 보려면 ottline을 연결해 주세요.",
@@ -185,7 +187,9 @@ const chatGptCopy = {
       supportLabel: "Support",
     },
     approval: {
-      title: "Connect your timeline to ChatGPT?",
+      title: "Connect your timeline to {app}?",
+      requestTitle: "Timeline connection request",
+      unnamedClient: "an unnamed app",
       lead: "See the movies, series, and books you recently logged in ottline right in the chat.",
       codeLabel: "Record connection code",
       codeHint: "Find the code in My space or on your saved recovery card.",
@@ -198,9 +202,9 @@ const chatGptCopy = {
       codeRequired: "Enter your record connection code.",
       invalidCode: "We couldn’t confirm that code. Check the code in My space or on your recovery card.",
       invalidReviewer: "Check your reviewer username and password and try again.",
-      invalidRequest: "We couldn’t open this connection request. Ask ChatGPT for your recent records again.",
-      unavailable: "The approval page is temporarily unavailable. Try again from ChatGPT in a moment.",
-      helpLink: "ChatGPT connection help",
+      invalidRequest: "We couldn’t open this connection request. Ask for your recent records again in the app where you started.",
+      unavailable: "The approval page is temporarily unavailable. Try again in a moment from the app where you started.",
+      helpLink: "Connection help",
     },
     tools: {
       authRequired: "Connect ottline to view your recent records.",

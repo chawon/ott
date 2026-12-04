@@ -77,6 +77,7 @@ const oauthParams = {
   state: "qa&connect",
 };
 let reviewAvailable = true;
+let registeredClientName = "ChatGPT";
 let fixtureMode = "normal";
 const backend = createServer(async (request, response) => {
   const url = new URL(request.url, backendUrl);
@@ -98,7 +99,7 @@ const backend = createServer(async (request, response) => {
     }
     if (step === "prepare" && request.method === "GET") {
       assert.deepEqual(Object.fromEntries(params), oauthParams);
-      return json(200, { clientName: "ChatGPT", scopes: ["timeline.read"], reviewAvailable });
+      return json(200, { clientName: registeredClientName, scopes: ["timeline.read"], reviewAvailable });
     }
     assert.equal(request.method, "POST");
     assert.match(request.headers["content-type"], /^application\/x-www-form-urlencoded/);
@@ -241,6 +242,7 @@ async function verifyApproval() {
   };
   const { html: english } = await send({ ui_locales: "fr en-GB ko" });
   assert.match(english, /<html lang="en">/);
+  assert.match(english, /<h1>Connect your timeline to ChatGPT\?<\/h1>/);
   assert.match(english, /Record connection code/);
   assert.match(english, /Notes, places, and occasions stay in ottline/);
   assert.match(english, /Connected devices in My space/);
@@ -249,6 +251,7 @@ async function verifyApproval() {
   assert.doesNotMatch(english, /Redirect URI|Resource server|Requested scopes/);
   const { html: korean, headers } = await send({}, { locale: "en;q=0.1, ko;q=0.9" });
   assert.match(korean, /<html lang="ko">/);
+  assert.match(korean, /<h1>내 타임라인을 ‘ChatGPT’에 연결할까요\?<\/h1>/);
   assert.match(korean, /기록 연결 코드/);
   assert.match(headers.get("content-security-policy"), /form-action 'self' https:\/\/client\.example/);
 
@@ -290,7 +293,28 @@ async function verifyApproval() {
   const { html: codesOnly } = await send({});
   assert.doesNotMatch(codesOnly, /<details|review_password/);
 
-  console.log("PASS: Web OAuth approval, KO/EN and ui_locales, security headers, localized input errors, reviewer disclosure, approve/deny redirects and invalid request handling");
+  registeredClientName = 'Watch Club <Books> & "Film" $&';
+  const escapedName = "Watch Club &lt;Books&gt; &amp; &quot;Film&quot; $&amp;";
+  for (const locale of ["ko", "en"]) {
+    const fields = { client_name: "Untrusted query label", ui_locales: locale };
+    const { html } = await send(fields);
+    const title = locale === "ko"
+      ? `내 타임라인을 ‘${escapedName}’에 연결할까요?`
+      : `Connect your timeline to ${escapedName}?`;
+    assert.ok(html.includes(`<h1>${title}</h1>`));
+    assert.ok(html.includes(`<title>${title} · ottline</title>`));
+    assert.doesNotMatch(html, /<Books>|ChatGPT|Untrusted query label/);
+    const { html: retried } = await send({
+      ...fields, decision: "approve", pairing_code: "incorrect-code",
+    }, { method: "POST", status: 400 });
+    assert.ok(retried.includes(`<h1>${title}</h1>`));
+    assert.doesNotMatch(retried, /<Books>|ChatGPT|Untrusted query label/);
+  }
+  registeredClientName = " ";
+  const { html: unnamed } = await send({ ui_locales: "en" });
+  assert.match(unnamed, /<h1>Connect your timeline to an unnamed app\?<\/h1>/);
+
+  console.log("PASS: Web OAuth approval, escaped registered app name in KO/EN, ui_locales, security headers, localized input errors, reviewer disclosure, approve/deny redirects and invalid request handling");
 }
 
 await new Promise((resolve, reject) => {
