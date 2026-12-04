@@ -63,9 +63,9 @@ export default async function ChatGptPage() {
               </div>
               <div className="rounded-3xl border border-slate-200 bg-slate-50/80 p-4">
                 <p className="font-medium text-slate-900">
-                  {copy.cards.promptTitle}
+                  {copy.cards.disconnectTitle}
                 </p>
-                <p className="mt-2">{copy.cards.promptBody}</p>
+                <p className="mt-2">{copy.cards.disconnectBody}</p>
               </div>
             </div>
           </div>
@@ -95,18 +95,7 @@ export default async function ChatGptPage() {
           </aside>
         </section>
 
-        <section className="grid gap-6 md:grid-cols-2">
-          <article className="rounded-[1.75rem] border border-slate-200 bg-white p-7 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-            <h2 className="text-xl font-semibold text-slate-950">
-              {copy.toolSurfaceTitle}
-            </h2>
-            <ul className="mt-5 space-y-3 text-sm leading-6 text-slate-600">
-              {copy.toolItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </article>
-
+        <section>
           <article className="rounded-[1.75rem] border border-slate-200 bg-white p-7 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
             <h2 className="text-xl font-semibold text-slate-950">
               {copy.reviewTitle}

@@ -1,117 +1,65 @@
+import { z } from "zod";
+
 import { CHATGPT_BACKEND_ORIGIN } from "@/lib/chatgpt/config";
+import { publicCatalogCoverUrl } from "@/lib/publicCatalogCover";
+import { tmdbResize } from "@/lib/utils";
 
-type BackendRequestOptions = {
-  method?: "GET" | "POST";
-  body?: unknown;
-  userId?: string;
-  deviceId?: string;
-  acceptLanguage?: string | null;
-  userAgent?: string | null;
-};
+export const timelineTitleType = z.enum(["movie", "series", "book"]);
+export const timelineStatus = z.enum(["DONE", "IN_PROGRESS", "WISHLIST"]);
 
-async function backendJson<T>(
-  path: string,
-  {
-    method = "GET",
-    body,
-    userId,
-    deviceId,
-    acceptLanguage,
-    userAgent,
-  }: BackendRequestOptions = {},
-): Promise<T> {
-  const headers = new Headers();
-  if (body !== undefined) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (acceptLanguage) {
-    headers.set("Accept-Language", acceptLanguage);
-  }
-  if (userId) {
-    headers.set("X-User-Id", userId);
-  }
-  if (deviceId) {
-    headers.set("X-Device-Id", deviceId);
-  }
-  if (userAgent) {
-    headers.set("User-Agent", userAgent);
-  }
+// The projection also strips unknown keys from a misconfigured upstream response.
+const chatGptLogs = z.array(
+  z.object({
+    title: z.object({
+      name: z.string().min(1),
+      type: timelineTitleType,
+      year: z.number().int().nullable(),
+      posterUrl: z.string().nullable().transform((value) => {
+        const coverUrl = publicCatalogCoverUrl(value);
+        return coverUrl ? tmdbResize(coverUrl, "w185") : null;
+      }),
+    }),
+    status: timelineStatus,
+    rating: z.literal([1, 3, 5]).nullable(),
+    ott: z.string().nullable(),
+    watchedAt: z.iso.date(),
+  }),
+);
 
-  const response = await fetch(`${CHATGPT_BACKEND_ORIGIN}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(
-      `Backend ${response.status}: ${text || response.statusText}`,
-    );
+export class TimelineRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`ChatGPT timeline request failed with status ${status}`);
   }
-
-  const text = await response.text();
-  if (!text) {
-    return null as T;
-  }
-  return JSON.parse(text) as T;
 }
 
 export async function listLogs({
-  userId,
-  deviceId,
+  token,
   limit,
+  titleType,
   sort,
   status,
-  titleType,
   ott,
-  place,
-  occasion,
 }: {
-  userId: string;
-  deviceId: string;
+  token: string;
   limit: number;
-  sort?: string;
-  status?: string;
-  titleType?: string;
+  titleType?: z.infer<typeof timelineTitleType>;
+  sort?: "history";
+  status?: z.infer<typeof timelineStatus>;
   ott?: string;
-  place?: string;
-  occasion?: string;
 }) {
-  const effectiveLimit = titleType ? Math.max(limit * 5, 50) : limit;
-  const params = new URLSearchParams({ limit: String(effectiveLimit) });
-  if (sort) {
-    params.set("sort", sort);
-  }
-  if (status) {
-    params.set("status", status);
-  }
-  if (ott) {
-    params.set("ott", ott);
-  }
-  if (place) {
-    params.set("place", place);
-  }
-  if (occasion) {
-    params.set("occasion", occasion);
-  }
-  const logs = await backendJson<unknown[]>(`/api/logs?${params.toString()}`, {
-    userId,
-    deviceId,
+  const url = new URL("/api/chatgpt/timeline/logs", CHATGPT_BACKEND_ORIGIN);
+  url.searchParams.set("limit", String(limit));
+  if (titleType) url.searchParams.set("titleType", titleType);
+  if (sort) url.searchParams.set("sort", sort);
+  if (status) url.searchParams.set("status", status);
+  if (ott) url.searchParams.set("ott", ott);
+
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+    redirect: "error",
   });
+  if (!response.ok) throw new TimelineRequestError(response.status);
 
-  if (!titleType) {
-    return logs;
-  }
-
-  return logs
-    .filter((item) => {
-      if (!item || typeof item !== "object") {
-        return false;
-      }
-      const title = (item as { title?: { type?: string } }).title;
-      return title?.type === titleType;
-    })
-    .slice(0, limit);
+  return chatGptLogs.parse(await response.json());
 }

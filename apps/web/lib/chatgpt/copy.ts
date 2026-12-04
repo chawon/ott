@@ -1,12 +1,9 @@
 export type ChatGptLocale = "ko" | "en";
 
 export function resolveChatGptLocale(value?: string | null): ChatGptLocale {
-  const normalized = value?.toLowerCase() ?? "";
-  if (normalized.includes("ko")) {
-    return "ko";
-  }
-  if (normalized.includes("en")) {
-    return "en";
+  for (const language of value?.toLowerCase().split(",") ?? []) {
+    const [tag] = language.trim().split(/[;-]/, 1);
+    if (tag === "ko" || tag === "en") return tag;
   }
   return "ko";
 }
@@ -14,228 +11,144 @@ export function resolveChatGptLocale(value?: string | null): ChatGptLocale {
 const chatGptCopy = {
   ko: {
     server: {
-      resourceDescription:
-        "ChatGPT 안에서 ottline 최근 기록 카드를 표시합니다.",
+      resourceDescription: "ChatGPT 안에서 ottline 최근 기록을 보여줘요.",
       recentLogsTitle: "최근 기록 가져오기",
       recentLogsDescription:
-        "사용자의 최근 ottline 기록이나 필터링된 개인 로그가 필요할 때 사용합니다. 개인 계정 밖의 작품 탐색에는 사용하지 않습니다.",
+        "사용자가 ottline에 동기화한 최근 영화·시리즈·책 기록을 조회합니다. 매체, 상태, 플랫폼으로 걸러 볼 수 있습니다.",
     },
     widget: {
       metaTitle: "ottline ChatGPT 위젯",
       hero: {
         eyebrow: "ottline for ChatGPT",
-        title: "내 기록을 대화 안으로 가져오기",
-        copy: "ottline 기록을 불러와서 최근에 본 작품과 감상 메모를 ChatGPT가 읽을 수 있게 연결합니다.",
+        title: "내 최근 기록",
+        copy: "ottline에 동기화한 영화·시리즈·책 기록을 여기서 볼 수 있어요.",
       },
       status: {
-        signedOut:
-          "ottline 기록을 불러올 준비가 됐습니다. 개인 기록이 필요한 요청을 하면 연결 화면이 열립니다.",
-        authRequired:
-          "개인 기록을 보려면 ottline 계정을 연결해야 합니다. 연결 후 같은 요청을 다시 실행하면 됩니다.",
+        signedOut: "최근 기록을 불러오면 연결 화면이 열려요.",
+        authRequired: "ottline을 연결한 뒤 최근 기록을 다시 불러오세요.",
+        loaded: "최근 기록을 불러왔어요.",
+        unavailable: "최근 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
       },
       actions: {
         loadTimeline: "최근 기록 불러오기",
-        loadMovies: "최근 영화 보기",
-        loadSeries: "최근 시리즈 보기",
+        loadMovies: "영화",
+        loadSeries: "시리즈",
+        loadBooks: "책",
       },
       timeline: {
-        title: "내 최근 기록",
-        copy: "최근에 본 작품과 메모를 불러옵니다. 이 데이터를 바탕으로 ChatGPT에게 취향 분석이나 다음 추천을 요청할 수 있습니다.",
-        empty:
-          "ottline.app에 최근 기록을 남긴 뒤 계정을 연결하면 여기에 표시됩니다.",
+        empty: "표시할 최근 기록이 없어요.",
       },
       enums: {
-        type: {
-          movie: "영화",
-          series: "시리즈",
-          book: "책",
-        },
-        status: {
-          DONE: "봤어요",
-          IN_PROGRESS: "보는 중",
-          WISHLIST: "보고 싶어요",
-        },
-        place: {
-          HOME: "집",
-          THEATER: "극장",
-          TRANSIT: "이동 중",
-          CAFE: "카페",
-          OFFICE: "직장",
-          LIBRARY: "도서관",
-          BOOKSTORE: "서점",
-          SCHOOL: "학교",
-          PARK: "공원",
-          OUTDOOR: "야외",
-          ETC: "기타",
-        },
-        occasion: {
-          ALONE: "혼자",
-          DATE: "데이트",
-          FAMILY: "가족",
-          FRIENDS: "친구",
-          BREAK: "휴식",
-          ETC: "기타",
-        },
+        type: { movie: "영화", series: "시리즈", book: "책" },
+        status: { DONE: "봤어요", IN_PROGRESS: "보는 중", WISHLIST: "보고 싶어요" },
+        bookStatus: { DONE: "읽었어요", IN_PROGRESS: "읽는 중", WISHLIST: "읽고 싶어요" },
+        rating: { 1: "아쉬워요", 3: "볼만해요", 5: "최고예요" },
+        bookRating: { 1: "아쉬워요", 3: "무난해요", 5: "인생책" },
       },
     },
     page: {
       metaTitle: "ottline for ChatGPT",
-      metaDescription:
-        "ottline 기록을 ChatGPT에 연결해 최근에 본 작품과 감상 메모를 불러오세요.",
+      metaDescription: "ottline에 동기화한 최근 영화·시리즈·책 기록을 ChatGPT에서 확인하세요.",
       heroEyebrow: "ChatGPT App",
-      heroTitle: "ottline 기록을 ChatGPT에 연결하세요",
-      heroDescription:
-        "ottline의 개인 기록을 ChatGPT 대화에 불러오면, 최근에 본 작품을 정리하거나 감상 메모를 바탕으로 취향을 해석하고 다음 추천을 ChatGPT에게 바로 요청할 수 있습니다.",
+      heroTitle: "ottline 기록을 ChatGPT에서 보세요",
+      heroDescription: "ottline에 동기화한 영화·시리즈·책의 최근 기록을 대화에서 확인할 수 있어요.",
       cards: {
-        connectTitle: "계정 연결",
+        connectTitle: "연결하기",
         connectBody:
-          "개인 기록이 필요한 요청을 처음 실행하면 OAuth 연결 화면이 열리고, ottline 설정(Account)의 페어링 또는 복구 코드를 입력합니다.",
-        timelineTitle: "최근 기록 읽기",
+          "ChatGPT에서 최근 기록을 요청하고 ottline 승인 화면을 여세요. 내 공간이나 복구 카드에서 확인한 기록 연결 코드를 입력하세요.",
+        timelineTitle: "최근 기록 보기",
         timelineBody:
-          "ottline.app에 기록이 이미 있어야 최근에 본 작품과 메모를 필터링해서 읽을 수 있습니다.",
-        promptTitle: "질문은 ChatGPT에게",
-        promptBody:
-          "ottline은 최근 기록을 가져오고, 정리와 추천은 ChatGPT가 맡습니다.",
+          "최근 영화·시리즈·책 기록을 불러와요. 매체, 상태, 플랫폼으로 걸러 볼 수 있어요.",
+        disconnectTitle: "연결 끊기",
+        disconnectBody: "내 공간의 ‘연결된 기기’에서 ChatGPT 연결을 해제하세요.",
       },
-      accessTitle: "접근 방식",
+      accessTitle: "공유되는 기록",
       accessItems: [
-        "ChatGPT에서 의미 있는 답을 받으려면 ottline.app에 최근 기록이 먼저 있어야 합니다.",
-        "개인 기록이 필요한 요청을 처음 실행하면 OAuth 연결 화면이 열립니다.",
-        "페어링 또는 복구 코드는 ottline 설정(Account)에서 확인한 뒤 승인 화면에서 입력합니다.",
-        "ChatGPT 앱은 읽기 전용입니다. 기록 생성, 수정, 댓글 작성, 계정 삭제는 지원하지 않습니다.",
+        "ChatGPT가 읽는 항목은 작품명·연도·매체·표지, 상태·느낌·플랫폼·감상일이에요.",
+        "메모·장소·상황은 ottline에 남아요.",
+        "연결은 읽기 전용이에요.",
       ],
-      toolSurfaceTitle: "현재 제공 기능",
-      toolItems: [
-        "timeline.list_recent_logs: 최근 기록을 필터링해서 가져옵니다.",
-      ],
-      reviewTitle: "사용 예시",
-      reviewBody:
-        "예: '내가 최근에 본 영화 기준으로 다음에 뭘 보면 좋을까?'처럼 물으면, ottline이 기록을 제공하고 ChatGPT가 그 기록을 바탕으로 답합니다.",
+      reviewTitle: "이렇게 물어보세요",
+      reviewBody: "“최근 읽은 책을 보여줘.” 또는 “최근 넷플릭스에서 본 영화를 보여줘.”",
       privacyLabel: "개인정보처리방침",
       supportLabel: "문의",
     },
     tools: {
-      authRequired:
-        "인증이 필요합니다. 개인 ottline 기록을 보려면 계정을 연결해 주세요.",
-      recentLogsLoaded: "최근 기록을 불러왔습니다.",
-      recentMovieLogsLoaded: "최근 영화 기록을 불러왔습니다.",
-      recentSeriesLogsLoaded: "최근 시리즈 기록을 불러왔습니다.",
-      recentBookLogsLoaded: "최근 책 기록을 불러왔습니다.",
-      recentLogsEmpty: "표시할 최근 기록이 없습니다.",
-      recentLogsUnavailable:
-        "최근 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      authRequired: "최근 기록을 보려면 ottline을 연결해 주세요.",
+      recentLogsLoaded: "최근 기록을 불러왔어요.",
+      recentLogsEmpty: "표시할 최근 기록이 없어요.",
+      recentLogsUnavailable: "최근 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
     },
   },
   en: {
     server: {
-      resourceDescription:
-        "Interactive recent-history cards for ottline inside ChatGPT.",
-      recentLogsTitle: "List recent logs",
+      resourceDescription: "Shows recent ottline records in ChatGPT.",
+      recentLogsTitle: "List recent records",
       recentLogsDescription:
-        "Use this when the user wants recent ottline entries or filtered personal logs. Do not use for title discovery outside the user's account.",
+        "Retrieve recent movie, series, and book records the user synced to ottline. Filter by media type, status, or platform.",
     },
     widget: {
       metaTitle: "ottline ChatGPT widget",
       hero: {
         eyebrow: "ottline for ChatGPT",
-        title: "Bring your timeline into the conversation",
-        copy: "Load your ottline history so ChatGPT can read your recent watches and notes before it helps you analyze or pick what to watch next.",
+        title: "My recent records",
+        copy: "See the movies, series, and books you recently logged and synced to ottline.",
       },
       status: {
-        signedOut:
-          "Your ottline history is ready to connect. Ask for private timeline data and ChatGPT will open the sign-in flow when needed.",
-        authRequired:
-          "Connect your ottline account to load private history. After that, run the same request again.",
+        signedOut: "Load your recent records to connect ottline.",
+        authRequired: "Connect ottline and load your recent records again.",
+        loaded: "Recent records loaded.",
+        unavailable: "Could not load recent records. Try again in a moment.",
       },
       actions: {
-        loadTimeline: "Load recent logs",
-        loadMovies: "Recent movies",
-        loadSeries: "Recent series",
+        loadTimeline: "Load recent records",
+        loadMovies: "Movies",
+        loadSeries: "Series",
+        loadBooks: "Books",
       },
       timeline: {
-        title: "Recent logs",
-        copy: "Load recent watches and notes here, then ask ChatGPT to analyze your taste or recommend what to watch next.",
-        empty:
-          "Add recent logs on ottline.app first, then connect your account to see them here.",
+        empty: "No recent records to show.",
       },
       enums: {
-        type: {
-          movie: "Movie",
-          series: "Series",
-          book: "Book",
-        },
-        status: {
-          DONE: "Watched",
-          IN_PROGRESS: "In progress",
-          WISHLIST: "Want to watch",
-        },
-        place: {
-          HOME: "Home",
-          THEATER: "Theater",
-          TRANSIT: "Transit",
-          CAFE: "Cafe",
-          OFFICE: "Office",
-          LIBRARY: "Library",
-          BOOKSTORE: "Bookstore",
-          SCHOOL: "School",
-          PARK: "Park",
-          OUTDOOR: "Outdoor",
-          ETC: "Other",
-        },
-        occasion: {
-          ALONE: "Alone",
-          DATE: "Date",
-          FAMILY: "Family",
-          FRIENDS: "Friends",
-          BREAK: "Break",
-          ETC: "Other",
-        },
+        type: { movie: "Movie", series: "Series", book: "Book" },
+        status: { DONE: "Watched", IN_PROGRESS: "Watching", WISHLIST: "Want to watch" },
+        bookStatus: { DONE: "Read", IN_PROGRESS: "Reading", WISHLIST: "Want to read" },
+        rating: { 1: "Disappointing", 3: "Worth watching", 5: "Excellent" },
+        bookRating: { 1: "Disappointing", 3: "Not bad", 5: "Life-changing" },
       },
     },
     page: {
       metaTitle: "ottline for ChatGPT",
-      metaDescription:
-        "Connect your ottline history to ChatGPT and load recent watches and notes into the conversation.",
+      metaDescription: "See the movies, series, and books you recently logged in ottline, right in ChatGPT.",
       heroEyebrow: "ChatGPT App",
-      heroTitle: "Connect your ottline history to ChatGPT",
-      heroDescription:
-        "Bring your personal ottline history into ChatGPT so it can organize what you watched, read your notes, and help you choose what to watch next.",
+      heroTitle: "See your ottline records in ChatGPT",
+      heroDescription: "See recent movie, series, and book records you synced to ottline during a ChatGPT conversation.",
       cards: {
-        connectTitle: "Connect account",
+        connectTitle: "Connect ottline",
         connectBody:
-          "When a request needs private history, ChatGPT opens the OAuth connect flow and you enter the pairing or recovery code from ottline Settings / Account.",
-        timelineTitle: "Recent history",
+          "Ask ChatGPT for your recent records to open the ottline approval page. Enter the record connection code from My space or your recovery card.",
+        timelineTitle: "View recent records",
         timelineBody:
-          "This works only when your ottline.app account already has recent logs and notes.",
-        promptTitle: "Ask ChatGPT",
-        promptBody:
-          "ottline supplies recent logs. ChatGPT handles interpretation and recommendations.",
+          "Load recent movie, series, and book records. Filter by media type, status, or platform.",
+        disconnectTitle: "Disconnect ottline",
+        disconnectBody: "Open Connected devices in My space and remove the ChatGPT connection.",
       },
-      accessTitle: "Access model",
+      accessTitle: "What you share",
       accessItems: [
-        "You need existing recent logs on ottline.app before ChatGPT has useful history to read.",
-        "When a request needs private history, ChatGPT opens the OAuth connect flow.",
-        "Find your pairing or recovery code in ottline Settings / Account, then enter it on the authorization page.",
-        "The ChatGPT app is read-only. It does not create logs, edit logs, write comments, or delete accounts.",
+        "ChatGPT can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
+        "Notes, places, and occasions stay in ottline.",
+        "The connection is read-only.",
       ],
-      toolSurfaceTitle: "Current tool surface",
-      toolItems: ["timeline.list_recent_logs: filter and fetch recent logs."],
-      reviewTitle: "How to use it",
-      reviewBody:
-        "Example: ask 'Based on the movies I watched recently, what should I watch next?' ottline provides the history, and ChatGPT does the reasoning.",
+      reviewTitle: "What to ask",
+      reviewBody: "“Show me the books I read recently.” or “Show me the movies I watched recently on Netflix.”",
       privacyLabel: "Privacy policy",
       supportLabel: "Support",
     },
     tools: {
-      authRequired:
-        "Authentication required. Connect ottline to load your private timeline.",
-      recentLogsLoaded: "Loaded your recent logs.",
-      recentMovieLogsLoaded: "Loaded your recent movie logs.",
-      recentSeriesLogsLoaded: "Loaded your recent series logs.",
-      recentBookLogsLoaded: "Loaded your recent book logs.",
-      recentLogsEmpty: "No recent logs found.",
-      recentLogsUnavailable:
-        "Could not load recent logs. Please try again in a moment.",
+      authRequired: "Connect ottline to view your recent records.",
+      recentLogsLoaded: "Loaded your recent records.",
+      recentLogsEmpty: "No recent records found.",
+      recentLogsUnavailable: "Could not load recent records. Try again in a moment.",
     },
   },
 } as const;

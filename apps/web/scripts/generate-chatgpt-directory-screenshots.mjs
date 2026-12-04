@@ -4,6 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import sharp from "sharp";
 
+import { chatGptWidgetI18n } from "../lib/chatgpt/copy.ts";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const webRoot = path.resolve(__dirname, "..");
@@ -30,66 +32,7 @@ const widgetConfig = {
   tools: {
     listRecentLogs: "timeline.list_recent_logs",
   },
-  i18n: {
-    en: {
-      metaTitle: "ottline ChatGPT widget",
-      hero: {
-        eyebrow: "ottline for ChatGPT",
-        title: "Bring your timeline into the conversation",
-        copy: "Load your ottline history so ChatGPT can read your recent watches and notes before it helps you analyze or pick what to watch next.",
-      },
-      status: {
-        signedOut:
-          "Your ottline history is ready to connect. Ask for private timeline data and ChatGPT will open the sign-in flow when needed.",
-        authRequired:
-          "Connect your ottline account to load private history. After that, run the same request again.",
-      },
-      actions: {
-        loadTimeline: "Load recent logs",
-        loadMovies: "Recent movies",
-        loadSeries: "Recent series",
-      },
-      timeline: {
-        title: "Recent logs",
-        copy: "Load recent watches and notes here, then ask ChatGPT to analyze your taste or recommend what to watch next.",
-        empty:
-          "Add recent logs on ottline.app first, then connect your account to see them here.",
-      },
-      enums: {
-        type: {
-          movie: "Movie",
-          series: "Series",
-          book: "Book",
-        },
-        status: {
-          DONE: "Watched",
-          IN_PROGRESS: "In progress",
-          WISHLIST: "Want to watch",
-        },
-        place: {
-          HOME: "Home",
-          THEATER: "Theater",
-          TRANSIT: "Transit",
-          CAFE: "Cafe",
-          OFFICE: "Office",
-          LIBRARY: "Library",
-          BOOKSTORE: "Bookstore",
-          SCHOOL: "School",
-          PARK: "Park",
-          OUTDOOR: "Outdoor",
-          ETC: "Other",
-        },
-        occasion: {
-          ALONE: "Alone",
-          DATE: "Date",
-          FAMILY: "Family",
-          FRIENDS: "Friends",
-          BREAK: "Break",
-          ETC: "Other",
-        },
-      },
-    },
-  },
+  i18n: chatGptWidgetI18n,
 };
 
 const posterPalettes = {
@@ -166,7 +109,7 @@ function makePosterUri(kind, colors) {
 }
 
 function buildPreviewDatasets() {
-  return {
+  const datasets = {
     recent: [
       {
         title: {
@@ -176,11 +119,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("orbit", posterPalettes.blue),
         },
         status: "DONE",
-        note: "Late-night rewatch, still sharper than memory.",
+        rating: 5,
         ott: "Stream+",
-        watchedAt: "2026-04-18T20:10:00Z",
-        place: "HOME",
-        occasion: "ALONE",
+        watchedAt: "2026-04-18",
       },
       {
         title: {
@@ -190,11 +131,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("stripes", posterPalettes.teal),
         },
         status: "IN_PROGRESS",
-        note: "Season two opened with exactly the right tension.",
+        rating: null,
         ott: "Luma+",
-        watchedAt: "2026-04-17T12:00:00Z",
-        place: "HOME",
-        occasion: "BREAK",
+        watchedAt: "2026-04-17",
       },
       {
         title: {
@@ -204,11 +143,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("grid", posterPalettes.amber),
         },
         status: "DONE",
-        note: "Marked a few quiet lines worth carrying forward.",
+        rating: 5,
         ott: "Reader",
-        watchedAt: "2026-04-15T09:10:00Z",
-        place: "CAFE",
-        occasion: "ALONE",
+        watchedAt: "2026-04-15",
       },
     ],
     movie: [
@@ -220,11 +157,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("orbit", posterPalettes.orange),
         },
         status: "DONE",
-        note: "A restrained finish with just enough warmth.",
+        rating: 5,
         ott: "Stream+",
-        watchedAt: "2026-04-18T18:00:00Z",
-        place: "HOME",
-        occasion: "ALONE",
+        watchedAt: "2026-04-18",
       },
       {
         title: {
@@ -234,11 +169,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("wave", posterPalettes.coral),
         },
         status: "DONE",
-        note: "Best when the camera stays still and waits.",
+        rating: 5,
         ott: "Cinebox",
-        watchedAt: "2026-04-16T11:00:00Z",
-        place: "THEATER",
-        occasion: "ALONE",
+        watchedAt: "2026-04-16",
       },
       {
         title: {
@@ -248,11 +181,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("grid", posterPalettes.red),
         },
         status: "DONE",
-        note: "Clean suspense, no wasted scenes anywhere.",
+        rating: 5,
         ott: "Night+",
-        watchedAt: "2026-04-14T15:40:00Z",
-        place: "HOME",
-        occasion: "FRIENDS",
+        watchedAt: "2026-04-14",
       },
     ],
     series: [
@@ -264,11 +195,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("signal", posterPalettes.green),
         },
         status: "IN_PROGRESS",
-        note: "Episode four finally tied the colder threads together.",
+        rating: null,
         ott: "Pulse+",
-        watchedAt: "2026-04-18T07:30:00Z",
-        place: "HOME",
-        occasion: "ALONE",
+        watchedAt: "2026-04-18",
       },
       {
         title: {
@@ -278,11 +207,9 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("stripes", posterPalettes.mint),
         },
         status: "IN_PROGRESS",
-        note: "The ensemble clicked once the pace settled down.",
+        rating: null,
         ott: "Luma+",
-        watchedAt: "2026-04-17T08:30:00Z",
-        place: "HOME",
-        occasion: "BREAK",
+        watchedAt: "2026-04-17",
       },
       {
         title: {
@@ -292,25 +219,18 @@ function buildPreviewDatasets() {
           posterUrl: makePosterUri("wave", posterPalettes.cyan),
         },
         status: "DONE",
-        note: "A compact finale with a smart final reveal.",
+        rating: 5,
         ott: "Frame+",
-        watchedAt: "2026-04-13T21:15:00Z",
-        place: "HOME",
-        occasion: "FRIENDS",
+        watchedAt: "2026-04-13",
       },
     ],
   };
+  return { ...datasets, book: datasets.recent.filter(({ title }) => title.type === "book") };
 }
 
 function buildMockBridgeScript() {
   const preview = {
     datasets: buildPreviewDatasets(),
-    messages: {
-      recent: "Loaded your recent logs.",
-      movie: "Loaded your recent movie logs.",
-      series: "Loaded your recent series logs.",
-      empty: "No recent logs found.",
-    },
   };
 
   return `
@@ -336,13 +256,9 @@ function buildMockBridgeScript() {
         }
 
         const args = message.params?.arguments ?? {};
-        const type = args.type === "movie" || args.type === "series" ? args.type : "recent";
+        const type = args.type ?? "recent";
         const items = window.__OTTLINE_PREVIEW__.datasets[type].slice(0, args.limit ?? 20);
-        const text = items.length
-          ? window.__OTTLINE_PREVIEW__.messages[type]
-          : window.__OTTLINE_PREVIEW__.messages.empty;
         const result = {
-          content: [{ type: "text", text }],
           structuredContent: {
             mode: "oauth",
             recentLogs: items,
@@ -420,15 +336,9 @@ async function buildScreenshots() {
             ? "#load-series"
             : "#load-timeline";
       await page.click(actionSelector);
-      const expectedMessage =
-        state === "movies"
-          ? "Loaded your recent movie logs."
-          : state === "series"
-            ? "Loaded your recent series logs."
-            : "Loaded your recent logs.";
       await page.waitForFunction(
         (message) => document.getElementById("status")?.textContent === message,
-        expectedMessage,
+        chatGptWidgetI18n.en.status.loaded,
       );
       await page.waitForTimeout(120);
 
