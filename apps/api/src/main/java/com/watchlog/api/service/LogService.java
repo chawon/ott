@@ -65,13 +65,15 @@ public class LogService {
 
     @Transactional(readOnly = true)
     public List<ChatGptTimelineLogDto> listForChatGpt(
-            UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit
+            UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit,
+            boolean contextAllowed, Place place, Occasion occasion
     ) {
         int safeLimit = Math.max(1, Math.min(limit, 50));
-        return findFiltered(null, status, null, ott, null, null, null, userId, sortByHistory,
+        return findFiltered(null, status, null, ott, null,
+                contextAllowed ? place : null, contextAllowed ? occasion : null, userId, sortByHistory,
                 titleType == null ? null : titleType.name(), null, null, safeLimit)
                 .stream()
-                .map(ChatGptTimelineLogDto::from)
+                .map(log -> ChatGptTimelineLogDto.from(log, contextAllowed))
                 .toList();
     }
 
@@ -133,6 +135,8 @@ public class LogService {
     ) {
         String normalizedOtt = (ott == null || ott.isBlank()) ? null : ott.trim();
         String normalizedQuery = (query == null || query.isBlank()) ? null : query.trim();
+        String placeCode = place == null ? null : place.name();
+        String occasionCode = occasion == null ? null : occasion.name();
         String[] ottPatterns = null;
         if (normalizedOtt != null && normalizedOtt.contains(",")) {
             var parts = java.util.Arrays.stream(normalizedOtt.split(","))
@@ -153,8 +157,8 @@ public class LogService {
                     contentType,
                     ottPatterns,
                     normalizedQuery,
-                    place,
-                    occasion,
+                    placeCode,
+                    occasionCode,
                     cursorAt,
                     cursorId,
                     sortByHistory,
@@ -169,8 +173,8 @@ public class LogService {
                 contentType,
                 normalizedOtt,
                 normalizedQuery,
-                place,
-                occasion,
+                placeCode,
+                occasionCode,
                 cursorAt,
                 cursorId,
                 sortByHistory,

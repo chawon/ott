@@ -1,5 +1,7 @@
 package com.watchlog.api.repo;
 
+import com.watchlog.api.domain.Occasion;
+import com.watchlog.api.domain.Place;
 import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleEntity;
 import com.watchlog.api.domain.TitleType;
@@ -26,7 +28,7 @@ class WatchLogPaginationRepositoryTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
 
     @Test
-    void continuesAfterTimestampAndUuidAndFiltersContentType() {
+    void continuesAfterTimestampAndUuidAndFiltersContentTypeAndContext() {
         var factory = new LocalContainerEntityManagerFactoryBean();
         factory.setDataSource(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()
@@ -46,8 +48,13 @@ class WatchLogPaginationRepositoryTest {
 
             em.getTransaction().begin();
             persistLog(em, userId, id1, TitleType.movie, cursorAt);
-            persistLog(em, userId, id2, TitleType.book, cursorAt);
-            persistLog(em, userId, id3, TitleType.series, cursorAt);
+            var book = persistLog(em, userId, id2, TitleType.book, cursorAt);
+            book.setPlace(Place.HOME);
+            book.setOccasion(Occasion.FAMILY);
+            var series = persistLog(em, userId, id3, TitleType.series, cursorAt);
+            series.setPlace(Place.HOME);
+            series.setOccasion(Occasion.ALONE);
+            series.setOtt("Example streaming");
             persistLog(em, userId, id4, TitleType.movie, cursorAt);
             em.getTransaction().commit();
             em.clear();
@@ -76,12 +83,24 @@ class WatchLogPaginationRepositoryTest {
                     null, null, true, PageRequest.of(0, 10)
             );
             assertThat(videos).extracting(WatchLogEntity::getId).containsExactly(id4, id3, id1);
+
+            var context = repository.findFiltered(
+                    userId, null, null, null, null, null, null, "HOME", "ALONE",
+                    null, null, true, PageRequest.of(0, 10)
+            );
+            assertThat(context).extracting(WatchLogEntity::getId).containsExactly(id3);
+
+            var withPlatforms = repository.findFilteredWithOttPatterns(
+                    userId, null, null, null, null, new String[]{"%example%"}, null, "HOME", "ALONE",
+                    null, null, true, PageRequest.of(0, 10)
+            );
+            assertThat(withPlatforms).extracting(WatchLogEntity::getId).containsExactly(id3);
         } finally {
             factory.destroy();
         }
     }
 
-    private void persistLog(
+    private WatchLogEntity persistLog(
             jakarta.persistence.EntityManager em,
             UUID userId,
             UUID id,
@@ -95,5 +114,6 @@ class WatchLogPaginationRepositoryTest {
         log.setUpdatedAt(at);
         em.persist(title);
         em.persist(log);
+        return log;
     }
 }

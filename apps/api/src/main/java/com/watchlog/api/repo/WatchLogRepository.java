@@ -1,7 +1,5 @@
 package com.watchlog.api.repo;
 
-import com.watchlog.api.domain.Occasion;
-import com.watchlog.api.domain.Place;
 import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleEntity;
 import com.watchlog.api.domain.WatchLogEntity;
@@ -72,8 +70,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
             @Param("contentType") String contentType,
             @Param("ott") String ott,
             @Param("query") String query,
-            @Param("place") Place place,
-            @Param("occasion") Occasion occasion,
+            @Param("place") String place,
+            @Param("occasion") String occasion,
             @Param("cursorAt") OffsetDateTime cursorAt,
             @Param("cursorId") UUID cursorId,
             @Param("sortByHistory") boolean sortByHistory,
@@ -134,8 +132,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
             @Param("contentType") String contentType,
             @Param("ottPatterns") String[] ottPatterns,
             @Param("query") String query,
-            @Param("place") Place place,
-            @Param("occasion") Occasion occasion,
+            @Param("place") String place,
+            @Param("occasion") String occasion,
             @Param("cursorAt") OffsetDateTime cursorAt,
             @Param("cursorId") UUID cursorId,
             @Param("sortByHistory") boolean sortByHistory,

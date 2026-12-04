@@ -9,6 +9,7 @@ db_name="${prefix}-db"
 network_name="${prefix}-network"
 responses="$(mktemp -d)"
 base_url="http://127.0.0.1:18080"
+chatgpt_secret="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
 cleanup() {
   docker logs "$api_name" 2>&1 || true
@@ -42,6 +43,10 @@ start_api() {
     --publish 127.0.0.1:18080:8080 \
     --env "DB_URL=jdbc:postgresql://${db_name}:5432/${database}" \
     --env DB_USER=watchlog --env DB_PASSWORD=verification \
+    --env "CHATGPT_APP_SECRET=${chatgpt_secret}" \
+    --env CHATGPT_OAUTH_ISSUER=https://chatgpt-verify.example/oauth \
+    --env CHATGPT_RESOURCE_SERVER_URL=https://chatgpt-verify.example/mcp \
+    --env CHATGPT_ACCESS_TOKEN_TTL_SECONDS=6 \
     --env "APP_VERSION=${version}" "$image" >/dev/null
 }
 
@@ -80,6 +85,7 @@ first_history="$(migration_history watchlog)"
 [[ -n "$first_history" ]]
 echo "PASS API startup, PostgreSQL migrations, JPA validation and APP_VERSION"
 python3 scripts/verify-api-contracts.py --snapshot "$responses/fresh-api.json" --seed
+python3 scripts/verify-chatgpt-contracts.py --base-url "$base_url"
 
 docker restart "$api_name" >/dev/null
 wait_for_api "$API_RUNTIME_EXPECTED_VERSION"
