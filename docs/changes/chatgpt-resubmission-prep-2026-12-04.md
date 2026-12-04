@@ -34,22 +34,37 @@
 
 참고 문서: [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) · [MCP 심사 요건](https://developers.openai.com/plugins/deploy/app-review) · [플러그인 가이드라인](https://developers.openai.com/plugins/plugin-guidelines)
 
-### 2-1. 12월 5일(토) 포털·계정 필수 확인 4항목
+### 2-1. 포털·계정 필수 확인 4항목 (2026-12-04 점검 현황)
 
-아래 4가지는 OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한에서 확인이 필요하다. 토요일 오전 중 확인 결과를 `#227`에 남긴다.
+OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한 확인 현황이다. *(포털 내부 ID·OAuth 토큰·연결 코드 원문은 공개 문서에 기록하지 않는다.)*
 
-| # | 확인 항목 | 확인 내용 | 미확인 시 위험 |
+| # | 확인 항목 | 2026-12-04 확인 상태 | 확인 내용 및 후속 조치 |
 | --- | --- | --- | --- |
-| **1** | **조직·개발자 본인 인증** | 제출할 OpenAI Organization / Project의 개인 또는 사업자 **Identity Verification** 완료 여부 | 미인증 조직은 디렉터리 최종 제출 차단 |
-| **2** | **Apps Management 쓰기 권한** | 제출 계정이 조직 설정의 **Apps Management `Write`** 권한을 보유하는지 여부 | ZIP 업로드 및 심사 제출 불가 |
-| **3** | **기존 `ottline` 제출 건 및 MCP 서버 키(alias)** | 2026-05 반려 건을 이어서 갱신하는지 여부와 포털에 등록된 **기존 MCP 서버 키 이름** 확인 *(현재 운영 MCP `initialize`의 `serverInfo.name`은 `"ottline-chatgpt"`)* | 기존 등록 건 갱신 시 `mcp.json` 키가 포털 기존 키와 다르면 `"This package omits the plugin's existing MCP"` 검증 오류 발생 |
-| **4** | **전용 심사 데모 계정 매핑** | 운영 `CHATGPT_REVIEW_USERNAME` / `CHATGPT_REVIEW_PASSWORD`([OAuth 컨트롤러](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java#L370-L378))에 매핑된 `CHATGPT_REVIEW_PAIRING_CODE`가 **실제 개인 기록 없는 전용 합성 데모 계정(`Demo-Main`)**을 가리키는지 확인 | 개인 기록 노출 위험 또는 빈 계정으로 심사 반려 |
+| **1** | **조직·개발자 본인 인증** | **확인 완료** | 제출 조직/프로젝트 **Identity Verification** 완료 확인 |
+| **2** | **Apps Management 쓰기 권한** | **확인 완료** | 제출 계정 **Apps Management `Write`** 권한 보유 확인 |
+| **3** | **기존 `Plugins > ottline` 항목 및 MCP 상태** | **확인 완료** | 기존 `ottline` 항목(`MCP configuration: Configured`, `Review status: Unavailable`, `Publication: Not published`, `Skills: 없음`) 유지 확인. **`MCPs` 탭(`Needs attention`)**에서 연결 진입 시 `https://ottline.app/chatgpt/oauth/authorize`로 정상 리다이렉트됨을 확인함. 기존 MCP 바인딩이 연결된 플러그인이므로 ZIP에 `.app.json`을 넣지 않고, **① `MCPs` 탭 OAuth `Reconnect` 완료 → ② 12/5 주말 후보 운영 배포 후 `Scan your latest changes` 재스캔 → ③ 포털 `Metadata > About`의 `"감상 메모"` 문구 교체** 순으로 진행 |
+| **4** | **전용 심사 데모 계정 매핑** | **확인 진행 중** | 열린 `/chatgpt/oauth/authorize` 승인 화면에서 `CHATGPT_REVIEW_USERNAME` / `CHATGPT_REVIEW_PASSWORD`([OAuth 컨트롤러](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java#L370-L378))로 승인해 전용 데모 계정이 연결되고 `MCPs: Needs attention`이 해소되는지 확인(본인 개인 `기록 연결 코드` 입력 금지) |
 
-### 2-2. 원격 MCP ZIP 패키지(`ottline.zip`) 주말 제출 확정 초안
+### 2-2. 포털 메타데이터 대조 및 원격 MCP 패키지 갱신 기준
 
-- **아카이브 규칙**:
+- **현재 포털 `Plugins > ottline` 메타데이터 대조 (`2026-12-04` 확인)**:
+
+| 포털 항목 | 현재 값 (`2026-12-04`) | 주말 재심사 제출 시 조치 |
+| --- | --- | --- |
+| **Display / Package Name** | `ottline` / `ottline` | 유지 |
+| **About** | `...최근 기록과 감상 메모를 ChatGPT가 읽을 수 있고...` | **`"감상 메모"` 문구 제거 필수** — 아래 주말 후보 기준 설명으로 교체 |
+| **Developer** | `ottline.app` | 유지 또는 `ottline` |
+| **Category** | `other` | `Lifestyle` (대안 `Productivity`)로 정렬 검토 |
+| **Website / Support** | `https://ottline.app` / `contact@ottline.app` | 유지 |
+| **Privacy policy / Terms** | `https://ottline.app/privacy` | 유지 |
+| **Skills** | `No skills in this version.` | 유지 |
+
+- **기존 MCP 바인딩 플러그인 갱신 주의사항**:
+  - OpenAI 디렉터리 업로드 규격상 `.app.json`·앱 참조나 라이프사이클 훅을 ZIP에 포함하면 제출이 차단된다. 또한 이미 `MCP configuration: Configured`로 연결된 기존 `ottline` 플러그인에서 새 MCP 서버 바인딩을 임의로 추가·교체하려 하면 충돌 오류가 발생할 수 있다.
+  - 따라서 **포털 `MCPs` 탭에서 OAuth `Reconnect`와 주말 후보 배포 후 `Scan your latest changes`를 먼저 완료**하고, 메타데이터 갱신은 포털 UI 편집 또는 기존 MCP 바인딩과 충돌하지 않는 `Upload plugin` ZIP 절차에 맞춰 진행한다.
+- **아카이브 규칙 (ZIP 업로드가 필요한 경우)**:
   - 단일 루트 디렉터리(`ottline/`) 구조, UTF-8 JSON(BOM 없음), 모든 내부 상대 경로는 `./` 시작(`..` 금지).
-  - `.env`, API 키, OAuth 시크릿, `CHATGPT_REVIEW_*` 로그인 정보·`기록 연결 코드`는 **ZIP에 절대 포함하지 않는다**. 리뷰용 로그인 정보는 포털의 **Review details** 비공개 입력란에만 입력한다.
+  - `.env`, API 키, OAuth 시크릿, `.app.json`, `CHATGPT_REVIEW_*` 로그인 정보·`기록 연결 코드`는 **ZIP에 절대 포함하지 않는다**. 리뷰용 로그인 정보는 포털의 **Review details** 비공개 입력란에만 입력한다.
 - **패키지 구조 및 승인된 v2 아이콘 자산**:
   ```text
   ottline/
@@ -171,10 +186,10 @@
 
 | 구분 | 12월 5일(토) 주말 재심사 필수 정합 ([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)) | 12월 18~23일 통합판 확장 항목 (주말 접수 차단 조건 아님) |
 | --- | --- | --- |
-| **기본 조회 허용 필드** | `timeline.list_recent_logs` 결과·위젯·`inputSchema` 조회 조건에서 **`note`·`place`·`occasion` 완전 제외** | OAuth 승인 화면에서 사용자가 직접 선택한 경우에만 `note`·`place`·`occasion` 허용하는 선택 동의 확장 |
-| **동의·연결 안내 문구** | 한·영 OAuth 승인 화면([ChatGptOAuthController.java](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java))과 `/chatgpt`([copy.ts](../../apps/web/lib/chatgpt/copy.ts))에서 `"감상 메모"`/`"notes"`를 실제 반환 항목과 일치 | `내 공간`(`My space`), `기록 연결 코드`(`record connection code`), `복구 카드`, 책 상태(`읽었어요/읽는 중/읽고 싶어요`), 세 가지 느낌(`최고예요·볼만해요·아쉬워요` / `인생책·무난해요·아쉬워요`), `YYYY-MM-DD` 전면 v2 디자인·용어 정렬 |
+| **기본 조회 허용 필드** | API `#224` 확정 계약([#224 댓글](https://github.com/chawon/ott/issues/224#issuecomment-7411473108)): `GET /api/chatgpt/timeline/logs`(`Authorization: Bearer ...`)로 `title.{name, type, year, posterUrl}`, `status`, `rating`(`1\|3\|5\|null`), `ott`, `watchedAt`(KST `YYYY-MM-DD`)만 반환하고 허용 조회 조건은 `limit`·`titleType`·`status`·`ott`·`sort`로 제한. **`note`·`place`·`occasion`·`q` 및 내부 ID·연결 코드는 응답·위젯·조회 조건에서 완전 제외** | OAuth 승인 화면에서 사용자가 직접 선택한 경우에만 `note`·`place`·`occasion` 허용하는 선택 동의 확장 |
+| **동의·연결 안내 문구** | 한·영 OAuth 승인 화면([ChatGptOAuthController.java](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java))과 `/chatgpt`([copy.ts](../../apps/web/lib/chatgpt/copy.ts)), 포털 `Metadata > About`에서 `"감상 메모"`/`"notes"`를 제거해 실제 반환 항목과 일치 | `내 공간`(`My space`), `기록 연결 코드`(`record connection code`), `복구 카드`, 책 상태(`읽었어요/읽는 중/읽고 싶어요`), 세 가지 느낌(`최고예요·볼만해요·아쉬워요` / `인생책·무난해요·아쉬워요`), `YYYY-MM-DD` 전면 v2 디자인·용어 정렬 |
 | **호환 클라이언트·표지** | ChatGPT 위젯(`structuredContent`) 및 실제 대화 응답 정합 검증(도서 표지 CSP가 주말 후보에 미포함이면 실제 렌더링 상태를 확인해 대표 캡처 구성) | `content` 마크다운 텍스트 요약 병행으로 **Claude 커스텀 커넥터** 실연결, Kakao·Google Books 도서 표지 CSP 확장, `내 공간` 3사 오프라인 기록 복사 |
-| **계정·기기 경계** | 샘플 계정(`Demo-Main`), 빈 기록(`Demo-Empty`), 기기 연결 해제 직후 접근 차단 확인 | 재인증 시 AI 기기 1개 유지, `refresh_token`/폐기 시 `invalid_grant`, HTTPS 리다이렉트 제한 강화 |
+| **계정·기기 경계** | 샘플 계정(`Demo-Main`), 빈 기록(`Demo-Empty` → `200 []`), 만료·기기 해제 즉시 차단(`401 {"error":"invalid_token"}`, 범위 부족 `403 {"error":"insufficient_scope"}`) 확인 | 재인증 시 AI 기기 1개 유지, `refresh_token`/폐기 시 `invalid_grant`, HTTPS 리다이렉트 제한 강화 |
 
 > 만약 주말 후보에 v2 용어나 도서 표지 CSP 일부가 함께 반영되어 인수되면, 그 실제 동작 그대로 캡처와 제출 문구에 반영한다.
 
