@@ -16,7 +16,7 @@ spec:
     spec:
       serviceAccountName: ott-api
       imagePullSecrets:
-        - name: ocir-pull-vault
+        - name: ocir-pull-secret
       containers:
         - name: api
           image: yny.ocir.io/axvqyylkrvmi/ott-api:772634b37af2b50f372bfee842419755156e5fd1
