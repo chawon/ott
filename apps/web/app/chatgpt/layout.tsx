@@ -1,6 +1,23 @@
+import type { Viewport } from "next";
 import { headers } from "next/headers";
+
+import { ThemeProvider } from "@/context/ThemeContext";
 import { resolveChatGptLocale } from "@/lib/chatgpt/copy";
 import "../globals.css";
+
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F8F6F2" },
+    { media: "(prefers-color-scheme: dark)", color: "#15120F" },
+  ],
+};
+
+const themeInit = `try {
+  const mode = localStorage.getItem("theme-mode") || "system";
+  const dark = mode === "dark" || (mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+} catch {}`;
 
 export default async function ChatGptLayout({
   children,
@@ -11,9 +28,12 @@ export default async function ChatGptLayout({
   const locale = resolveChatGptLocale(requestHeaders.get("accept-language"));
 
   return (
-    <html lang={locale}>
+    <html lang={locale} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+      </head>
       <body className="bg-background font-sans text-foreground antialiased">
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

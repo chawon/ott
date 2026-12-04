@@ -33,6 +33,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/fonts/PretendardVariable.woff2",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+      },
+      {
         source: "/chatgpt/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
@@ -42,6 +46,10 @@ const nextConfig: NextConfig = {
             value: "camera=(), microphone=(), geolocation=()",
           },
         ],
+      },
+      {
+        source: "/chatgpt/oauth/authorize",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
       {
         source: "/((?!chatgpt(?:/|$)).*)",
@@ -86,10 +94,12 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
-      {
-        source: "/chatgpt/oauth/:path*",
-        destination: `${process.env.BACKEND_URL}/oauth/chatgpt/:path*`,
-      },
+      ...["register", "token", ".well-known/oauth-authorization-server"].map(
+        (endpoint) => ({
+          source: `/chatgpt/oauth/${endpoint}`,
+          destination: `${process.env.BACKEND_URL}/oauth/chatgpt/${endpoint}`,
+        }),
+      ),
       {
         source: "/api/:path*",
         destination: `${process.env.BACKEND_URL}/api/:path*`,
