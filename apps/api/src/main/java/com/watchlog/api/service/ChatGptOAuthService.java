@@ -133,14 +133,15 @@ public class ChatGptOAuthService {
             String pairingCode,
             String reviewUsername,
             String reviewPassword,
-            String userAgent
+            String userAgent,
+            boolean contextAllowed
     ) {
         verifyCodeChallenge(codeChallenge);
         String audience = verifyResource(resource);
         List<String> grantedScopes = normalizeScopes(scopes);
 
         String resolvedPairingCode = resolvePairingCode(pairingCode, reviewUsername, reviewPassword);
-        AuthPairResponse auth = authService.pair(resolvedPairingCode, null, userAgent);
+        AuthPairResponse auth = authService.pairChatGpt(resolvedPairingCode, clientId, userAgent);
 
         String code = randomToken();
         authorizationCodeRepository.save(
@@ -151,8 +152,9 @@ public class ChatGptOAuthService {
                         codeChallenge,
                         String.join(" ", grantedScopes),
                         audience,
-                        UUID.fromString(auth.userId().toString()),
-                        UUID.fromString(auth.deviceId().toString()),
+                        auth.userId(),
+                        auth.deviceId(),
+                        contextAllowed,
                         OffsetDateTime.now().plusSeconds(properties.getAuthorizationCodeTtlSeconds())
                 )
         );
@@ -205,7 +207,7 @@ public class ChatGptOAuthService {
         long issuedAt = System.currentTimeMillis() / 1000;
         long expiresAt = issuedAt + properties.getAccessTokenTtlSeconds();
         List<String> scopes = splitScopes(entity.getScopes());
-        String accessToken = tokenService.sign(new LinkedHashMap<>(Map.of(
+        Map<String, Object> access = new LinkedHashMap<>(Map.of(
                 "type", "access",
                 "iss", properties.getOauthIssuer(),
                 "aud", audience,
@@ -216,7 +218,11 @@ public class ChatGptOAuthService {
                 "sub", entity.getUserId().toString(),
                 "iat", issuedAt,
                 "exp", expiresAt
-        )));
+        ));
+        if (entity.isContextAllowed()) {
+            access.put("ctx", true);
+        }
+        String accessToken = tokenService.sign(access);
 
         return new ChatGptTokenResponse(
                 accessToken,

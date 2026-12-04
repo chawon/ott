@@ -1,6 +1,7 @@
 package com.watchlog.api.web;
 
 import com.watchlog.api.chatgpt.ChatGptProperties;
+import com.watchlog.api.domain.ChatGptAuthorizationCodeEntity;
 import com.watchlog.api.dto.AuthPairResponse;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.repo.ChatGptAuthorizationCodeRepository;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
@@ -25,7 +27,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.hamcrest.Matchers.startsWith;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -110,11 +111,12 @@ class ChatGptAuthorizationControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"code", "review"})
-    void bothLoginMethodsIssueAnAuthorizationCodeOnlyAfterApproval(String method) throws Exception {
+    @CsvSource({"code, false", "review, true"})
+    void approvalStoresOnlyTheCurrentConsent(String method, boolean contextAllowed) throws Exception {
         var params = oauthParams();
         params.add("decision", "approve");
         params.add("login_method", method);
+        if (contextAllowed) params.add("include_context", "true");
         if ("review".equals(method)) {
             params.add("review_username", properties.getReviewUsername());
             params.add("review_password", properties.getReviewPassword());
@@ -122,13 +124,15 @@ class ChatGptAuthorizationControllerTest {
             params.add("pairing_code", properties.getReviewPairingCode());
         }
 
-        when(auth.pair(properties.getReviewPairingCode(), null, USER_AGENT))
+        when(auth.pairChatGpt(properties.getReviewPairingCode(), clientId, USER_AGENT))
                 .thenReturn(new AuthPairResponse(UUID.randomUUID(), UUID.randomUUID(), properties.getReviewPairingCode()));
         String location = mvc.perform(decision(params)).andExpect(status().isSeeOther())
                 .andExpect(header().string(HttpHeaders.LOCATION, startsWith(CALLBACK + "&code=")))
                 .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
         assertThat(location).endsWith("&state=trace+%2B+%26+state");
-        verify(codes).save(any());
+        var saved = ArgumentCaptor.forClass(ChatGptAuthorizationCodeEntity.class);
+        verify(codes).save(saved.capture());
+        assertThat(saved.getValue().isContextAllowed()).isEqualTo(contextAllowed);
     }
 
     @Test
@@ -136,7 +140,8 @@ class ChatGptAuthorizationControllerTest {
         var params = oauthParams();
         params.add("decision", "approve");
         params.add("pairing_code", "BAD-CODE");
-        when(auth.pair("BAD-CODE", null, USER_AGENT)).thenThrow(new IllegalArgumentException("Invalid pairing code"));
+        when(auth.pairChatGpt("BAD-CODE", clientId, USER_AGENT))
+                .thenThrow(new IllegalArgumentException("Invalid pairing code"));
         mvc.perform(decision(params)).andExpect(status().isBadRequest())
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().json("""

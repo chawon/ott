@@ -51,11 +51,12 @@ public class ChatGptAuthorizationController {
         }
 
         String loginMethod = parameters.getOrDefault("login_method", "code");
+        boolean contextAllowed = "true".equals(parameters.get("include_context"));
         String code = switch (loginMethod) {
             case "code" -> checked("invalid_pairing_code", "pairing_code", () ->
                     oauthService.issueAuthorizationCode(request.client().clientId(), request.redirectUri(),
                             request.codeChallenge(), request.scopes(), request.resource(),
-                            parameters.get("pairing_code"), null, null, userAgent));
+                            parameters.get("pairing_code"), null, null, userAgent, contextAllowed));
             case "review" -> {
                 String username = parameters.get("review_username");
                 String password = parameters.get("review_password");
@@ -66,7 +67,7 @@ public class ChatGptAuthorizationController {
                 yield checked("invalid_review_credentials", "review_credentials", () ->
                         oauthService.issueAuthorizationCode(request.client().clientId(), request.redirectUri(),
                                 request.codeChallenge(), request.scopes(), request.resource(),
-                                null, username, password, userAgent));
+                                null, username, password, userAgent, contextAllowed));
             }
             default -> throw new InvalidApproval("invalid_login_method", "login_method");
         };

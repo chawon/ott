@@ -1,5 +1,7 @@
 package com.watchlog.api.web;
 
+import com.watchlog.api.domain.Occasion;
+import com.watchlog.api.domain.Place;
 import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.service.AuthService;
@@ -40,7 +42,9 @@ public class ChatGptTimelineController {
             @RequestParam(value = "status", required = false) Status status,
             @RequestParam(value = "ott", required = false) String ott,
             @RequestParam(value = "sort", required = false) String sort,
-            @RequestParam(value = "limit", defaultValue = "20") int limit
+            @RequestParam(value = "limit", defaultValue = "20") int limit,
+            @RequestParam(value = "place", required = false) String place,
+            @RequestParam(value = "occasion", required = false) String occasion
     ) {
         if (authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
             return invalidToken();
@@ -61,9 +65,21 @@ public class ChatGptTimelineController {
                             "Bearer error=\"insufficient_scope\", scope=\"" + ChatGptTokenService.TIMELINE_READ_SCOPE + "\"")
                     .body(Map.of("error", "insufficient_scope"));
         }
+        Place placeFilter = null;
+        Occasion occasionFilter = null;
+        if (grant.canReadContext()) {
+            try {
+                if (place != null && !place.isBlank()) placeFilter = Place.valueOf(place);
+                if (occasion != null && !occasion.isBlank()) occasionFilter = Occasion.valueOf(occasion);
+            } catch (IllegalArgumentException invalidContextFilter) {
+                return ResponseEntity.badRequest().cacheControl(PRIVATE_NO_STORE)
+                        .body(Map.of("error", "invalid_request"));
+            }
+        }
         return ResponseEntity.ok()
                 .cacheControl(PRIVATE_NO_STORE)
-                .body(logService.listForChatGpt(grant.userId(), titleType, status, ott, "history".equals(sort), limit));
+                .body(logService.listForChatGpt(grant.userId(), titleType, status, ott, "history".equals(sort), limit,
+                        grant.canReadContext(), placeFilter, occasionFilter));
     }
 
     private static ResponseEntity<Map<String, String>> invalidToken() {

@@ -26,6 +26,7 @@ import org.springframework.web.util.HtmlUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -114,6 +115,46 @@ class ChatGptTimelineControllerTest {
     }
 
     @Test
+    void onlyAnOptedInGrantCanUseAndReadPrivateContextOnTheSameDevice() throws Exception {
+        var title = new TitleEntity(UUID.randomUUID(), TitleType.series, "Example series");
+        var log = new WatchLogEntity(UUID.randomUUID(), title, Status.IN_PROGRESS);
+        log.setWatchedAt(OffsetDateTime.parse("2026-12-03T15:00:00Z"));
+        log.setSeasonNumber(2);
+        log.setEpisodeNumber(4);
+        log.setNote(SAMPLE_NOTE);
+        log.setPlace(Place.HOME);
+        log.setOccasion(Occasion.ALONE);
+        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
+        when(logs.findFiltered(USER, null, null, null, "series", null, null,
+                "HOME", "ALONE", null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
+        when(logs.findFiltered(USER, null, null, null, "series", null, null,
+                null, null, null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
+
+        http.perform(get(API).header(HttpHeaders.AUTHORIZATION,
+                                "Bearer " + token(RESOURCE, List.of("timeline.read"), currentExpiry(), true))
+                        .queryParam("titleType", "series").queryParam("place", "HOME").queryParam("occasion", "ALONE"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{
+                          "title":{"name":"Example series","type":"series","year":null,"posterUrl":null},
+                          "status":"IN_PROGRESS","rating":null,"ott":null,"watchedAt":"2026-12-04",
+                          "seasonNumber":2,"episodeNumber":4,"note":"private note fixture","place":"HOME","occasion":"ALONE"
+                        }]
+                        """, JsonCompareMode.STRICT));
+
+        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read")))
+                        .queryParam("titleType", "series").queryParam("place", "HOME").queryParam("occasion", "ALONE"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{
+                          "title":{"name":"Example series","type":"series","year":null,"posterUrl":null},
+                          "status":"IN_PROGRESS","rating":null,"ott":null,"watchedAt":"2026-12-04",
+                          "seasonNumber":2,"episodeNumber":4
+                        }]
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
     void missingExpiredWrongAudienceAndUnlinkedGrantsReturnTheSame401() throws Exception {
         String expired = token(RESOURCE, List.of("timeline.read"), Instant.now().minusSeconds(1).getEpochSecond());
         String wrongAudience = token("https://other.example/mcp", List.of("timeline.read"), currentExpiry());
@@ -171,11 +212,17 @@ class ChatGptTimelineControllerTest {
     }
 
     private String token(String audience, List<String> scopes, long expiry) {
-        return tokens.sign(Map.of(
+        return token(audience, scopes, expiry, false);
+    }
+
+    private String token(String audience, List<String> scopes, long expiry, boolean contextAllowed) {
+        Map<String, Object> payload = new LinkedHashMap<>(Map.of(
                 "type", "access", "iss", ISSUER, "aud", audience, "cid", "legacy-client-id",
                 "uid", USER.toString(), "did", DEVICE.toString(), "scp", scopes,
                 "sub", USER.toString(), "iat", expiry - 3600, "exp", expiry
         ));
+        if (contextAllowed) payload.put("ctx", true);
+        return tokens.sign(payload);
     }
 
     private static long currentExpiry() {
