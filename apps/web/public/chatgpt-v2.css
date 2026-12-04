@@ -1,0 +1,226 @@
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("/fonts/PretendardVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --paper-light: #f8f6f2;
+  --paper-dark: #15120f;
+  --card-light: #ffffff;
+  --card-dark: #211c18;
+  --ink-light: #0f0f0f;
+  --ink-dark: #fff8ef;
+  --muted-light: #4a4a4a;
+  --muted-dark: #d8cfc4;
+  --subtle-light: #ecebe9;
+  --subtle-dark: #2b241f;
+  --brand-navy: #1e4d8c;
+  --brand-orange: #ff9933;
+  --radius: 8px;
+  --paper: var(--paper-light);
+  --card: var(--card-light);
+  --ink: var(--ink-light);
+  --muted: var(--muted-light);
+  --subtle: var(--subtle-light);
+  --brand-text: var(--brand-navy);
+  --focus: var(--brand-navy);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: var(--paper-dark);
+    --card: var(--card-dark);
+    --ink: var(--ink-dark);
+    --muted: var(--muted-dark);
+    --subtle: var(--subtle-dark);
+    --brand-text: var(--ink-dark);
+    --focus: var(--brand-orange);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --paper: light-dark(var(--paper-light), var(--paper-dark));
+    --card: light-dark(var(--card-light), var(--card-dark));
+    --ink: light-dark(var(--ink-light), var(--ink-dark));
+    --muted: light-dark(var(--muted-light), var(--muted-dark));
+    --subtle: light-dark(var(--subtle-light), var(--subtle-dark));
+    --brand-text: light-dark(var(--brand-navy), var(--ink-dark));
+    --focus: light-dark(var(--brand-navy), var(--brand-orange));
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.5 "Pretendard Variable", Pretendard, system-ui, sans-serif;
+}
+
+:where(h1, h2, p, ul) {
+  margin: 0;
+}
+
+:where(a, button, input, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.brand-label {
+  color: var(--brand-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.surface {
+  border: 1px solid var(--subtle);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.button:hover {
+  background: var(--subtle);
+}
+
+.button:active {
+  border-color: var(--ink);
+  text-decoration: underline;
+}
+
+.approval-shell {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 40rem);
+  margin-inline: auto;
+  padding: clamp(12px, 4vw, 28px);
+}
+
+.approval-header,
+.approval-scope,
+.approval-form,
+.approval-review {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 4vw, 24px);
+}
+
+.approval-header h1 {
+  font-size: clamp(24px, 5vw, 32px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.approval-scope {
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.approval-scope h2 {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.approval-scope ul {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 18px;
+}
+
+.approval-form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.approval-form input:not([type=hidden]) {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.approval-form p,
+.approval-review p {
+  color: var(--muted);
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.approval-confirm,
+.approval-confirm:hover {
+  border-color: var(--brand-orange);
+  background: var(--brand-orange);
+  color: var(--ink-light);
+}
+
+.approval-confirm:hover {
+  box-shadow: inset 0 0 0 1px var(--ink-light);
+}
+
+.approval-review summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: 8px;
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.approval-review .approval-form {
+  padding: 12px 0 0;
+}
+
+.approval-form .approval-error {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.approval-form input[aria-invalid="true"] {
+  border-width: 2px;
+}
+
+@media (max-width: 360px) {
+  .approval-actions > button {
+    flex: 1 1 100%;
+  }
+}

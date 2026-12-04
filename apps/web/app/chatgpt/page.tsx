@@ -5,22 +5,21 @@ import { getChatGptCopy, resolveChatGptLocale } from "@/lib/chatgpt/copy";
 
 const canonicalUrl = "https://ottline.app/chatgpt";
 
-async function getPageCopy() {
+async function getPageLocale() {
   const requestHeaders = await headers();
-  return getChatGptCopy(
-    resolveChatGptLocale(requestHeaders.get("accept-language")),
-  ).page;
+  return resolveChatGptLocale(requestHeaders.get("accept-language"));
 }
 
-export async function generateMetadata(): Promise<Metadata> {
-  const copy = await getPageCopy();
+const card = "rounded-lg border border-border bg-card p-5 sm:p-6";
+const link =
+  "rounded-sm font-medium underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-navy dark:focus-visible:outline-ring";
 
+export async function generateMetadata(): Promise<Metadata> {
+  const { page: copy } = getChatGptCopy(await getPageLocale());
   return {
     title: copy.metaTitle,
     description: copy.metaDescription,
-    alternates: {
-      canonical: canonicalUrl,
-    },
+    alternates: { canonical: canonicalUrl },
     openGraph: {
       title: copy.metaTitle,
       description: copy.metaDescription,
@@ -30,93 +29,56 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ChatGptPage() {
-  const copy = await getPageCopy();
+  const locale = await getPageLocale();
+  const { page: copy } = getChatGptCopy(locale);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(56,189,248,0.18),_transparent_28%),linear-gradient(180deg,_#f7fbff_0%,_#eef5ff_45%,_#f8fafc_100%)] px-6 py-16 text-slate-900">
-      <div className="mx-auto max-w-5xl space-y-10">
-        <section className="grid gap-8 rounded-[2rem] border border-sky-100 bg-white/90 p-8 shadow-[0_20px_70px_rgba(15,23,42,0.08)] backdrop-blur md:grid-cols-[1.3fr_0.7fr]">
-          <div className="space-y-5">
-            <p className="inline-flex rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-sky-700 uppercase">
-              {copy.heroEyebrow}
-            </p>
-            <div className="space-y-3">
-              <h1 className="text-4xl font-semibold tracking-tight text-slate-950">
-                {copy.heroTitle}
-              </h1>
-              <p className="max-w-2xl text-base leading-7 text-slate-600">
-                {copy.heroDescription}
-              </p>
-            </div>
-            <div className="grid gap-3 text-sm text-slate-600 sm:grid-cols-3">
-              <div className="rounded-3xl border border-slate-200 bg-slate-50/80 p-4">
-                <p className="font-medium text-slate-900">
-                  {copy.cards.connectTitle}
-                </p>
-                <p className="mt-2">{copy.cards.connectBody}</p>
-              </div>
-              <div className="rounded-3xl border border-slate-200 bg-slate-50/80 p-4">
-                <p className="font-medium text-slate-900">
-                  {copy.cards.timelineTitle}
-                </p>
-                <p className="mt-2">{copy.cards.timelineBody}</p>
-              </div>
-              <div className="rounded-3xl border border-slate-200 bg-slate-50/80 p-4">
-                <p className="font-medium text-slate-900">
-                  {copy.cards.promptTitle}
-                </p>
-                <p className="mt-2">{copy.cards.promptBody}</p>
-              </div>
-            </div>
+    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
+      <header className="max-w-2xl space-y-3">
+        <p className="text-sm font-bold text-brand-navy dark:text-foreground">
+          ottline for ChatGPT
+        </p>
+        <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+          {copy.heroTitle}
+        </h1>
+        <p className="leading-relaxed text-muted-foreground">{copy.heroDescription}</p>
+      </header>
+
+      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <section className={card + " space-y-5"}>
+          <div className="space-y-1">
+            <h2 className="font-semibold">{copy.cards.connectTitle}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{copy.cards.connectBody}</p>
           </div>
-          <aside className="rounded-[1.75rem] bg-slate-950 p-6 text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-            <p className="text-xs uppercase tracking-[0.28em] text-sky-300">
-              {copy.accessTitle}
-            </p>
-            <div className="mt-4 space-y-4 text-sm leading-6 text-slate-300">
-              {copy.accessItems.map((item) => (
-                <p key={item}>{item}</p>
-              ))}
-            </div>
-            <div className="mt-8 rounded-3xl border border-white/10 bg-white/5 p-4 text-xs text-slate-300">
-              {copy.privacyLabel}:{" "}
-              <a className="text-sky-300 underline" href="/privacy">
-                ottline.app/privacy
-              </a>
-              <br />
-              {copy.supportLabel}:{" "}
-              <a
-                className="text-sky-300 underline"
-                href="mailto:contact@ottline.app"
-              >
-                contact@ottline.app
-              </a>
-            </div>
-          </aside>
+          <div className="space-y-1">
+            <h2 className="font-semibold">{copy.reviewTitle}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{copy.reviewBody}</p>
+          </div>
+          <div className="space-y-1 border-t border-border pt-4">
+            <h2 className="font-semibold">{copy.cards.disconnectTitle}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{copy.cards.disconnectBody}</p>
+            <a className={link + " inline-flex min-h-11 items-center text-sm"} href={`/${locale}/account`}>
+              {copy.cards.mySpaceLink}
+            </a>
+          </div>
         </section>
 
-        <section className="grid gap-6 md:grid-cols-2">
-          <article className="rounded-[1.75rem] border border-slate-200 bg-white p-7 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-            <h2 className="text-xl font-semibold text-slate-950">
-              {copy.toolSurfaceTitle}
-            </h2>
-            <ul className="mt-5 space-y-3 text-sm leading-6 text-slate-600">
-              {copy.toolItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </article>
-
-          <article className="rounded-[1.75rem] border border-slate-200 bg-white p-7 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
-            <h2 className="text-xl font-semibold text-slate-950">
-              {copy.reviewTitle}
-            </h2>
-            <p className="mt-5 text-sm leading-6 text-slate-600">
-              {copy.reviewBody}
-            </p>
-          </article>
-        </section>
+        <aside className={card + " space-y-3"}>
+          <h2 className="font-semibold">{copy.accessTitle}</h2>
+          <ul className="space-y-2 text-sm leading-relaxed text-muted-foreground">
+            {copy.accessItems.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </aside>
       </div>
+
+      <footer className="flex flex-wrap gap-x-5 text-sm text-muted-foreground">
+        <a className={link + " inline-flex min-h-11 items-center"} href={`/${locale}/privacy`}>
+          {copy.privacyLabel}
+        </a>
+        <a className={link + " inline-flex min-h-11 items-center"} href="mailto:contact@ottline.app">
+          {copy.supportLabel}
+        </a>
+      </footer>
     </main>
   );
 }
