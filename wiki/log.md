@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-04 Web/PWA 검색 메타데이터 1단계
+
+10:16:56 KST에 공개 Web `665d1838d5861086aad3271e512d4aad266645f3`을 확인했다. 한·영 홈·소개·가이드의 제목과 설명, 가이드 연결 안내, 구조화 데이터와 `llms.txt`의 ‘오티티라인’ 표기를 갱신했다. 공개 메타데이터 12개, 사이트맵 URL 19개, 개인 화면 `noindex` 14개, 기기별 스토어 안내와 기록 진입을 검증했다. 통합 가이드 2편은 #190의 2단계에서 다룬다. [검색 개선 #190](https://github.com/chawon/ott/issues/190) · [PR #214](https://github.com/chawon/ott/pull/214) · [병합본 CI](https://github.com/chawon/ott/actions/runs/47240554264) · [운영 배포](https://github.com/chawon/ott/actions/runs/47241490279)
+
 ## 2026-12-02 Windows 2.0.4.0 공개 확인
 
 20:03 KST에 한국·미국 Microsoft Store 카탈로그에서 Windows `2.0.4.0`(x64·arm64)과 한국어 `ottline(오티티라인)` 설명을 확인했다. 공개판은 [PR #186](https://github.com/chawon/ott/pull/186) 병합본 `e333197`의 타임라인·창 활성화 자동 동기화와 빠른 기록 입력 개선을 포함한다. 기존 설치판 업데이트 뒤 기록·수정 이력 보존과 양방향 자동 동기화는 #161에서 실기기로 확인한다. [스토어 공개 근거](pages/platforms/ms-store.md) · [병합본 CI](https://github.com/chawon/ott/actions/runs/46150384221) · [실기기 검증 #161](https://github.com/chawon/ott/issues/161)
