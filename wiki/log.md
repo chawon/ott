@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-04 Web/PWA Next.js 보안 업데이트
+
+11:44 KST에 [공개 버전](https://ottline.app/.well-known/ottline-version)에서 `783eaa9`을 확인했다. Web Pod에서 Next.js `16.5.0`을 확인했고, 한·영 홈과 소개, 개인 리포트 검색 제외, 사이트맵 19개 경로를 점검했다. [PR #216](https://github.com/chawon/ott/pull/216) · [병합본 CI](https://github.com/chawon/ott/actions/runs/47252196127) · [운영 배포](https://github.com/chawon/ott/actions/runs/47253436300)
+
 ## 2026-12-04 Web/PWA 검색 메타데이터 1단계
 
 10:16:56 KST에 공개 Web `665d1838d5861086aad3271e512d4aad266645f3`을 확인했다. 한·영 홈·소개·가이드의 제목과 설명, 가이드 연결 안내, 구조화 데이터와 `llms.txt`의 ‘오티티라인’ 표기를 갱신했다. 공개 메타데이터 12개, 사이트맵 URL 19개, 개인 화면 `noindex` 14개, 기기별 스토어 안내와 기록 진입을 검증했다. 통합 가이드 2편은 #190의 2단계에서 다룬다. [검색 개선 #190](https://github.com/chawon/ott/issues/190) · [PR #214](https://github.com/chawon/ott/pull/214) · [병합본 CI](https://github.com/chawon/ott/actions/runs/47240554264) · [운영 배포](https://github.com/chawon/ott/actions/runs/47241490279)
