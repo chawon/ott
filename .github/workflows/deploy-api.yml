@@ -67,7 +67,9 @@ jobs:
 
       - name: Build API
         working-directory: apps/api
-        run: ./gradlew bootJar --no-daemon
+        run: |
+          ./gradlew bootJar --no-daemon
+          python3 scripts/verify-api-packaging.py build/libs/*.jar
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

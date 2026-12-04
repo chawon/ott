@@ -73,6 +73,8 @@ migration_history() {
 }
 
 start_api ott-api:verify watchlog "$API_RUNTIME_EXPECTED_VERSION"
+docker cp "$api_name:/app/app.jar" "$responses/app.jar"
+python3 scripts/verify-api-packaging.py "$responses/app.jar"
 wait_for_api "$API_RUNTIME_EXPECTED_VERSION"
 first_history="$(migration_history watchlog)"
 [[ -n "$first_history" ]]

@@ -1,3 +1,5 @@
+import org.springframework.boot.gradle.tasks.bundling.BootJar
+
 plugins {
 	java
 	id("org.springframework.boot") version "4.1.1"
@@ -49,6 +51,11 @@ hibernate {
 	enhancement {
 		enableAssociationManagement = true
 	}
+}
+
+tasks.named<BootJar>("bootJar") {
+	// Keep local configuration on the main source set for bootRun and IDE launches.
+	exclude("**/application-local.*", "**/.env*")
 }
 
 tasks.withType<Test> {
