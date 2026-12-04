@@ -18,12 +18,12 @@ spec:
         - name: ocir-pull-secret
       containers:
         - name: web
-          image: yny.ocir.io/axvqyylkrvmi/ott-web:772634b37af2b50f372bfee842419755156e5fd1
+          image: yny.ocir.io/axvqyylkrvmi/ott-web:665d1838d5861086aad3271e512d4aad266645f3
           ports:
             - containerPort: 3000
           env:
             - name: APP_VERSION
-              value: "772634b"
+              value: "665d183"
           envFrom:
             - configMapRef:
                 name: ott-web-config
