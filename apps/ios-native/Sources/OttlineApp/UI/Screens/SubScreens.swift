@@ -641,9 +641,10 @@ public struct ReportScreen: View {
         )
         guard !Task.isCancelled, localRecapRenderId == renderId,
               request == reportRequest, kind == selectedRecapKind else { return }
-        localRecapImage = finalImage.map { image in
-            .init(request: .init(reportRequest: request, kind: kind), value: image)
-        }
+        localRecapImage = ReportRequestResult(
+            request: LocalRecapRenderRequest(reportRequest: request, kind: kind),
+            value: finalImage
+        )
         renderingRecap = false
     }
 }
