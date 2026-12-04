@@ -36,7 +36,7 @@ function tags(html, name) {
   );
 }
 
-async function request(pathname) {
+async function request(pathname, expectedStatus = 200) {
   const response = await fetch(new URL(pathname, base), {
     redirect: "manual",
     headers: {
@@ -49,7 +49,7 @@ async function request(pathname) {
   });
   assert.equal(
     response.status,
-    200,
+    expectedStatus,
     `${pathname}: HTTP ${response.status} ${response.headers.get("location") ?? ""}`,
   );
   return response;
@@ -320,38 +320,48 @@ const privatePaths = [
   "/account",
   "/timeline",
   "/me/report",
-  "/me/bookshelf",
   "/feedback",
   "/offline",
-  "/migration-helper",
 ];
-for (const prefix of ["", "/en"]) {
-  for (const pathname of privatePaths) {
-    const path = `${prefix}${pathname}`;
-    assert.ok(!entries.some((entry) => entry.url === `${origin}${path}`));
-    const response = await request(path);
-    const head = (await response.text()).split("</head>")[0];
-    const robots = tags(head, "meta")
-      .filter((tag) => ["robots", "googlebot"].includes(tag.name))
-      .map((tag) => tag.content)
-      .join(" ");
-    assert.match(
-      `${robots} ${response.headers.get("x-robots-tag") ?? ""}`,
-      /noindex/i,
-      `${path}: noindex`,
-    );
-    assert.ok(
-      !tags(head, "link").some(
-        (tag) => tag.rel === "canonical" || tag.hreflang,
-      ),
-      `${path}: no public canonical or language alternates`,
-    );
-  }
+const privatePages = [
+  ...privatePaths,
+  ...privatePaths.map((path) => `/en${path}`),
+  "/me/bookshelf",
+];
+for (const path of privatePages) {
+  assert.ok(!entries.some((entry) => entry.url === `${origin}${path}`));
+  const response = await request(path);
+  const head = (await response.text()).split("</head>")[0];
+  const robots = tags(head, "meta")
+    .filter((tag) => ["robots", "googlebot"].includes(tag.name))
+    .map((tag) => tag.content)
+    .join(" ");
+  assert.match(
+    `${robots} ${response.headers.get("x-robots-tag") ?? ""}`,
+    /noindex/i,
+    `${path}: noindex`,
+  );
+  assert.ok(
+    !tags(head, "link").some((tag) => tag.rel === "canonical" || tag.hreflang),
+    `${path}: no public canonical or language alternates`,
+  );
+}
+const privateRedirects = [
+  ["/migration-helper", "/ko"],
+  ["/en/migration-helper", "/en"],
+  ["/en/me/bookshelf", "/en/timeline"],
+];
+for (const [path, destination] of privateRedirects) {
+  assert.ok(!entries.some((entry) => entry.url === `${origin}${path}`));
+  const response = await request(`${path}?qa=fixture`, 307);
+  const location = response.headers.get("location");
+  assert.ok(location, `${path}: redirect location`);
+  assert.equal(new URL(location, base).href, new URL(destination, base).href);
 }
 const robots = await (await request("/robots.txt")).text();
 assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
 const llms = await (await request("/llms.txt")).text();
 assert.match(llms, /^> ottline\(오티티라인\)은 /m);
 console.log(
-  `SEO runtime passed: ${entries.length} public URLs, ${privatePaths.length * 2} private routes, ${articles} articles, ${checkedImages.size} images.`,
+  `SEO runtime passed: ${entries.length} public URLs, ${privatePages.length} private pages, ${privateRedirects.length} private redirects, ${articles} articles, ${checkedImages.size} images.`,
 );
