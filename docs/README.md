@@ -19,7 +19,7 @@ ottline 저장소 루트에서 새 세션을 연다. Codex와 Antigravity(`agy`)
 | 제품 기획·지속 개선 | [담당과 개선 흐름](product-planning.md) · [공통 기능과 플랫폼 차이](feature-matrix.md) · [경쟁·인접 제품 리서치](research/competitor-landscape-2026-11.md) · [다음 사이클 제안](changes/next-cycle-proposal-2026-11-22.md) · [2026 연말 결산](changes/year-end-recap-2026-11-29.md) · [기회 백로그 6선](changes/product-opportunity-backlog-2026-11-29.md) · [프로젝트판](https://github.com/users/chawon/projects/1) |
 | 마케팅·유입 개선 | [담당과 성과 기준](marketing-operations.md) · [채널별 기준선](marketing/acquisition-baseline-2026-11-24.md) · [Apple v2 출시 안내·첫 실험안](marketing/apple-v2-launch-and-first-experiment-2026-11-24.md) · [스토어 노출·오티티라인 ASO](marketing/store-search-visibility-and-ko-brand-aso-2026-11-28.md) · [검색 SEO·외부 시딩 실행안](marketing/search-seo-and-seeding-playbook-2026-11-29.md) · [기존 유입 계측](seo-acquisition-foundation-2026-07-19.md) |
 | 앱별 개발·출시 | [플랫폼 현황](platforms.md) · [채널별 Wiki](../wiki/index.md#플랫폼) |
-| v2 후속 채널 | [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md) |
+| v2 후속 채널 | [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md) · [AI 채팅(ChatGPT·Claude·Gemini) 타임라인 연결 변경안](changes/ai-chat-timeline-connection-2026-12-04.md) |
 | 시각·문구 | [DESIGN.md](../DESIGN.md) · [v2 브랜드 자산](ottline-ci-v2-integration.md) · [포인트 색상](accent-color-hierarchy.md) · [문구 가이드](../wiki/pages/processes/ux-copy.md) |
 | 기록과 데이터 보존 | [타임라인](timeline-infinite-scroll.md) · [수정·삭제 정책](../wiki/pages/features/delete-sync.md) · [내보내기](timeline-export.md) · [기기 연결 복구 카드](pairing-recovery-card.md) |
 | 도서 | [한국어 Kakao](kakao-book-search.md) · [영어 Google Books](google-books-en-search.md) · [KDC 내 서가](kdc-bookshelf-v1.md) |
