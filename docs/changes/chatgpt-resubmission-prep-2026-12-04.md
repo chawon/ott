@@ -43,7 +43,7 @@ OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한
 | **1** | **조직·개발자 본인 인증** | **확인 완료** | 제출 조직/프로젝트 **Identity Verification** 완료 확인 |
 | **2** | **Apps Management 쓰기 권한** | **확인 완료** | 제출 계정 **Apps Management `Write`** 권한 보유 확인 |
 | **3** | **기존 `Plugins > ottline` 항목 및 MCP 상태** | **확인 완료** | 기존 `ottline` 항목(`MCP configuration: Configured`, `Review status: Unavailable`, `Publication: Not published`, `Skills: 없음`) 유지 확인. **`MCPs` 탭(`Needs attention`)**에서 연결 진입 시 `https://ottline.app/chatgpt/oauth/authorize`로 정상 리다이렉트됨을 확인함. 기존 MCP 바인딩이 연결된 플러그인이므로 ZIP에 `.app.json`을 넣지 않고, **① `MCPs` 탭 OAuth `Reconnect` 완료 → ② 12/5 주말 후보 운영 배포 후 `Scan your latest changes` 재스캔 → ③ 포털 `Metadata > About`의 `"감상 메모"` 문구 교체** 순으로 진행 |
-| **4** | **전용 심사 데모 계정 매핑** | **확인 진행 중** | 열린 `/chatgpt/oauth/authorize` 승인 화면에서 `CHATGPT_REVIEW_USERNAME` / `CHATGPT_REVIEW_PASSWORD`([OAuth 컨트롤러](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java#L370-L378))로 승인해 전용 데모 계정이 연결되고 `MCPs: Needs attention`이 해소되는지 확인(본인 개인 `기록 연결 코드` 입력 금지) |
+| **4** | **전용 심사 데모 계정 매핑** | **확인·교체 완료 (`2026-12-05`)** | 구 스테이징 DB 기준 잔존 코드의 페어링 실패(`Invalid pairing code`)를 사전 적발하고, 운영 `ottline.app`에 개인 기록 `0건`인 전용 합성 데모 계정 3종(`Demo-Main` 영화 4·시리즈 4·책 4 총 12건·표지 12/12·`sort=history` 1위 `아몬드`, `Demo-Empty` 0건, `Demo-Isolation` 2건)을 신규 시드 및 `POST /api/auth/pair` 왕복 검증 완료. 제품 오너가 OCI Vault `CHATGPT_REVIEW_PAIRING_CODE`를 새 `Demo-Main` 8자리 코드(`Plain-Text`)로 교체 완료(시크릿 원문 비공개). 본부([#223](https://github.com/chawon/ott/issues/223))에 `ExternalSecret/ott-api-secrets` 동기화 후 [`6c174df`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea) 운영 배포 요청 완료 |
 
 ### 2-2. 포털 메타데이터 대조 및 원격 MCP 패키지 갱신 기준
 
@@ -298,8 +298,8 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 
 ### 6-3. 12월 5일(토) ~ 12월 6일(일) 최종 접수 게이트
 
-- [ ] **12/5(토) 사전 확인**: OpenAI 포털 조직/본인 인증, `Apps Management` Write 권한, 기존 `ottline` MCP 서버 키 이름, `CHATGPT_REVIEW_*` 전용 합성 데모 계정 매핑 확인
-- [ ] **12/5(토) 후보 인수**: API([#224](https://github.com/chawon/ott/issues/224))·Web([#225](https://github.com/chawon/ott/issues/225)) 주말 최소 후보(메모·장소·상황 제외 + 한·영 동의 안내 일치) 운영 배포 및 본부([#223](https://github.com/chawon/ott/issues/223)) SHA 인수 확인
+- [x] **12/5(토) 사전 확인**: OpenAI 포털 조직/본인 인증(`O`), `Apps Management` Write 권한(`O`), 기존 `Plugins > ottline` 항목(`O`), 운영 `CHATGPT_REVIEW_PAIRING_CODE` 전용 합성 데모 계정(`Demo-Main` 12건·`pair` 왕복 검증) OCI Vault 교체 완료(`2026-12-05 17:04 KST`)
+- [ ] **12/5(토) 후보 운영 반영**: 본부([#223](https://github.com/chawon/ott/issues/223))가 `ExternalSecret/ott-api-secrets` 동기화 후 병합된 주말 후보 [`6c174dfa6334c2799b8d563d01796e46e48aa8ea`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)([API #230](https://github.com/chawon/ott/pull/230)·[Web #231](https://github.com/chawon/ott/pull/231))를 API → 데모 검증 → 동일 SHA Web 순으로 운영 반영 및 인계
 - [ ] **12/5(토) 실대화 검증**: `Demo-Main`·`Demo-Empty`·`Demo-Isolation`으로 실제 ChatGPT에서 `P1`~`P7`, `N1`~`N4`, `W-C1`~`W-C4` 전 항목 통과
 - [ ] **12/5(토) 자료 준비**: 한·영 실제 대화 스크린샷 + 1~3분 Walkthrough 시연 영상 + `.tools/chatgpt-plugin-submission/ottline.zip`(시크릿 0건, 포털 기존 MCP 키 일치) 생성·검증
 - [ ] **12/5(토) 또는 늦어도 12/6(일) 접수**: 포털 업로드·도메인/도구 자동 검사·비공개 리뷰 로그인 입력·긍정/부정 테스트 사례 등록 후 최종 제출
