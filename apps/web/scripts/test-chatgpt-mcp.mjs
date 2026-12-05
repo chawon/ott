@@ -66,6 +66,9 @@ const privateFields = {
 const requests = [];
 const activeTokens = new Set();
 const callback = "https://client.example/callback?fixture=1";
+const chatGptCallback = "https://chatgpt.com/connector/oauth/runtime-fixture";
+const chatGptClient = "synthetic-chatgpt-client";
+const acceptedPairingCode = "MOCKCODE";
 const oauthParams = {
   client_id: "synthetic-client",
   redirect_uri: callback,
@@ -94,16 +97,19 @@ const backend = createServer(async (request, response) => {
     }).end(JSON.stringify(value));
     const error = (reason, field) => json(400, { error: "invalid_request", reason, field });
     assert.ok(!params.has("ui_locales"), "Locale is picked by Web");
-    for (const [key, expected] of Object.entries(oauthParams)) {
+    const registeredParams = params.get("client_id") === chatGptClient
+      ? { ...oauthParams, client_id: chatGptClient, redirect_uri: chatGptCallback }
+      : oauthParams;
+    for (const [key, expected] of Object.entries(registeredParams)) {
       if (params.get(key) !== expected) return error("invalid_request", key);
     }
     if (step === "prepare" && request.method === "GET") {
-      assert.deepEqual(Object.fromEntries(params), oauthParams);
+      assert.deepEqual(Object.fromEntries(params), registeredParams);
       return json(200, { clientName: registeredClientName, scopes: ["timeline.read"], reviewAvailable });
     }
     assert.equal(request.method, "POST");
     assert.match(request.headers["content-type"], /^application\/x-www-form-urlencoded/);
-    const target = new URL(callback);
+    const target = new URL(registeredParams.redirect_uri);
     if (params.get("decision") === "deny") {
       target.searchParams.set("error", "access_denied");
     } else {
@@ -111,7 +117,7 @@ const backend = createServer(async (request, response) => {
         if (params.get("review_username") !== "reviewer-fixture" || params.get("review_password") !== "reviewer-only") {
           return error("invalid_review_credentials", "review_credentials");
         }
-      } else if (params.get("pairing_code") !== "connect-fixture") {
+      } else if (params.get("pairing_code") !== acceptedPairingCode) {
         return error("invalid_pairing_code", "pairing_code");
       }
       target.searchParams.set("code", "fixture-code");
@@ -222,6 +228,8 @@ function assertReconnect(result, error) {
 
 async function verifyApproval() {
   const authorize = new URL("/chatgpt/oauth/authorize", baseUrl);
+  const formAction = (headers) => headers.get("content-security-policy")
+    .split("; ").find((directive) => directive.startsWith("form-action "));
   const send = async (fields, { method = "GET", locale = "ko", status = 200 } = {}) => {
     const url = new URL(authorize);
     const params = new URLSearchParams({ ...oauthParams, ...fields });
@@ -237,7 +245,11 @@ async function verifyApproval() {
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     assert.equal(response.headers.get("x-frame-options"), "DENY");
-    assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    const policy = response.headers.get("content-security-policy").split("; ");
+    for (const directive of ["default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) {
+      assert.ok(policy.includes(directive));
+    }
     return { html: await response.text(), headers: response.headers };
   };
   const { html: english } = await send({ ui_locales: "fr en-GB ko" });
@@ -253,15 +265,15 @@ async function verifyApproval() {
   assert.match(korean, /<html lang="ko">/);
   assert.match(korean, /<h1>내 타임라인을 ‘ChatGPT’에 연결할까요\?<\/h1>/);
   assert.match(korean, /기록 연결 코드/);
-  assert.match(headers.get("content-security-policy"), /form-action 'self' https:\/\/client\.example/);
+  assert.equal(formAction(headers), "form-action 'self' https://client.example");
 
-  for (const pairingCode of ["", "private-wrong-code"]) {
+  for (const pairingCode of ["", "  ", "private-wrong-code"]) {
     const { html } = await send({
       pairing_code: pairingCode, decision: "approve", login_method: "code",
     }, { method: "POST", status: 400 });
-    assert.match(html, pairingCode ? /코드를 확인하지 못했어요/ : /기록 연결 코드를 입력해 주세요/);
+    assert.match(html, pairingCode.trim() ? /코드를 확인하지 못했어요/ : /기록 연결 코드를 입력해 주세요/);
     assert.match(html, /aria-invalid="true" autofocus/);
-    assert.ok(!html.includes("private-wrong-code"));
+    assert.doesNotMatch(html, /private-wrong-code/i);
   }
   const { html: reviewError } = await send({
     ui_locales: "en", decision: "approve", login_method: "review",
@@ -272,7 +284,8 @@ async function verifyApproval() {
   assert.doesNotMatch(reviewError, /private-wrong-/);
 
   for (const [fields, key, value] of [
-    [{ decision: "approve", pairing_code: "connect-fixture" }, "code", "fixture-code"],
+    [{ decision: "approve", pairing_code: acceptedPairingCode }, "code", "fixture-code"],
+    [{ decision: "approve", pairing_code: acceptedPairingCode.toLowerCase() }, "code", "fixture-code"],
     [{ decision: "approve", login_method: "review", review_username: "reviewer-fixture", review_password: "reviewer-only" }, "code", "fixture-code"],
     [{ decision: "deny" }, "error", "access_denied"],
   ]) {
@@ -289,6 +302,31 @@ async function verifyApproval() {
   }, { status: 400 });
   assert.doesNotMatch(invalid, /<form|unknown\.invalid/);
   assert.equal(invalidHeaders.get("location"), null);
+  assert.equal(formAction(invalidHeaders), "form-action 'self'");
+
+  const chatGptFields = { client_id: chatGptClient, redirect_uri: chatGptCallback };
+  const chatGptFormAction = "form-action 'self' https://chatgpt.com https://platform.openai.com";
+  const { headers: portalForm } = await send(chatGptFields);
+  assert.equal(formAction(portalForm), chatGptFormAction);
+  const { headers: portalRedirect } = await send({
+    ...chatGptFields, decision: "approve", pairing_code: "  mOcKcOdE  ",
+  }, { method: "POST", status: 303 });
+  assert.equal(formAction(portalRedirect), chatGptFormAction);
+  const portalLocation = new URL(portalRedirect.get("location"));
+  assert.equal(portalLocation.origin + portalLocation.pathname, chatGptCallback);
+  assert.equal(portalLocation.searchParams.get("code"), "fixture-code");
+  assert.equal(portalLocation.searchParams.get("state"), oauthParams.state);
+  for (const rejectedFields of [
+    { redirect_uri: "https://platform.openai.com/unregistered-callback" },
+    { redirect_uri: "https://chatgpt.com/connector/oauth/unregistered-fixture" },
+    { code_challenge_method: "plain" },
+  ]) {
+    const { headers: rejected } = await send({
+      ...chatGptFields, ...rejectedFields, decision: "approve", pairing_code: acceptedPairingCode,
+    }, { method: "POST", status: 400 });
+    assert.equal(rejected.get("location"), null);
+    assert.equal(formAction(rejected), "form-action 'self'");
+  }
   reviewAvailable = false;
   const { html: codesOnly } = await send({});
   assert.doesNotMatch(codesOnly, /<details|review_password/);
@@ -314,7 +352,7 @@ async function verifyApproval() {
   const { html: unnamed } = await send({ ui_locales: "en" });
   assert.match(unnamed, /<h1>Connect your timeline to an unnamed app\?<\/h1>/);
 
-  console.log("PASS: Web OAuth approval, escaped registered app name in KO/EN, ui_locales, security headers, localized input errors, reviewer disclosure, approve/deny redirects and invalid request handling");
+  console.log("PASS: Web OAuth approval, exact registered redirect and PKCE forwarding, restricted portal CSP, connection-code normalization, KO/EN localized errors and reviewer credentials");
 }
 
 await new Promise((resolve, reject) => {
