@@ -2,14 +2,12 @@
 
 import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
-import { trackEvent } from "@/lib/analytics";
 import type { WatchLog } from "@/lib/types";
 import { ratingDisplay, statusLabel } from "@/lib/utils";
 
 import styles from "./AccountSpace.module.css";
-import QuickLogAction from "./QuickLogAction";
 
 type LocalRecords = "loading" | "ready" | "unavailable";
 
@@ -22,9 +20,13 @@ type CopyFeedback = {
 export default function AiTimelineCopySection({
   logs,
   state,
+  emptyAction,
+  onCopy,
 }: {
   logs: readonly WatchLog[];
   state: LocalRecords;
+  emptyAction?: ReactNode;
+  onCopy?: (result: { success: boolean; includeContext: boolean }) => void;
 }) {
   const t = useTranslations("AiTimelineCopy");
   const tCommon = useTranslations("Common");
@@ -70,9 +72,7 @@ export default function AiTimelineCopySection({
       copying.current = false;
     }
     setFeedback({ logs, includeContext, manualText });
-    if (navigator.onLine) {
-      void trackEvent("ai_prompt_copy", { success: manualText === null, includeContext });
-    }
+    onCopy?.({ success: manualText === null, includeContext });
   }
 
   return (
@@ -85,9 +85,7 @@ export default function AiTimelineCopySection({
       ) : records.length === 0 ? (
         <>
           <p>{t("empty")}</p>
-          <div className={styles.actions}>
-            <QuickLogAction className={styles.button} />
-          </div>
+          {emptyAction && <div className={styles.actions}>{emptyAction}</div>}
         </>
       ) : (
         <>

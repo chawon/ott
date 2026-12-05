@@ -17,6 +17,7 @@ import ProfileAvatar from "@/components/ProfileAvatar";
 import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
 import { Link as IntlLink } from "@/i18n/routing";
+import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
 import { api } from "@/lib/api";
 import { pairWithCode } from "@/lib/auth";
@@ -710,7 +711,14 @@ export default function AccountPage() {
           )}
         </div>
       </div>
-      <AiTimelineCopySection logs={logs} state={localRecords} />
+      <AiTimelineCopySection
+        logs={logs}
+        state={localRecords}
+        emptyAction={<QuickLogAction className={styles.button} />}
+        onCopy={(result) => {
+          if (navigator.onLine) void trackEvent("ai_prompt_copy", result);
+        }}
+      />
       <div className={styles.lowerGrid}>
         <section className={styles.panel}>
           <h2>{tAccount("exportTitle")}</h2>

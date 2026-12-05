@@ -25,9 +25,24 @@ const records = [
 }));
 
 const copy = {
-  ko: { heading: "AI 추천 질문 복사", button: "추천 질문 복사", empty: "기록을 하나 남기면", first: "기록 남기기", manual: "직접 복사할 질문" },
-  en: { heading: "Copy a recommendation prompt", button: "Copy recommendation prompt", empty: "Leave your first record", first: "Leave a record", manual: "Prompt to copy manually" },
+  ko: {
+    account: "내 공간", path: "/account", retry: "다시 열기",
+    heading: "AI 추천 질문 복사", button: "추천 질문 복사",
+    empty: "기록을 하나 남기면", first: "기록 남기기", manual: "직접 복사할 질문",
+  },
+  en: {
+    account: "My space", path: "/en/account", retry: "Try again",
+    heading: "Copy a recommendation prompt", button: "Copy recommendation prompt",
+    empty: "Leave your first record", first: "Leave a record", manual: "Prompt to copy manually",
+  },
 };
+
+async function assertClipboard(page, button, expected) {
+  await page.evaluate(() => navigator.clipboard.writeText("copy-sentinel"));
+  await button.press("Enter");
+  await page.waitForFunction((text) => navigator.clipboard.readText().then((value) => value === text), expected);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+}
 
 const browser = await chromium.launch();
 try {
@@ -63,13 +78,23 @@ try {
         });
       });
       const page = await context.newPage();
-      await page.goto(new URL(locale === "ko" ? "/account" : "/en/account", base).href);
+      const accountUrl = new URL(sample.path, base).href;
+      await page.goto(accountUrl);
       const section = page.getByRole("region", { name: sample.heading });
       const action = section.getByRole("button", { name: sample.button });
       await section.getByText(new RegExp(sample.empty)).waitFor();
       assert.equal(await action.count(), 0);
       assert.ok(await section.getByRole("button", { name: sample.first }).isVisible());
       await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+
+      await context.setOffline(true);
+      const emptyPage = await context.newPage();
+      assert.equal((await emptyPage.goto(accountUrl)).fromServiceWorker(), true);
+      const emptySection = emptyPage.getByRole("region", { name: sample.heading });
+      await emptySection.getByText(new RegExp(sample.empty)).waitFor();
+      assert.equal(await emptySection.getByRole("button", { name: sample.button }).count(), 0);
+      await emptyPage.close();
+      await context.setOffline(false);
 
       await page.evaluate(async (rows) => {
         const database = await new Promise((resolve, reject) => {
@@ -139,7 +164,53 @@ try {
       await action.click();
       await manual.waitFor();
       assert.equal(await manual.inputValue(), basic);
-      console.log("PASS " + locale + ": My space local records, empty state, online/offline clipboard, explicit optional fields, manual copy and minimal metrics");
+
+      await page.close();
+      const cold = await context.newPage();
+      const start = await cold.goto(base.href);
+      assert.equal(start.fromServiceWorker(), true);
+      await cold.getByRole("link", { name: sample.account, exact: true }).press("Enter");
+      await cold.getByRole("heading", { name: sample.account, exact: true }).waitFor();
+      await cold.waitForURL(accountUrl);
+      assert.equal(await cold.locator("html").getAttribute("lang"), locale);
+      const offlineCopy = cold.getByRole("region", { name: sample.heading });
+      const offlineAction = offlineCopy.getByRole("button", { name: sample.button });
+      const offlineOption = offlineCopy.getByRole("checkbox");
+      assert.equal(await offlineOption.isChecked(), false);
+      await assertClipboard(cold, offlineAction, basic);
+      await offlineOption.press("Space");
+      await assertClipboard(cold, offlineAction, selected);
+
+      const direct = await cold.goto(accountUrl);
+      assert.equal(direct.fromServiceWorker(), true);
+      assert.equal(await offlineOption.isChecked(), false, "fresh offline navigation resets consent");
+      await cold.evaluate(() => {
+        Object.defineProperty(navigator.clipboard, "writeText", {
+          value: () => Promise.reject(new DOMException("synthetic refusal", "NotAllowedError")),
+        });
+      });
+      await offlineAction.press("Enter");
+      assert.equal(await offlineCopy.getByRole("textbox", { name: sample.manual }).inputValue(), basic);
+      assert.ok(await offlineCopy.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      assert.equal(events.length, 1, "offline pages do not send copy events");
+
+      const cachePaths = await cold.evaluate(async () => {
+        const revision = (await caches.keys()).find((name) => name.startsWith("ottline-cache-v8-"));
+        if (!revision) throw new Error("Missing offline cache revision");
+        const cache = await caches.open(revision);
+        return (await cache.keys()).map(({ url }) => new URL(url).pathname);
+      });
+      assert.ok(cachePaths.includes("/offline/account-app.js"));
+      assert.ok(cachePaths.every((path) =>
+        path.startsWith("/offline/") || path.startsWith("/brand/v2/") || path === "/favicon.ico",
+      ));
+
+      await context.setOffline(false);
+      await cold.getByRole("link", { name: sample.retry, exact: true }).press("Enter");
+      await cold.locator("#offline-account").waitFor({ state: "detached" });
+      assert.equal(await offlineOption.isChecked(), false);
+      await assertClipboard(cold, offlineAction, basic);
+      console.log("PASS " + locale + ": warm and fresh offline copy, locale links and direct entry, empty state, consent, manual copy, cache isolation and reconnection");
     } finally {
       await context.close();
     }
