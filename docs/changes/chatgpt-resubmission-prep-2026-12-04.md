@@ -1,6 +1,6 @@
 # ChatGPT 앱 주말 재심사 준비(12월 5~6일) · 현행 OpenAI 요건 대조, 합성 데모 데이터, 한·영 검증 시나리오
 
-> 작성·갱신일: 2026-12-04 (KST) · 담당 역할: **ChatGPT 앱 담당** ([ChatGPT #227](https://github.com/chawon/ott/issues/227))
+> 작성·갱신일: 2026-12-05 (KST) · 담당 역할: **ChatGPT 앱 담당** ([ChatGPT #227](https://github.com/chawon/ott/issues/227))
 >
 > **접수 목표일**: **2026년 12월 5일(토) 준비 완료 즉시 접수 ~ 늦어도 12월 6일(일, KST)** ([주말 마일스톤 #2](https://github.com/chawon/ott/milestone/2))
 >
@@ -281,6 +281,16 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 
 ## 6. 12월 5일(토) ~ 12월 6일(일) 시간순 실행·접수 체크리스트
 
+### 6-0. 승인 전 `chatgpt.com` 실대화 연결 경로 (2026 하반기 UI 기준)
+
+기존 `Settings` 내 `Developer Mode` 토글은 OpenAI UI 개편으로 제거되었으므로, 디렉터리 공개 전 실제 대화 검증·촬영은 아래 경로로 연결한다.
+
+1. 브라우저에서 `https://chatgpt.com/plugins`로 이동한다.
+2. **`+`** 버튼을 누르고 **`Add custom MCP server`**(또는 `Create custom MCP server`)를 선택한다.
+3. **Name**: `ottline`, **Server URL**: `https://ottline.app/chatgpt/mcp`, **Authentication**: **`OAuth`**를 입력한 뒤 **`Create as a plugin`**(또는 `Create`)으로 OAuth 승인을 마친다.
+4. 새 대화에서 **`@ottline`**으로 호출(또는 입력창 `+` 메뉴 선택)해 실제 위젯 카드와 모델 답변을 확인·촬영한다.
+- *참고*: `+` 메뉴에 `Add custom MCP server`가 보이지 않으면 좌측 하단 프로필의 워크스페이스 전환기에서 **`Personal`(개인 Plus/Pro)** 워크스페이스가 선택되어 있는지 확인한다(팀·조직 워크스페이스는 관리자 권한의 `Create plugins with MCPs` 허용 필요).
+
 ### 6-1. 실제 ChatGPT 캡처 세트 (토요일 주말 후보 인수 직후 확보)
 
 포털 규격(`706px` 폭 기준 및 `@2x` 고해상도 대응, 실제 ChatGPT 대화창 라이트/다크 확인)으로 아래 5~6장을 확보한다.
@@ -291,18 +301,33 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 4. **한국어 최근 기록·책 조회 대화(KO)**: `P1` 또는 `P4` 프롬프트 → 한국어 질의·위젯·답변 대조 *(도서 표지 CSP가 주말 후보에 없으면 표지가 안정적으로 보이는 영화·시리즈 한국어 대화로 대표 캡처 구성)*
 5. **빈 타임라인 또는 읽기 전용 안내(EN)**: `P7` 또는 `N3` 실제 응답 확인용 보조 캡처
 
-### 6-2. 필수 시연 영상 (1~3분 Walkthrough) 스토리보드
+### 6-2. 필수 시연 영상 (1~3분 Walkthrough) 스토리보드 및 포털 `5. Supporting review content` 기준
 
 1. **0:00 ~ 0:30 — 연결 흐름**: ChatGPT에서 `P1` 요청 → OAuth 연결 화면(기본 읽기 범위 안내 확인) → 리뷰 계정 로그인 연결
 2. **0:30 ~ 1:30 — 핵심 읽기 조회 & 위젯**: 전체 최근 기록 위젯 확인 → 영화(`P2`)·시리즈(`P3`)·책(`P4`) 필터 조회 및 기시청 제외 추천 답변 대조
 3. **1:30 ~ 2:10 — 읽기 전용 경계**: 일반 질문(`N1`) 도구 미호출 또는 기록 추가 요청(`N3`) 읽기 전용 안내 확인
 4. **2:10 ~ 2:40 — 연결 해제**: ottline `연결된 기기`에서 해제 후 ChatGPT 재요청 시 접근 차단 확인
 
+- **`Video walkthrough URL` (`https://...`) 제출 규칙**:
+  - OpenAI 포털의 `5. Supporting review content`는 로컬 파일 직접 업로드 대신 심사자가 **로그인·권한 요청 없이 바로 재생할 수 있는 `https://` URL**을 요구한다.
+  - `YouTube 일부 공개(Unlisted)`(`https://youtu.be/...`), `Google Drive 링크가 있는 모든 사용자(뷰어)`(`https://drive.google.com/file/d/.../view?usp=sharing`), `Loom` 공유 링크 중 하나를 사용하고, 제출 전 **브라우저 시크릿 창에서 무로그인 재생을 확인**한다(`비공개/제한됨` 금지, 대용량 영상·심사 화면 녹화본의 공개 Git 저장소 커밋 금지).
+- **`Release notes` (사용자에게 공개되는 항목 · `DESIGN.md` v2 문안)**:
+  - **EN (포털 기본)**:
+    > Read your synced movie, series, and book timeline from ottline right in ChatGPT.
+    > - Browse recent records with covers, release years, media types, statuses, reactions, platforms, and dates.
+    > - Filter by movie, series, or book, status, or platform, or sort by recently updated records.
+    > - Read-only connection: personal notes, places, and occasions stay in ottline, and you can disconnect anytime in My space > Connected devices.
+  - **KO (안내 대조용)**:
+    > ottline에 동기화한 영화·시리즈·책 타임라인을 ChatGPT 대화에서 바로 읽어올 수 있어요.
+    > - 표지·연도·매체·상태·느낌·플랫폼·감상일이 담긴 최근 기록을 확인해요.
+    > - 매체·상태·플랫폼별로 걸러 보거나 최근 수정한 순서로 볼 수 있어요.
+    > - 읽기 전용 연결이라 개인 메모·장소·상황은 ottline에 남고, 내 공간의 ‘연결된 기기’에서 언제든 연결을 끊을 수 있어요.
+
 ### 6-3. 12월 5일(토) ~ 12월 6일(일) 최종 접수 게이트
 
 - [x] **12/5(토) 사전 확인**: OpenAI 포털 조직/본인 인증(`O`), `Apps Management` Write 권한(`O`), 기존 `Plugins > ottline` 항목(`O`), 운영 `CHATGPT_REVIEW_PAIRING_CODE` 전용 합성 데모 계정(`Demo-Main` 12건·`pair` 왕복 검증) OCI Vault 교체 완료(`2026-12-05 17:04 KST`)
 - [x] **12/5(토) 후보 운영 반영 및 프로토콜 E2E 검증**: 본부([#223 운영 인수](https://github.com/chawon/ott/issues/223#issuecomment-7434831775))가 `ExternalSecret` 갱신(17:09 KST) 후 [`6c174dfa6334c2799b8d563d01796e46e48aa8ea`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)([API #230](https://github.com/chawon/ott/pull/230)·[Web #231](https://github.com/chawon/ott/pull/231))를 API → Web 순으로 운영 반영 완료. 운영 HTTPS 실서비스 OAuth 2.1 + MCP E2E(`P1`~`P7`, `N4`, `W-C1`~`W-C4`) 전 항목 통과 및 `.tools/chatgpt-plugin-submission/ottline.zip` 생성 검증 완료(`2026-12-05 17:32 KST`)
-- [ ] **12/5(토) 포털 재스캔 및 실대화 촬영**: OpenAI 포털 `MCPs` `Reconnect` → `Scan your latest changes` 후 실제 `chatgpt.com`에서 한·영 대화 스크린샷 + 1~2분 Walkthrough 시연 영상 확보
-- [ ] **12/5(토) 또는 늦어도 12/6(일) 접수**: 포털 `Metadata > About` `"감상 메모"` 제거·도메인/도구 자동 검사·비공개 리뷰 로그인 입력·긍정/부정 테스트 사례 등록 후 최종 제출
+- [x] **12/5(토) 포털 `MCPs` 인증·스캔 및 OAuth 팝업 복귀 핫픽스 운영 반영**: OpenAI 포털 `MCPs`에서 `Authentication: Authorized`, `Domain verification: Domain verified`, `timeline.list_recent_logs` 읽기 전용 스키마(`{limit, ott, sort, status, type}`, `additionalProperties: false`, 위젯 CSP 표지 출처 6종) 확인(`2026-12-05 18:15 KST`). 함께 확인된 포털 복귀 `CSP form-action` 및 코드 대문자 정규화 핫픽스([PR #239](https://github.com/chawon/ott/pull/239))도 Web [`bf35c34f433102ddc0f5fc7c783cfbba706cc366`](https://github.com/chawon/ott/commit/bf35c34f433102ddc0f5fc7c783cfbba706cc366)으로 운영 반영 완료([#223 인수](https://github.com/chawon/ott/issues/223#issuecomment-7437115633), `2026-12-05 20:20 KST`)
+- [ ] **12/5(토) 또는 늦어도 12/6(일) 접수**: 실제 `chatgpt.com` 대화 캡처·시연 영상 `https://` 일부 공개 링크(`Video walkthrough URL`)·`Release notes`·포털 `Metadata > About` `"감상 메모"` 제거·비공개 리뷰 로그인·긍정/부정 테스트 사례 등록 후 최종 제출
 - [ ] **12/6(일) KST 마감 기록**: 접수한 Web·API 전체 SHA, 접수 시각(KST), 포털 상태를 `#227`에 기록하고 `#223`에 연결(차단 발생 시 차단 항목·담당·다음 확인 시각 즉시 기록)
 - [ ] **승인 후 후속**: 승인일·실제 디렉터리 게시일·공개 주소를 각각 기록하고 본부([#223](https://github.com/chawon/ott/issues/223))와 마케팅 담당([#226](https://github.com/chawon/ott/issues/226))에 전달
