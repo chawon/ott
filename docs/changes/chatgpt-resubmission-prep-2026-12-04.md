@@ -169,16 +169,18 @@ OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한
   "
   ```
 
-### 2-3. 2026-12-04 운영 엔드포인트 및 MCP JSON-RPC 사전 실측
+### 2-3. 운영 엔드포인트 및 MCP JSON-RPC 실측 결과 (`6c174df` 운영 반영 검증 완료)
 
-| 점검 대상 | 2026-12-04 실측 결과 (`Web 783eaa9` / `API 772634b`) | 12/5 주말 후보 확인 포인트 |
+| 점검 대상 | 2026-12-04 사전 실측 (`783eaa9` / `772634b`) | 2026-12-05 운영 반영 후 실측 (`6c174df` · 통과) |
 | --- | --- | --- |
-| `GET https://ottline.app/chatgpt` | `HTTP 200` | 주말 후보에서 `"감상 메모"`/`"notes"` 문구가 실제 반환 항목과 일치하는지 확인 |
-| `GET https://ottline.app/.well-known/oauth-protected-resource/chatgpt/mcp` | `HTTP 200` | 보호 자원 메타데이터 유지 확인 |
-| `GET https://ottline.app/.well-known/oauth-authorization-server/chatgpt/oauth` | `HTTP 200` | `timeline.read` 스코프 및 엔드포인트 유지 확인 |
-| `GET https://ottline.app/.well-known/openai-apps-challenge` | `HTTP 200` (비어 있지 않은 43바이트 토큰 확인, 원문 비공개) | [external-secret.yaml](../../deploy/oke/external-secret.yaml) 매핑 유지 확인 |
-| `POST https://ottline.app/chatgpt/mcp` (`initialize`) | `HTTP 200` (`serverInfo.name = "ottline-chatgpt"`, `version = "0.1.0"`) | 주말 후보 배포 후 동일 정상 응답 확인 |
-| `POST https://ottline.app/chatgpt/mcp` (`tools/list`) | `HTTP 200` (`timeline.list_recent_logs`, `readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`) | **현재 `inputSchema`에 `place`·`occasion` 존재 → 주말 후보에서 제거 여부 확인 필수** |
+| `GET https://ottline.app/.well-known/ottline-version` | `783eaa9` | **`HTTP 200` (`6c174df`)** |
+| `GET https://ottline.app/chatgpt` | `HTTP 200` (v1 문구) | **`HTTP 200`** — v2 페이퍼/다크 토큰(`#F8F6F2`·`#15120F`), `내 공간`·`기록 연결 코드` 반영, 메모 수집 문구 제거 확인 |
+| `GET https://ottline.app/chatgpt/oauth/authorize` | API 자바 인라인 HTML | **`HTTP 200`** — Web v2 `chatgpt-v2.css`, `ui_locales=ko\|en-US` 분기, `<details>` 심사자 로그인 접기, `no-store`·`no-referrer`·`noindex`, 메모 미전달 확인 |
+| `GET https://ottline.app/.well-known/oauth-protected-resource/chatgpt/mcp` | `HTTP 200` | **`HTTP 200`** 보호 자원 메타데이터 유지 확인 |
+| `GET https://ottline.app/.well-known/oauth-authorization-server/chatgpt/oauth` | `HTTP 200` | **`HTTP 200`** `timeline.read` 스코프 및 엔드포인트 유지 확인 |
+| `GET https://ottline.app/.well-known/openai-apps-challenge` | `HTTP 200` (43B, 원문 비공개) | **`HTTP 200`** [external-secret.yaml](../../deploy/oke/external-secret.yaml) 매핑 유지 확인 |
+| `POST https://ottline.app/chatgpt/mcp` (`initialize` · `tools/list` · `resources/read`) | `place`·`occasion` 잔존, TMDB CSP만 허용 | **`HTTP 200` (`2025-06-18` · `2025-11-25`)** — 파라미터 `{limit, type, sort, status, ott}` + `additionalProperties: false` (`place`·`occasion` 제거 완료), 위젯 CSP 6개 출처(`image.tmdb.org`, `t1.daumcdn.net`, `books.google.com` 등) 확인 |
+| 운영 E2E 시나리오 (`P1`~`P7`, `N4`, `W-C1`~`W-C4`) | 미실행 | **전 항목 `PASS` (`2026-12-05 17:32 KST`)** — 영화 4(`w185` 포스터 4/4)·시리즈 4(`The Bear` `IN_PROGRESS`)·책 4(`t1.daumcdn.net` 2 + `books.google.com` 2)·`WISHLIST` 2·`sort=history` 1위 `아몬드`·빈 계정 `Demo-Empty`·`note`/`place`/`occasion` 0건·격리 마커 0건·AI 기기 해제 즉시 `authRequired: true` 확인 및 임시 검증 기기 정리 완료 |
 
 ---
 
@@ -299,9 +301,8 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 ### 6-3. 12월 5일(토) ~ 12월 6일(일) 최종 접수 게이트
 
 - [x] **12/5(토) 사전 확인**: OpenAI 포털 조직/본인 인증(`O`), `Apps Management` Write 권한(`O`), 기존 `Plugins > ottline` 항목(`O`), 운영 `CHATGPT_REVIEW_PAIRING_CODE` 전용 합성 데모 계정(`Demo-Main` 12건·`pair` 왕복 검증) OCI Vault 교체 완료(`2026-12-05 17:04 KST`)
-- [ ] **12/5(토) 후보 운영 반영**: 본부([#223](https://github.com/chawon/ott/issues/223))가 `ExternalSecret/ott-api-secrets` 동기화 후 병합된 주말 후보 [`6c174dfa6334c2799b8d563d01796e46e48aa8ea`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)([API #230](https://github.com/chawon/ott/pull/230)·[Web #231](https://github.com/chawon/ott/pull/231))를 API → 데모 검증 → 동일 SHA Web 순으로 운영 반영 및 인계
-- [ ] **12/5(토) 실대화 검증**: `Demo-Main`·`Demo-Empty`·`Demo-Isolation`으로 실제 ChatGPT에서 `P1`~`P7`, `N1`~`N4`, `W-C1`~`W-C4` 전 항목 통과
-- [ ] **12/5(토) 자료 준비**: 한·영 실제 대화 스크린샷 + 1~3분 Walkthrough 시연 영상 + `.tools/chatgpt-plugin-submission/ottline.zip`(시크릿 0건, 포털 기존 MCP 키 일치) 생성·검증
-- [ ] **12/5(토) 또는 늦어도 12/6(일) 접수**: 포털 업로드·도메인/도구 자동 검사·비공개 리뷰 로그인 입력·긍정/부정 테스트 사례 등록 후 최종 제출
+- [x] **12/5(토) 후보 운영 반영 및 프로토콜 E2E 검증**: 본부([#223 운영 인수](https://github.com/chawon/ott/issues/223#issuecomment-7434831775))가 `ExternalSecret` 갱신(17:09 KST) 후 [`6c174dfa6334c2799b8d563d01796e46e48aa8ea`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)([API #230](https://github.com/chawon/ott/pull/230)·[Web #231](https://github.com/chawon/ott/pull/231))를 API → Web 순으로 운영 반영 완료. 운영 HTTPS 실서비스 OAuth 2.1 + MCP E2E(`P1`~`P7`, `N4`, `W-C1`~`W-C4`) 전 항목 통과 및 `.tools/chatgpt-plugin-submission/ottline.zip` 생성 검증 완료(`2026-12-05 17:32 KST`)
+- [ ] **12/5(토) 포털 재스캔 및 실대화 촬영**: OpenAI 포털 `MCPs` `Reconnect` → `Scan your latest changes` 후 실제 `chatgpt.com`에서 한·영 대화 스크린샷 + 1~2분 Walkthrough 시연 영상 확보
+- [ ] **12/5(토) 또는 늦어도 12/6(일) 접수**: 포털 `Metadata > About` `"감상 메모"` 제거·도메인/도구 자동 검사·비공개 리뷰 로그인 입력·긍정/부정 테스트 사례 등록 후 최종 제출
 - [ ] **12/6(일) KST 마감 기록**: 접수한 Web·API 전체 SHA, 접수 시각(KST), 포털 상태를 `#227`에 기록하고 `#223`에 연결(차단 발생 시 차단 항목·담당·다음 확인 시각 즉시 기록)
 - [ ] **승인 후 후속**: 승인일·실제 디렉터리 게시일·공개 주소를 각각 기록하고 본부([#223](https://github.com/chawon/ott/issues/223))와 마케팅 담당([#226](https://github.com/chawon/ott/issues/226))에 전달
