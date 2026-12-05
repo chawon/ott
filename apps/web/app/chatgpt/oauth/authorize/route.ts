@@ -33,7 +33,11 @@ function allowFields(input: URLSearchParams, fields: string[]) {
 }
 
 function securityHeaders(redirectOrigin?: string) {
-  const formTargets = ["'self'", redirectOrigin].filter(Boolean).join(" ");
+  const formTargets = ["'self'", redirectOrigin];
+  if (redirectOrigin === "https://chatgpt.com") {
+    // The registered ChatGPT callback can return the approval popup to the developer portal.
+    formTargets.push("https://platform.openai.com");
+  }
   return new Headers({
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
@@ -47,7 +51,7 @@ function securityHeaders(redirectOrigin?: string) {
       "img-src 'self'",
       "base-uri 'none'",
       "frame-ancestors 'none'",
-      `form-action ${formTargets}`,
+      `form-action ${formTargets.filter(Boolean).join(" ")}`,
     ].join("; "),
   });
 }
@@ -137,6 +141,8 @@ export async function POST(request: Request) {
     locale = resolveChatGptLocale(acceptLanguage, input.get("ui_locales"));
     const userAgent = request.headers.get("user-agent");
     const params = allowFields(input, [...oauthFields, ...approvalFields]);
+    const pairingCode = params.get("pairing_code")?.trim().toUpperCase();
+    if (pairingCode !== undefined) params.set("pairing_code", pairingCode);
     const upstream = await authorizeApi("decision", params, locale, userAgent);
     if (upstream.status === 303) {
       const location = upstream.headers.get("Location");
@@ -155,7 +161,7 @@ export async function POST(request: Request) {
       return await preparedPage(input, locale, userAgent, "invalidReviewer");
     }
     if (reason === "invalid_pairing_code" || field === "pairing_code") {
-      const error = input.get("pairing_code")?.trim() ? "invalidCode" : "codeRequired";
+      const error = pairingCode ? "invalidCode" : "codeRequired";
       return await preparedPage(input, locale, userAgent, error);
     }
     return approvalResponse(locale, { error: "invalidRequest" }, 400);
