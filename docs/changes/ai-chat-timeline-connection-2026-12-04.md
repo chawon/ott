@@ -120,6 +120,8 @@
 
 18:15 KST 앱 담당이 기존 운영판에서 수동 새로고침 후 포털 인증, 도메인 확인과 최신 스키마 스캔을 통과했다. 승인 팝업의 자동 복귀와 소문자 연결 코드 입력을 수정한 Web `bf35c34`를 배포하고 20:20 KST에 확인했다. 공개 한·영 승인 응답을 사용한 Chromium 검증에서 모사한 포털까지 `303 → 302 → 200`으로 도달했다. 운영 합성 계정에서도 공백이 있는 소문자 코드와 심사자 로그인이 각각 승인·토큰 교환·조회에 성공했고, 검증 기기 해제 뒤 같은 토큰은 `401`을 반환했다. 실제 포털의 새로고침 없는 복귀 확인과 최종 제출은 앱 담당이 맡는다. [Web PR #239](https://github.com/chawon/ott/pull/239) · [핫픽스 운영 검증](https://github.com/chawon/ott/issues/223#issuecomment-7437115633) · [앱 담당의 포털 확인](https://github.com/chawon/ott/issues/227#issuecomment-7435508053)
 
+22:41 KST 앱 담당이 Web `bf35c34` · API `6c174df` 운영판을 기준으로 실제 `chatgpt.com` 대화 캡처·시연 영상(`Video walkthrough URL`), v2 `Release notes`, 포털 메타데이터(`"감상 메모"` 제거), 비공개 리뷰 로그인과 긍정·부정 테스트 사례를 등록해 OpenAI 재심사 접수를 완료했다. 현재 상태는 심사 대기(`Submitted / In review`)이며 디렉터리는 미게시(`Not published`) 상태다. 승인일과 실제 디렉터리 게시 주소가 확인되면 본부와 마케팅 담당에 연결해 공개 안내를 진행한다. [재심사 접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128) · [재심사 준비 상세](chatgpt-resubmission-prep-2026-12-04.md)
+
 | 한국시간 목표일 | 본부 인수 기준 |
 | --- | --- |
 | 12월 5일(토) | API·Web은 기본 읽기 범위와 안내를 점검한 후보를 본부에 인계한다. ChatGPT 앱 담당은 데모 계정으로 실제 ChatGPT 연결·조회·위젯·해제를 검증하고 캡처, 시연 영상과 포털 자료를 준비한다. 요건을 충족하면 이날 접수한다. |
