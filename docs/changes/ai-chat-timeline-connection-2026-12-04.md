@@ -114,7 +114,9 @@
 
 운영 보안·기록 보존 검증이 최우선이다. Android·Apple 연말 결산은 담당별 기존 일정으로 진행한다. Web은 검색 1단계 공개에 이어 AI 기록 복사를 진행하고 검색 가이드 2단계와 월간 달력 구현은 그 뒤에 편성한다. [연말 결산 Android #199](https://github.com/chawon/ott/issues/199) · [Apple #200](https://github.com/chawon/ott/issues/200) · [검색 #190](https://github.com/chawon/ott/issues/190) · [달력 #176](https://github.com/chawon/ott/issues/176)
 
-주말 제출 대상은 기존 공개 MCP와 OAuth를 이용한 ChatGPT의 최근 영화·시리즈·책 조회다. 12월 4일 운영 Web `783eaa9`와 API `772634b`에서 공개 안내와 OAuth 메타데이터를 확인했다. Web은 기본 권한에서 메모·장소·상황도 반환하고 OAuth 안내는 최근 기록과 메모를 명시한다. API와 Web 담당은 주말 후보의 기본 조회를 필요한 항목으로 좁히고 동의 안내와 응답을 일치시킨다. 본부는 보완이 반영된 운영 SHA와 데모 결과를 확인하고 ChatGPT 앱 담당에게 연결한다. [운영판의 기본 응답](https://github.com/chawon/ott/blob/783eaa98b405eebc8962abeba56df0e8f12f0c67/apps/web/lib/chatgpt/mcpServer.ts#L125-L138) · [주말 마일스톤](https://github.com/chawon/ott/milestone/2)
+주말 제출 대상은 기존 공개 MCP와 OAuth를 이용한 ChatGPT의 최근 영화·시리즈·책 조회다. 12월 4일 운영 Web `783eaa9`와 API `772634b`를 점검했을 때는 기본 권한의 응답과 OAuth 안내에 메모가 포함돼 있었다. [12월 4일 당시 기본 응답](https://github.com/chawon/ott/blob/783eaa98b405eebc8962abeba56df0e8f12f0c67/apps/web/lib/chatgpt/mcpServer.ts#L125-L138) · [주말 마일스톤](https://github.com/chawon/ott/milestone/2)
+
+12월 5일 전용 데모 계정 매핑을 갱신한 뒤 [검증 커밋 `6c174df`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)의 API를 먼저 운영에 반영했다. 영화·시리즈·책 각 4건의 기본 필드, 일치하는 기록이 없는 조회의 `200 []`, 기기 해제 뒤 같은 토큰의 `401 invalid_token`과 기존 기록 ID 보존을 확인하고 같은 커밋의 Web을 배포했다. 공개 HTTPS에서 한·영 동의 화면, 심사자 승인·거부, MCP의 한·영 조회·빈 결과·위젯 응답과 재연결 안내를 확인했다. 실제 ChatGPT 대화 캡처와 OpenAI 접수는 포털 재스캔 뒤 앱 담당이 진행한다. [운영 인수](https://github.com/chawon/ott/issues/223#issuecomment-7434831775) · [ChatGPT 담당 기록](https://github.com/chawon/ott/issues/227)
 
 | 한국시간 목표일 | 본부 인수 기준 |
 | --- | --- |
