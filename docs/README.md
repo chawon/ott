@@ -21,7 +21,7 @@ ottline 저장소 루트에서 새 세션을 연다. Codex와 Antigravity(`agy`)
 | 앱별 개발·출시 | [플랫폼 현황](platforms.md) · [채널별 Wiki](../wiki/index.md#플랫폼) |
 | v2 후속 채널 | [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md) · [AI 채팅(ChatGPT·Claude·Gemini) 타임라인 연결 변경안](changes/ai-chat-timeline-connection-2026-12-04.md) |
 | 시각·문구 | [DESIGN.md](../DESIGN.md) · [v2 브랜드 자산](ottline-ci-v2-integration.md) · [포인트 색상](accent-color-hierarchy.md) · [문구 가이드](../wiki/pages/processes/ux-copy.md) |
-| 기록과 데이터 보존 | [타임라인](timeline-infinite-scroll.md) · [수정·삭제 정책](../wiki/pages/features/delete-sync.md) · [내보내기](timeline-export.md) · [기기 연결 복구 카드](pairing-recovery-card.md) |
+| 기록과 데이터 보존 | [타임라인](timeline-infinite-scroll.md) · [수정·삭제 정책](../wiki/pages/features/delete-sync.md) · [내보내기](timeline-export.md) · [기기 연결 복구 카드](pairing-recovery-card.md) · [네이티브 재설치·기변 자동 복구](changes/native-reinstall-and-device-recovery-2026-12-05.md) |
 | 도서 | [한국어 Kakao](kakao-book-search.md) · [영어 Google Books](google-books-en-search.md) · [KDC 내 서가](kdc-bookshelf-v1.md) |
 | 공개 이야기와 추천 | [공개 리액션](../wiki/pages/features/public-reactions.md) · [저장 뒤 이야기 연결](saved-discussion-connection.md) · [Telegram 큐레이션](curator-telegram-approval.md) · [미래의 타임라인 정책](future-timeline-account-policy.md) |
 | 관리자·유입 | [문의함](../wiki/pages/features/feedback.md) · [분석](../wiki/pages/features/analytics.md) · [SEO v2](seo-v2-refresh-2026-11-11.md) · [웹→스토어 유입 계획](web-acquisition-funnel-plan-2026-11-17.md) |
