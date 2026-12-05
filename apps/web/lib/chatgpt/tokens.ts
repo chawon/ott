@@ -23,6 +23,7 @@ export type ChatGptAccessTokenPayload = SignedPayload & {
   uid: string;
   did: string;
   scp: string[];
+  ctx?: boolean;
   sub: string;
 };
 

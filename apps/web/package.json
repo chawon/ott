@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/build-offline-account.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/build-offline-account.mjs",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "test:typescript-toolchain": "node scripts/verify-typescript-toolchain.mjs",
@@ -61,6 +63,7 @@
     "@types/node": "^24.19.1",
     "@types/react": "19.2.13",
     "@types/react-dom": "19.2.3",
+    "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.8",
     "playwright": "^1.64.0",
     "tailwindcss": "^4.3.3",

@@ -393,6 +393,22 @@
     "errorMessage": "Could not add the reaction.",
     "editLink": "View my record"
   },
+  "AiTimelineCopy": {
+    "title": "Copy a recommendation prompt",
+    "description": "Make a prompt from the records on this device. Paste it into ChatGPT, Claude, or Gemini.",
+    "contextLabel": "Include notes, places, and occasions",
+    "action": "Copy recommendation prompt",
+    "loading": "Loading records on this device…",
+    "unavailable": "We couldn't open the records on this device. Try reopening My space.",
+    "empty": "Leave your first record to make a recommendation prompt.",
+    "copied": "Copied. Paste the prompt into your preferred AI chat.",
+    "copyFailed": "Couldn't copy to the clipboard. Try again or copy the prompt below.",
+    "manualCopy": "Prompt to copy manually",
+    "question": "Below are the movies, series, and books I logged in ottline. Leave out titles I already finished. Use my statuses and reactions to recommend something new to watch or read, and tell me why.",
+    "place": "Place {value}",
+    "occasion": "Occasion {value}",
+    "note": "Note {value}"
+  },
   "Account": {
     "titleModern": "My space",
     "descriptionModern": "Your profile, records, and connected devices, all in one place.",
