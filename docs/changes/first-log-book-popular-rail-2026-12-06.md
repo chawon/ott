@@ -1,4 +1,4 @@
-# 첫 방문 온보딩 ‘책’ 탭 표지 레일 대칭화 및 무편향 인기 도서 연동 변경안
+# 첫 방문 온보딩 ‘책’ 탭 표지 레일과 한·영 외부 인기 도서 순위 연동 변경안
 
 > 2026-12-06 제품 오너 결정으로 운영자 수동 큐레이션 편향을 배제하고 **옵션 A(한국어: 도서관 정보나루 인기대출도서 `ISBN-13` → Kakao 메타 매칭 / 영어: Open Library 주간 인기 도서 → Google Books 메타 매칭, 서버 1일 캐시)**를 채택했다. [기획 #253](https://github.com/chawon/ott/issues/253)
 >
@@ -11,10 +11,10 @@
 - **현재 동작과 사용자 문제**:
   - 현재 첫 방문자용 온보딩 카드([`FirstLogActivationPanel.tsx:236-336`](../../apps/web/components/FirstLogActivationPanel.tsx#L236-L336) 및 네이티브 `FirstLogActivationCard`)는 **`영상` 탭에는 포스터 레일 2줄(`최근 이야기` + `인기 작품`)이 배치되어 포스터 한 번 클릭으로 첫 기록 초안이 열리지만, `책` 탭을 누르면 표지가 단 한 권도 없고 글자 버튼 3개(`읽는 중` · `읽었어요` · `읽고 싶어요`)와 검색 버튼만 나타난다.**
   - 심지어 홈 화면([`page.tsx:544-546`](../../apps/web/app/%5Blocale%5D/page.tsx#L544-L546))은 이미 `함께` 최근 이야기 목록(`discussions`)을 받아 오면서도 `movie`·`series`만 걸러 전달하고 `book` 항목은 버리고 있다.
-  - 웹 진입 대비 첫 기록 전환이 가장 큰 유입 병목인 상황([유입·반복 기준선](../marketing/acquisition-baseline-2026-11-24.md))에서, 검색 유입(`#190`)이나 외부 AI 디렉터리(`#240`), `티켓 건네기`(`#246`)로 들어온 독서 성향 첫 방문자가 빈 화면에서 책 제목을 직접 떠올려 타이핑해야 하므로 불필요한 이탈이 발생한다.
+  - 검색·외부 AI 디렉터리·이야기 티켓에서 들어온 독자는 첫 책을 기록하려면 책 제목을 떠올려 직접 검색해야 한다. 표지 선택이 첫 저장을 늘리는지는 공개 후 측정한다. [유입·첫 기록 기준선](../marketing/acquisition-baseline-2026-11-24.md)
   - 한편 현행 도서 검색 제공자인 **Kakao 책 API**([`KakaoBookClient.java`](../../apps/api/src/main/java/com/watchlog/api/kakao/KakaoBookClient.java))와 **Google Books API**([`GoogleBooksClient.java`](../../apps/api/src/main/java/com/watchlog/api/googlebooks/GoogleBooksClient.java))는 둘 다 검색어(`query`/`q`) 입력이 필수인 검색 전용 API여서 자체 인기·베스트셀러 목록을 제공하지 않으며, 운영자가 고정 도서 목록을 수동으로 넣으면 큐레이션 편향과 노후화 문제가 생긴다.
 
-- **변경 후 기대 동작 (확정 옵션 A · `영상` 탭과 완전 대칭 · 무편향 1일 캐시)**:
+- **변경 후 기대 동작 (확정 옵션 A · `영상` 탭과 같은 두 줄 구성 · 언어별 1일 캐시)**:
   1. **첫째 줄 — `최근 이야기 올라온 책` (실제 사용자 활동 기반)**:
      - 홈이 이미 조회한 `함께` 최근 이야기(`discussions`) 중 `titleType === "book"` 항목을 걸러 책 표지 레일로 보여 준다.
   2. **둘째 줄 — `요즘 많이 읽는 책` (공공·오픈 객관 지표 → 기존 도서 카탈로그 변환 · 서버 1일 캐시)**:
@@ -25,7 +25,7 @@
 
 - **확인 시나리오와 기대 결과**:
   - ① **구버전 하위 호환**: 기존 설치 앱이 호출하는 `GET /api/titles/popular?limit=6`(`type` 미지정)은 기존과 동일하게 영상(`movie`·`series`) 목록만 반환해 구버전 네이티브 회귀 `0건` 확인
-  - ② **한·영 인기 도서 무편향 조회 및 판본 식별자 보존**: `GET /api/titles/popular?type=book&limit=6` 호출 시 한국어 헤더는 정보나루 인기대출 `ISBN-13` 기반 `KAKAO`(또는 기존 DB `titleId` 재사용) 도서를, 영어 헤더는 Open Library 주간 인기 기반 `GOOGLE_BOOKS` 도서(`sourceUrl` 포함)를 반환하고 정보나루 자체 `bookImageURL`은 노출되지 않음 확인
+  - ② **한·영 외부 순위 조회 및 판본 식별자 보존**: `GET /api/titles/popular?type=book&limit=6` 호출 시 한국어 헤더는 정보나루 인기대출 `ISBN-13` 기반 `KAKAO`(또는 기존 DB `titleId` 재사용) 도서를, 영어 헤더는 Open Library 주간 인기 기반 `GOOGLE_BOOKS` 도서(`sourceUrl` 포함)를 반환하고 정보나루 자체 `bookImageURL`은 노출되지 않음 확인
   - ③ **Web `책` 탭 표지 선택 → 첫 기록 완료**: 기록 `0편` 상태에서 홈 온보딩 `책` 탭 전환 → `최근 이야기 올라온 책` 및 `요즘 많이 읽는 책` 표지 레일 노출(영문 `GOOGLE_BOOKS` 노출 시 공식 [`GoogleBooksAttribution.tsx`](../../apps/web/components/GoogleBooksAttribution.tsx) 출처 표기 준수 및 표지 해상도 확대 깨짐 없음 확인) → 표지 클릭 시 기록 초안 오픈 → `기록 남기기` 저장 시 온보딩 패널 정상 종료 확인
   - ④ **외부 API 장애 격리**: 정보나루·Open Library·Kakao·Google Books 중 일부가 타임아웃이나 `429`/`5xx`를 반환해도 홈 진입이 실패하지 않고 직전 유효 캐시 또는 빈 배열(`[]`)로 안전하게 폴백해 `함께` 도서 레일과 기존 `[다른 책 검색하기]` 버튼이 정상 동작함 확인
 
@@ -34,8 +34,8 @@
   - **대상 사용자**: 기록 `0편` 상태에서 ottline 홈에 처음 진입해 `책`(`Book`) 탭을 여는 한국어·영어 방문자
   - **확인 구간**: 1단계(`API + Web/PWA`) 배포 후 완료 28일(KST, 운영자·QA 제외)
   - **성공 지표 분자·분모 (현재 `미측정`)**:
-    1. **`책` 탭 표지 선택 도달률**: 온보딩에서 `책` 탭을 선택한 세션(`activation_content_type_select`, `contentType="book"` 분모) 중 표지 레일 도서 클릭 또는 도서 검색 진입으로 이어진 세션 비율(분자)
-    2. **도서 첫 기록 완료 기여**: 온보딩 `책` 탭 표지 레일 선택(`activation_recent_book_discussion` / `activation_popular_book`)으로 열린 초안에서 실제 **`기록 남기기`(`first_log_create`, `type="book"`)**까지 마친 건수
+    1. 온보딩에서 책 탭을 연 세션(`activation_content_type_select`, `contentType="book"`)을 분모로 삼는다. 두 줄 중 표지를 고른 세션 비율과 직접 검색에 들어간 세션 비율을 각각 집계하고, 같은 세션의 반복 클릭은 각 지표에서 한 번만 센다.
+    2. 표지로 연 초안의 선택 경로(`activation_recent_book_discussion` 또는 `activation_popular_book`)를 실제 첫 저장까지 전달한다. 같은 초안에서 `기록 남기기`가 성공한 `first_log_create`(`titleType="book"`)만 각 경로에 귀속한다. 초안을 취소하거나 다른 책을 다시 고르면 이전 선택의 귀속을 끝낸다. [첫 저장 이벤트](../../apps/web/components/QuickLogCard.tsx)
 
 - **담당 및 카드 구조**:
   - **기획 담당**: 제품 기획 담당 ([#253](https://github.com/chawon/ott/issues/253))
@@ -47,7 +47,7 @@
 
 - **[기능 기준표](../feature-matrix.md) 연계 및 공통 유지 원칙**:
   - **1. 검색과 작품 선택 & 도서 계약 준수**: 인기 도서 레일에서 선택한 책도 일반 도서 검색과 `100%` 동일한 식별자 계약([공통 계약](../product-contracts.md#titles) — `ISBN-10/13` 기반 기존 `NAVER`/`KAKAO`/`GOOGLE_BOOKS` `titleId` 재사용, 다른 판본 임의 병합 금지)을 따른다.
-  - **Google Books 공식 출처 표기 ([google-books-en-search.md](../google-books-en-search.md) 준수)**: 영문 환경에서 `GOOGLE_BOOKS` 항목이 레일에 표시될 때는 기존 검색 화면과 동일하게 공식 `Powered by Google`(`62×30` PNG) 출처 표시와 도서별 원문 링크 기준을 지킨다.
+  - **Google Books 공식 출처 표기 ([google-books-en-search.md](../google-books-en-search.md) 준수)**: Google Books에서 가져온 결과에는 공식 `Powered by Google`(`62×30` PNG)을 인접 표시하고 각 책의 원문 링크를 제공한다. 같은 ISBN으로 기존 NAVER·KAKAO 식별자를 재사용해도 Google의 `sourceUrl`과 표기를 유지한다. [Google Books 공식 지침](https://developers.google.com/books/branding)
   - **표지 해상도 존중 (`.omd/preferences.md` 준수)**: 홈·온보딩 도서 표지는 제공자 원본 해상도를 넘어 과도하게 확대되어 흐릿해지지 않도록 카드 폭과 이미지 크기를 맞춘다.
   - **명시적 저장 원칙 ([DESIGN.md](../../DESIGN.md))**: 표지 클릭은 항상 미저장 기록 초안만 열며, 기존에 있던 3개 상태 버튼(`읽는 중` · `읽었어요` · `읽고 싶어요`)은 두 레일이 모두 비어 있을 때의 폴백(또는 하단 빠른 검색 보조)으로 정리해 화면 복잡도를 늘리지 않는다.
 
@@ -67,6 +67,10 @@
 | `GET /api/titles/popular?type=book&limit=6`<br>(`Accept-Language: ko` 또는 미지정) | 1. [`Data4LibraryClient`](../../apps/api/src/main/java/com/watchlog/api/data4library/Data4LibraryClient.java) `authKey`로 도서관 정보나루 `/api/loanItemSrch`(직전 30일 전국 인기대출도서, `format=json` — 초등 학습만화 편중 방지를 위해 성인/일반 대상 파라미터 또는 아동 분류 제외 여부를 실제 응답으로 점검) 호출 → 유효한 상위 `isbn13` 추출<br>2. 정보나루 `bookImageURL`은 버리고, 각 `isbn13`을 기존 `KakaoBookClient` / `BookSearchService`로 조회해 표지가 있는 유효 `TitleSearchItemDto`(`provider=KAKAO`, 기존 DB `titleId` 매핑 포함) 최대 `limit`건 구성 | 서버 내부 한국어 1일 캐시(upstream 일일 쿼터 소모 하루 1회 수준). 정보나루 키 미설정·타임아웃·Kakao 장애 시 직전 유효 캐시 또는 `200 []` 반환(홈 화면 오류 전파 금지) |
 | `GET /api/titles/popular?type=book&limit=6`<br>(`Accept-Language: en*`) | 1. Open Library `GET https://openlibrary.org/trending/weekly.json` 호출 → 상위 작품의 `isbn`(없으면 `title + author`) 추출<br>2. 기존 `GoogleBooksClient` / `BookSearchService`(`langRestrict=en`, `printType=books`)로 조회해 표지가 있는 유효 `TitleSearchItemDto`(`provider=GOOGLE_BOOKS`, `sourceUrl` 및 기존 ISBN `titleId` 매핑 포함) 최대 `limit`건 구성 *(레거시 iOS 호환 정책이 필요한 경우 기존 `X-Book-Search-Capability` 분기 존중)* | 서버 내부 영어 1일 캐시. Open Library 또는 Google Books 장애/쿼터 초과 시 직전 유효 캐시 또는 `200 []` 반환 |
 
+Open Library 순위의 단위는 작품이다. 12월 6일 주간 응답 상위 3건에는 제목·저자가 있었고 ISBN은 없었다. 제목·저자는 Google Books 후보 검색에 쓰고, 선택할 영문 판본을 식별하기 어려우면 다음 후보로 넘어간다. 기존 기록과의 판본 연결은 검증된 ISBN 또는 같은 제공자의 판본 ID로 확인한다. [주간 응답](https://openlibrary.org/trending/weekly.json?limit=3) · [기존 판본 식별 계약](../google-books-en-search.md)
+
+영문 순위 조회는 실제 책 탭 수요에 맞춰 소량으로 수행한다. 결과를 24시간 재사용하고, 캐시 만료 때 겹치는 갱신 요청을 하나로 모은다. 앱과 연락처를 표시하고 호출 제한에 맞춰 재시도한다. 대량 수집이나 고트래픽 데이터 공급이 필요해지면 제공 방식을 다시 검토한다. [Open Library API 이용 지침](https://openlibrary.org/developers/api)
+
 ### 3-2. 한국어·영어 온보딩 `책` 탭 문구 ([DESIGN.md](../../DESIGN.md) 해요체 · sentence case)
 
 | 요소 | 한국어 (`ko`) | 영어 (`en`) | 비고 |
@@ -80,9 +84,9 @@
 ### 3-3. 검토한 대안과 결정 근거
 
 - **운영자 고정 도서 목록 하드코딩 vs 외부 객관 지표 자동 연동 (채택)**:
-  - 특정 책을 코드에 박아 넣으면 운영자 취향 편향이 생기고 계절·연도가 바뀌면 진부해진다. 공공도서관 실제 대출 데이터(한국어)와 오픈 독서 트렌드(영어)를 하루 1회 캐시하면 편향 없이 자연스럽게 갱신된다.
+  - 한국어 순위는 정보나루 참여 도서관의 최근 30일 대출을, 영어 순위는 Open Library의 주간 관심을 반영한다. 운영자의 수동 선정을 줄이되 각 자료의 모집단과 적용한 필터를 기록한다. [정보나루 인기대출도서](https://www.data4library.kr/apiUtilization)
 - **옵션 A (채택 — 도서관 정보나루 인기대출 + Open Library) vs 옵션 B (알라딘 베스트셀러 API + NYT API)**:
-  - 옵션 A는 이미 운영 서버(`Data4LibraryClient`)에 인증 키가 주입되어 있어 **신규 OCI Vault 시크릿 추가 없이 즉시 배포 가능**하고, 서점 마케팅성 수험서·단기 이벤트 도서보다 실제로 사람들이 빌려 읽는 문학·교양 비중이 높아 ottline 독서 기록 감성과 잘 맞는다. 또한 정보나루 자체 이미지 대신 `ISBN-13 → Kakao/Google Books` 2단 매칭을 거치므로 표지 라이선스와 기존 판본 UUID 호환까지 한 번에 해결된다.
+  - 기존 정보나루·Kakao·Google Books 연동을 재사용한다. 정보나루에서는 순위와 ISBN을 읽고, 표지는 확인된 판본의 기존 카탈로그에서 가져와 제공자의 표시 조건을 따른다.
 
 ---
 
@@ -107,7 +111,7 @@
 
 - **선행 변경과 적용 순서**:
   - 신규 운영 시크릿 키 추가가 필요 없으므로(`DATA4LIBRARY`·`KAKAO`·`GOOGLE_BOOKS` 기존 운영 키 재사용), 코드 검증이 끝나면 **동일 검증 `main` SHA로 API 배포 → 한·영 `GET /api/titles/popular` 영상 기본값 및 `type=book` 실응답 확인 → Web 배포** 순서로 반영한다([AGENTS.md](../../AGENTS.md)).
-  - 착수 시점은 현재 진행 중인 12월 일정(`#223` 12/11 인수, `#246` 12/14 착수 등)과 겹치지 않도록 본부가 조율한다.
+  - 본부는 12월 11일(금) AI 연결 인수와 14일(월) 이야기 티켓 착수 다음 순번으로 API·Web/PWA를 편성한다. 18일(금) 두 팀의 여력을 점검하며 21일(월)을 잠정 착수 목표로 둔다. 먼저 여력이 생기면 앞당긴다. 공개일은 통합 검증 뒤 정한다. [AI 인수](https://github.com/chawon/ott/issues/223#issuecomment-7450851973) · [이야기 티켓 일정](https://github.com/chawon/ott/issues/246#issuecomment-7453492301)
 - **기존 데이터 보존 및 되돌림**:
   - 읽기 전용 추천 후보 조회만 추가하므로 기존 기록·수정 이력·동기화에는 영향이 없다.
   - 만약 정보나루 또는 Open Library 응답 품질 이슈가 발생하면 서버 설정(또는 빠른 롤백)으로 `type=book`이 빈 배열(`[]`)을 반환하게 하여 즉시 `함께` 도서 레일 + 검색 버튼 모드로 안전하게 되돌릴 수 있다.
@@ -118,5 +122,5 @@
 
 - **확인 구간 및 제외 기준**: 1단계 배포 후 완료 28일(KST) 동안 운영자·QA 세션을 제외하고 온보딩 `책` 탭 진입 대비 표지 선택 및 도서 첫 기록 저장 추이를 확인한다.
 - **판단 기준**:
-  - **2단계 네이티브 확대**: Web에서 `책` 탭 표지 클릭을 통한 첫 도서 기록 완료가 확인되면 Android · Apple · Windows 첫 방문 온보딩 카드에도 같은 레일을 확대한다.
+  - **2단계 네이티브 확대**는 Web 공개 후 28일의 표지 선택·직접 검색·실제 첫 저장 결과를 확인한 뒤 Android·Apple·Windows별로 결정한다.
   - **후보 구성 미세 조정**: 정보나루 인기대출 상위권에 아동 학습만화 등이 과도하게 섞이는 현상이 관찰되면, 정보나루 `loanItemSrch`의 성인/일반 KDC 필터 파라미터 적용 또는 직전 14일 대출 급상승(`hotTrend`) 혼합을 후속 조정한다.
