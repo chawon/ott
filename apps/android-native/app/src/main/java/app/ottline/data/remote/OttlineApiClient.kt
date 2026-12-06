@@ -43,6 +43,7 @@ import app.ottline.model.UpdateUserProfileRequest
 import app.ottline.model.UserProfile
 import app.ottline.model.WatchLog
 import app.ottline.model.WatchLogHistory
+import app.ottline.model.YearEndShareCardPayload
 import app.ottline.ui.layout.AdaptiveLayoutMetrics
 import java.io.IOException
 import java.net.URLEncoder
@@ -56,6 +57,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -118,6 +120,14 @@ class OttlineApiClient(
             .readTimeout(recommendationTimeouts.catalogReadTimeoutMs, TimeUnit.MILLISECONDS)
             .build()
     }
+
+    private val shareCardClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .readTimeout(25_000L, TimeUnit.MILLISECONDS)
+            .callTimeout(30_000L, TimeUnit.MILLISECONDS)
+            .build()
+    }
     val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -130,6 +140,11 @@ class OttlineApiClient(
     private fun apiRoot(): String {
         val base = prefs.current.apiBaseUrl.trimEnd('/')
         return if (base.endsWith("/api")) base else "$base/api"
+    }
+
+    private fun webRoot(): String {
+        val base = prefs.current.apiBaseUrl.trimEnd('/')
+        return if (base.endsWith("/api")) base.removeSuffix("/api") else base
     }
 
     private fun userAgent(): String {
@@ -197,15 +212,31 @@ class OttlineApiClient(
         method: String = "GET",
         bodyJson: String? = null,
         includeAuth: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
     ): T = withContext(Dispatchers.IO) {
-        val hadAuth = includeAuth && !prefs.current.userId.isNullOrBlank() && !prefs.current.deviceId.isNullOrBlank()
-        val request = buildRequest(path, method, bodyJson, includeAuth, extraHeaders)
+        val snapBefore = prefs.current
+        val reqUserId = if (includeAuth) (userIdOverride ?: snapBefore.userId)?.takeIf { it.isNotBlank() } else null
+        val reqDeviceId = if (includeAuth) (deviceIdOverride ?: snapBefore.deviceId)?.takeIf { it.isNotBlank() } else null
+        val hadAuth = includeAuth && reqUserId != null && reqDeviceId != null
+        val request = buildRequest(
+            path = path,
+            method = method,
+            bodyJson = bodyJson,
+            includeAuth = includeAuth,
+            extraHeaders = extraHeaders,
+            userIdOverride = reqUserId,
+            deviceIdOverride = reqDeviceId
+        )
         httpClient.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 if (hadAuth && response.code == 401) {
-                    onAuthRevoked?.invoke()
+                    val current = prefs.current
+                    if (current.userId == reqUserId && current.deviceId == reqDeviceId) {
+                        onAuthRevoked?.invoke()
+                    }
                 }
                 val parsedMessage = runCatching {
                     val obj = json.parseToJsonElement(raw).jsonObject
@@ -632,8 +663,60 @@ class OttlineApiClient(
         return items
     }
 
-    suspend fun getMyReport(): PersonalReport =
-        executeJson("/nalytic/me/report", includeAuth = true)
+    suspend fun getMyReport(
+        recap: String? = null,
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
+    ): PersonalReport {
+        val cleaned = recap?.trim()?.takeIf { it.isNotEmpty() }
+        val suffix = if (cleaned != null) "?recap=${enc(cleaned)}" else ""
+        return executeJson(
+            path = "/nalytic/me/report$suffix",
+            includeAuth = true,
+            userIdOverride = userIdOverride,
+            deviceIdOverride = deviceIdOverride
+        )
+    }
+
+    /**
+     * Renders a stateless 2026 Year-End Share Card PNG via Web `POST /{ko|en}/og/share-card`.
+     * Intentionally omits all identity headers (`X-User-Id`, `X-Device-Id`, `X-Client-Id`) and cookies.
+     */
+    suspend fun renderYearEndShareCardPng(
+        payload: YearEndShareCardPayload,
+        locale: String
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val lang = if (locale.trim().lowercase().startsWith("en")) "en" else "ko"
+        val fullUrl = "${webRoot()}/$lang/og/share-card"
+        val bodyJson = json.encodeToString(payload)
+        val reqBuilder = Request.Builder()
+            .url(fullUrl)
+            .header("Accept", "image/png")
+            .header("Accept-Language", lang)
+            .header("X-Client-Platform", "android_native")
+            .header("User-Agent", userAgent())
+            .post(bodyJson.toRequestBody(jsonMediaType))
+        val host = fullUrl.toHttpUrlOrNull()?.host.orEmpty()
+        if (host.contains("ngrok", ignoreCase = true)) {
+            reqBuilder.header("ngrok-skip-browser-warning", "true")
+        }
+        shareCardClient.newCall(reqBuilder.build()).awaitResponse().use { response ->
+            val bytes = response.body?.bytes() ?: ByteArray(0)
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, "HTTP ${response.code}")
+            }
+            val contentType = response.header("Content-Type").orEmpty()
+            val isPngHeader = bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() &&
+                bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() &&
+                bytes[3] == 0x47.toByte()
+            if (bytes.isEmpty() || (!contentType.startsWith("image/png", ignoreCase = true) && !isPngHeader)) {
+                throw IOException("Unexpected share card content type: $contentType")
+            }
+            bytes
+        }
+    }
 
     suspend fun getFeedbackThreads(): List<FeedbackThreadSummary> =
         executeJson("/feedback/threads", includeAuth = true)
