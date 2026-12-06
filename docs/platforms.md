@@ -1,6 +1,6 @@
 # 플랫폼별 소스와 출시 현황
 
-12월 5일 ChatGPT 재심사용 기본 읽기와 한·영 연결 동의를 공통 API `6c174df`와 Web `bf35c34`에서 제공한다. Web에는 승인 팝업의 OpenAI 포털 복귀와 연결 코드의 공백·대소문자 처리를 반영했다. 포털 인증과 최신 스키마 스캔을 마쳤고, 실제 대화 촬영과 재심사 접수는 앱 담당이 진행한다. [핫픽스 운영 검증](https://github.com/chawon/ott/issues/223#issuecomment-7437115633) · [앱 담당의 포털 확인](https://github.com/chawon/ott/issues/227#issuecomment-7435508053)
+12월 5일 ChatGPT 재심사용 기본 읽기와 한·영 연결 동의를 공통 API `6c174df`와 Web `bf35c34`에서 제공한다. Web에는 승인 팝업의 OpenAI 포털 복귀와 연결 코드의 공백·대소문자 처리를 반영했다. 포털 인증과 최신 스키마 스캔, 실제 대화 촬영을 마치고 12월 5일 22:41 KST에 OpenAI 재심사를 접수해 심사 대기(디렉터리 미게시) 상태다. [핫픽스 운영 검증](https://github.com/chawon/ott/issues/223#issuecomment-7437115633) · [재심사 접수 #227](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
 
 12월 4일 Web/PWA 운영판 `783eaa9`에 Next.js `16.5.0` 보안 업데이트를 반영했다. [운영 확인](../wiki/log.md#2026-12-04-webpwa-nextjs-보안-업데이트)
 
@@ -34,6 +34,6 @@ Windows 담당은 업데이트된 기존 설치판에서 기록과 수정 이력
 - Android Bubblewrap TWA는 `1.0.19 (23)`까지의 배포 계열이다. 현재 Android 앱은 같은 Play 패키지를 이어받는다. 기존 설치 토큰으로 세션을 복구하거나, 호환 브라우저의 웹 세션과 로컬 기록을 핸드오프로 이어받는 경로를 유지한다. [Android 전환](android-native-v2-transition.md)
 - Windows의 이전 Microsoft Store PWABuilder 패키지는 동일 스토어 제품의 네이티브 MSIX로 전환됐다. 브라우저/PWA의 계정과 기록 복구, `ottline://` 연결은 [데스크톱 계약](desktop-protocol-and-extension-bridge-plan-2026-11-18.md)을 따른다.
 - iPhone·iPad는 같은 App Store 앱의 Expo `1.0.4 (24)`에서 SwiftUI v2로 전환됐다. 이전 [apps/native](../apps/native)와 [Expo 개발·배포 기록](../apps/native/DEVELOPMENT.md)은 데이터 이전·업데이트 검증을 위해 보존한다.
-- ChatGPT 커넥터의 읽기 전용 운영 서버는 재심사 후보를 제공한다. OpenAI 접수와 디렉터리 공개 상태는 앱 담당이 확인한다. [연결 계약](product-contracts.md#chatgpt-app) · [재심사 #227](https://github.com/chawon/ott/issues/227)
+- ChatGPT 커넥터의 읽기 전용 운영 서버(Web `bf35c34` · API `6c174df`)로 12월 5일 22:41 KST에 OpenAI 재심사를 접수해 심사 대기(디렉터리 미게시) 상태다. 승인일과 디렉터리 공개 주소는 승인 후 별도 확인한다. [연결 계약](product-contracts.md#chatgpt-app) · [재심사 #227](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
 
 [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md)에 각 채널의 다음 작업과 출시 판단 기준을 기록한다.
