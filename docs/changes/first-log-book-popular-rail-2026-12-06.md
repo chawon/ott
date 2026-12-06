@@ -39,7 +39,7 @@
 
 - **담당 및 카드 구조**:
   - **기획 담당**: 제품 기획 담당 ([#253](https://github.com/chawon/ott/issues/253))
-  - **관리 본부**: 진행 중인 12월 일정(`#223` AI 공용 연결 12/11 인수, `#246` 티켓 건네기 12/14 착수 등)과의 선후 우선순위 조율 및 **1단계(`API` · `Web/PWA`)** 실행 카드 배정
+  - **관리 본부**는 1단계 [API #255](https://github.com/chawon/ott/issues/255)와 [Web/PWA #256](https://github.com/chawon/ott/issues/256)를 보통 우선순위로 배정했다. [본부 일정과 인수 기준](https://github.com/chawon/ott/issues/253#issuecomment-7454592441)
 
 ---
 
@@ -94,8 +94,8 @@ Open Library 순위의 단위는 작품이다. 12월 6일 주간 응답 상위 3
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **API** | [`TitleController.java`](../../apps/api/src/main/java/com/watchlog/api/web/TitleController.java) `GET /api/titles/popular`에 선택적 `type=book` 추가(기본값은 기존 영상 유지), [`Data4LibraryClient.java`](../../apps/api/src/main/java/com/watchlog/api/data4library/Data4LibraryClient.java) `loanItemSrch` `ISBN-13` 추출 + Open Library 주간 인기 클라이언트 + [`BookSearchService.java`](../../apps/api/src/main/java/com/watchlog/api/book/BookSearchService.java) 매칭 및 언어별 1일 캐시·장애 폴백(`200 []`) 구현 | ① `type` 미지정 시 기존 영상 응답 100% 일치, ② KO(정보나루→Kakao) / EN(Open Library→Google Books `sourceUrl`) 정상 변환 및 기존 ISBN `titleId` 보존, ③ 정보나루 `bookImageURL` 미사용, ④ 외부 장애 시 `200 []` 폴백 테스트 | **기획 확정** ([#253](https://github.com/chawon/ott/issues/253), 1단계 본부 배정 예정) |
-| **Web/PWA** | [`page.tsx`](../../apps/web/app/%5Blocale%5D/page.tsx)에서 `discussions` 내 `book` 필터 전달 및 `GET /api/titles/popular?type=book` 호출 추가, [`FirstLogActivationPanel.tsx`](../../apps/web/components/FirstLogActivationPanel.tsx) `책` 탭을 2줄 표지 레일(`최근 이야기가 오간 책` + `요즘 많이 읽는 책`) + 하단 `다른 책 검색하기`로 개편, 영문 `GOOGLE_BOOKS` 노출 시 [`GoogleBooksAttribution.tsx`](../../apps/web/components/GoogleBooksAttribution.tsx) 표시 및 도서 표지 해상도 기준 적용 | 한·영 라이트/다크·모바일/데스크톱에서 표지 클릭 → 기록 초안 오픈 → `기록 남기기` 저장, 레일 0건 폴백, 표지 화질·출처 로고 검증 | **기획 확정** ([#253](https://github.com/chawon/ott/issues/253), 1단계 본부 배정 예정) |
+| **API** | [`TitleController.java`](../../apps/api/src/main/java/com/watchlog/api/web/TitleController.java) `GET /api/titles/popular`에 선택적 `type=book` 추가(기본값은 기존 영상 유지), [`Data4LibraryClient.java`](../../apps/api/src/main/java/com/watchlog/api/data4library/Data4LibraryClient.java) `loanItemSrch` `ISBN-13` 추출 + Open Library 주간 인기 클라이언트 + [`BookSearchService.java`](../../apps/api/src/main/java/com/watchlog/api/book/BookSearchService.java) 매칭 및 언어별 1일 캐시·장애 폴백(`200 []`) 구현 | ① `type` 미지정 시 기존 영상 응답 100% 일치, ② KO(정보나루→Kakao) / EN(Open Library→Google Books `sourceUrl`) 정상 변환 및 기존 ISBN `titleId` 보존, ③ 정보나루 `bookImageURL` 미사용, ④ 외부 장애 시 `200 []` 폴백 테스트 | 1단계 배정 · [API #255](https://github.com/chawon/ott/issues/255) |
+| **Web/PWA** | [`page.tsx`](../../apps/web/app/%5Blocale%5D/page.tsx)에서 `discussions` 내 `book` 필터 전달 및 `GET /api/titles/popular?type=book` 호출 추가, [`FirstLogActivationPanel.tsx`](../../apps/web/components/FirstLogActivationPanel.tsx) `책` 탭을 2줄 표지 레일(`최근 이야기가 오간 책` + `요즘 많이 읽는 책`) + 하단 `다른 책 검색하기`로 개편, 영문 `GOOGLE_BOOKS` 노출 시 [`GoogleBooksAttribution.tsx`](../../apps/web/components/GoogleBooksAttribution.tsx) 표시 및 도서 표지 해상도 기준 적용 | 한·영 라이트/다크·모바일/데스크톱에서 표지 클릭 → 기록 초안 오픈 → `기록 남기기` 저장, 레일 0건 폴백, 표지 화질·출처 로고 검증 | 1단계 배정 · [Web/PWA #256](https://github.com/chawon/ott/issues/256) |
 | **Android** | 2단계에서 [`HomeScreen.kt`](../../apps/android-native/app/src/main/java/app/ottline/ui/screens/HomeScreen.kt) `FirstLogActivationCard` `책` 탭에 동일 API 연동 | 1단계 Web 전환 검증 후 확장 (구버전은 기존 영상 `/titles/popular` 그대로 동작) | **2단계 확장 예정** |
 | **iPhone** | 2단계에서 `OttlineCore` 온보딩 `책` 탭에 동일 API 및 Google Books 출처 표시 연동 | 1단계 Web 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPad** | iPhone과 동일 (`OttlineCore` 공유) | 1단계 Web 전환 검증 후 확장 | **2단계 확장 예정** |
