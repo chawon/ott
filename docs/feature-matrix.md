@@ -50,7 +50,7 @@
 | 7. 리포트·서가·공유·추천 | 공통 필수(OS 공유는 플랫폼 특화) | 같은 기록을 기준으로 해석하며 KDC 서가·공유 카드·내보내기·미래의 타임라인 복구 계약을 맞춘다. | 서버 리포트/KDC/추천 복구(동일 요청 재시도·타임아웃), OS별 이미지 저장/공유 |
 | 8. 삭제·초기화 | 공통 필수 | 사용자용 개별 기록 삭제를 제공하지 않고, 로컬 초기화와 서버 계정 전체 삭제를 구분한다. | 실패 시 로컬 데이터와 UI 상태 정직한 보존(성공 안내 오노출 금지), 설치판 검증 |
 | 9. 기기 표기·계측 | 공통 필수 | 폰/태블릿/데스크톱을 구분해 표시하면서 기존 플랫폼·계정 집계 계약을 보존한다. | 기기 라벨 판별, 플랫폼/OS/기기 유형 계측 정합성 |
-| 10. 언어·접근성·상태 안내 | 공통 필수 | KO/EN, 조회 중·진짜 부재·오류·저장/전송 상태의 의미를 맞춘다. | 런타임 하드코딩 문구 부재, 접근성 속성, 키보드/터치 조작 |
+| 10. 언어·접근성·상태 안내 | 공통 필수 | KO(해요체)/EN(`sentence case`), 표준 용어(`복구 카드`·`기록 연결 코드`·`내 공간`/`My space`·`함께 나누기`), 영상·책 대칭 문구와 조회 중·부재·오류(다음 행동 포함)·저장 상태의 의미를 맞춘다. | 타 언어 하드코딩 문구 0건, 공개 안내(`/about`·`/guide`·`/faq`) 정합성, 접근성 속성, 키보드/터치 조작 |
 
 ---
 
@@ -100,6 +100,7 @@
 | **저장 뒤 같은 작품 이야기 연결 (`/discussions/connection`)** | 기록 저장 직후 공개 대화로 이어지는 사용자 | 공통 필수 | Web(`c693fd8`)·iOS/iPadOS/macOS(`2.0.0`) 구현 완료. Android는 일반 작품 조회 사용(다른 사람 댓글 유무 미판별). Windows 미구현. | **추가 반영 필요**. 큐레이터 종료 이후 `함께` 자생 연결의 핵심 경로. | Android·Windows 담당 · [#158](https://github.com/chawon/ott/issues/158) 3순위(가설) | Android·Windows 전환 및 실기기 확인 시 |
 | **macOS 서비스 안내 및 웹→앱 브리지** | macOS 웹/확장 방문자 | 플랫폼 특화 | Web `/about`·`/guide`의 macOS·iPhone·iPad 안내 및 ChatGPT 제외는 `c693fd8` 반영 완료. Mac `2.0.0 (27)` 스토어 설치판에서 URL로 빠른 기록 앱 실행을 확인했다. Safari·Chrome의 기존 세션과 빠른 기록 입력값, Web 글로벌 배너·확장 연결은 담당 카드에서 검증한다. | **확인 필요(실기기 검증 대기)**. Mac 스토어 설치판 이어받기 확인 후 활성화 합의됨. | macOS·Web 담당 · [Web 안내](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313827749) · [Mac 설치판](https://github.com/users/chawon/projects/1/views/2?pane=issue&itemId=313827720) | Mac App Store 설치판 Safari/Chrome 이어받기·`ottline://quick` 검증 완료 시 |
 | **확장·토스·ChatGPT 채널 범위** | 보조 채널 사용자 | 플랫폼 특화 / 명시적 미지원 | 확장: 소스 `0.1.1`에 `capture_source_url`·`tabs` 권한 미정리, Chrome 공개 `0.1.0`, Edge·Whale 버전 미확인. 토스: `chore/toss-inapp-current-release-20260517` 별도 번들(실번들·사용량 미확인). ChatGPT: 미운영(응답 축소·재제출 자료 미착수). | **허용된 차이(채널 역할 분화) + 확인 필요(스토어/라이브 번들 실측)**. | 확장·토스·ChatGPT 담당 · [채널 전략](changes/v2-channel-strategy.md) | 각 채널 실기기·콘솔 확인 완료 시 |
+| **전 플랫폼 서비스 문구·용어·안내 정합성 및 `/about` 기기별 우선 안내** | 한국어·영어 전 채널 사용자 및 `/about` 방문자 (`10. 언어·접근성·상태 안내` · `3. 계정·기기 연결` · `5. 함께`) | 공통 필수(표준 용어·어조·매체 대칭) / 플랫폼 특화(기기별 스토어 첫 선택) | `main` `ab7b638` 전수 대조에서 ① 전 플랫폼 한국어 `보관 카드`(`복구 카드` 위반)·`복구 코드` 혼용, ② Android·가이드 `"함께 화면"` 잔존 및 영문 `Also share in Together`·`Share to Together` 불일치, ③ Apple `함께` 책 이야기 `나도 봤어요` 오표기, ④ Windows 영어 모드 한국어 토스트 16곳 하드코딩, ⑤ Web `/me/report`·`/offline` 합쇼체 혼용 및 영문 Title Case(`About Service`, `Leave Opinion` 등), ⑥ Web `/about`의 데스크톱 웹 우선 배치 및 Linux/ChromeOS 배너 `"홈 화면에 추가"` 오표기 확인. [변경안](changes/ux-copy-and-content-alignment-2026-12-06.md) | **추가 반영 필요**. 제품 기획이 한·영 확정 문구표와 상시 점검 기준을 수립했고 본부가 플랫폼별 실행 카드로 배분한다. | 제품 기획 [#259](https://github.com/chawon/ott/issues/259) · [#258](https://github.com/chawon/ott/issues/258) · Web·Android·Apple·Windows·확장 담당 | 전 플랫폼 라이브 화면 반칙 용어·하드코딩 토스트 0건 및 KO/EN `/about` 기기별 첫 선택 반영 확인 시 |
 
 ---
 
