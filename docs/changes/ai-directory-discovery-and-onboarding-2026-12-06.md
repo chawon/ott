@@ -33,6 +33,7 @@
 - **확인 시나리오와 기대 결과**:
   - ① **디렉터리 경유 완전 신규 방문자**: ottline을 처음 접한 상태에서 외부 AI 연결 화면 진입 → `새 타임라인 만들고 바로 연결하기` 선택 → 코드 입력 없이 연결 완료 및 브라우저에 새 타임라인 세션 생성 → 첫 조회에서 `첫 기록 남기러 가기` 안내 노출 → 클릭해 첫 작품 기록 후 재조회 시 해당 작품 반영 확인
   - ② **같은 브라우저 기존 사용자 (로컬 전용 포함)**: 이미 웹/PWA에서 3편을 기록한 브라우저로 승인 화면 진입 → `이 브라우저의 내 타임라인(3편) 바로 연결하기` 노출 → 코드 수동 입력 없이 승인 완료 및 3편 정상 조회 확인
+  - 모바일 AI 앱에서 승인한 뒤 첫 기록 링크가 외부 브라우저나 설치 앱을 열면 그곳에서도 같은 타임라인임을 확인한다. 확인하기 어려우면 다른 기기 코드 또는 1회 복구 카드로 원래 계정을 연결한 뒤 저장을 안내한다. 실제 한 편을 남기고 AI에서 재조회해 확인된 기기 조합을 기록한다.
   - ③ **모바일·데스크톱 앱 기존 사용자**: 다른 기기의 `기록 연결 코드` 입력 영역을 펼쳐 기존 8자리 코드로 연결 성공 확인
   - ④ **AI 클라이언트 연결**. 실제 Claude 환경에서 공용 주소로 승인하고, 액세스 토큰 만료 뒤 갱신해 다시 조회한다. 연결 해제 뒤 조회와 갱신이 모두 거절되는지 확인한다. 다른 클라이언트는 지원을 확인한 환경별로 기록한다.
   - ⑤ **ChatGPT 제출판 회귀**. Web `bf35c34` · API `6c174df`를 기준으로 `/chatgpt/mcp`, OAuth 발견·승인·거부·등록된 반환 주소, 심사자 로그인, 도구 입력 5개(`limit`, `ott`, `sort`, `status`, `type`), 기본 읽기 결과와 위젯 리소스 URI를 대조한다. [제출 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
@@ -47,6 +48,8 @@
     1. **발견 → 신규 연결**. 확인 가능한 출처별로 승인 화면에 도달한 고유 방문자 중 새 계정을 만들고 실제로 연결까지 마친 방문자의 비율을 집계한다. 유입 출처를 알 수 없으면 `unknown`으로 집계한다. 디렉터리 이름과 사용하는 AI 클라이언트는 별도 항목이다.
     2. **신규 연결 → 첫 기록**. 새로 연결된 계정 중 7일 관찰이 끝난 계정을 분모로, 연결 후 7일 안에 ottline에서 실제로 첫 기록을 저장한 계정을 분자로 삼는다. `first_log_create`는 동기화가 확인된 첫 저장을 계정당 한 번만 센다. 링크 클릭과 복사는 별도로 집계한다.
     3. **채널별 재사용**. 확인된 AI 클라이언트별로 연결 계정 수와 연결 7일 이후 재조회한 계정 수를 집계한다. 출처 태그·공개 링크·분석 이벤트에 기록 내용, 계정·기기 식별자, 연결 코드, 토큰을 담지 않는다. [측정 기준](../marketing-operations.md)
+  - **연결 당시 기록을 기준으로 한 집계**. 활성 기록이 1편 이상인 기존 계정은 연결 → 실제 조회 → 7일 이후 재조회를 집계한다. 이번 경로에서 새로 만들어 0편으로 연결된 계정은 연결 → 귀환 방문 → 7일 내 첫 저장 → 저장 후 재조회를 집계한다. 이미 존재하던 0편 계정과 재연결은 신규 생성 분모에서 제외한다.
+  - **귀환 링크**. 디렉터리 소개·텍스트·위젯의 사용자 이동 링크에는 사전에 정한 `utm_source`, `utm_medium`(`ai_directory` 또는 `ai_connector`), `utm_campaign`을 쓴다. 알려진 출처는 `claude`, `mcp_registry` 등 고정값으로 표시하고, 여러 앱에서 쓰는 공용 위젯은 `mcp_widget`으로만 표시한다. API와 마케팅이 새 AI 출처와 카탈로그를 구분해 `Referer`가 비어 있어도 알려진 캠페인을 집계하는지 확인한다. [출처 분류](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java)
 
 - **담당 및 카드 구조**:
   - **기획 담당**: 제품 기획 담당 ([#240](https://github.com/chawon/ott/issues/240))
@@ -71,6 +74,8 @@
 | **오픈 카탈로그** | AI 도구 탐색, 큐레이터의 소개·검색 | 코드 없이 시작하는 한·영 영화·시리즈·책 타임라인 | 공식 Registry에 원격 서버를 등록하고 Glama의 색인 및 Smithery·MCP.so의 공개 목록을 각각 확인한다. Perplexity·Grok·Le Chat·Raycast는 별도 실연결 결과를 기록한다. [원격 서버 등록](https://modelcontextprotocol.io/registry/remote-servers) · [#243](https://github.com/chawon/ott/issues/243) |
 | **Google Gemini Connected Apps** | Gemini에서 개인 감상 기록으로 대화하려는 사용자 | 내 기록을 바탕으로 다음 작품 고르기 | 마케팅이 프리뷰·계정 자격, 콘솔 접근, 시험·게시 가능 범위를 확인한다. `내 공간`의 질문 복사도 제공한다. [Google 프리뷰](https://developers.google.com/connected-apps) · [등록 절차](https://developers.google.com/connected-apps/gpc/perform-the-steps) · [#226](https://github.com/chawon/ott/issues/226) |
 
+한국어 목록에는 `ottline (오티티라인)`을 병기하고, 사용자가 저장할 작품을 ottline에서 직접 고른다고 안내한다. 영화·시리즈 예시는 ‘최고예요·볼만해요·아쉬워요’, 책 예시는 ‘인생책·무난해요·아쉬워요’를 쓴다. Claude는 실연결을 확인하면 커스텀 연결 방법부터 안내할 수 있다. 공식 디렉터리 표기는 공개 주소를 확인한 뒤 반영한다. [한글 검색어 #187](https://github.com/chawon/ott/issues/187) · [마케팅 검토](https://github.com/chawon/ott/pull/241#issuecomment-7450537293)
+
 ---
 
 ## 3. 공통 계약 및 화면 흐름
@@ -83,6 +88,8 @@
 ### 3-2. 공용 승인 화면의 세 가지 연결 방법
 
 외부 AI에서 연결 화면이 열렸을 때 브라우저 상태에 따라 우선순위를 다르게 보여 준다.
+
+로컬 기록 확인은 ottline의 공용 연결 화면에서 사용자가 선택한 브라우저에 한정한다. 심사에 제출한 OAuth [무스크립트 승인 경로](../../apps/web/app/chatgpt/oauth/authorize/route.ts)의 CSP와 등록된 반환 주소를 보존한다. 다른 브라우저·설치 앱으로 돌아갈 때 계정이나 기기를 증명하는 값을 공개 링크 및 분석 태그에 싣지 않는다.
 
 1. **상태 A — 현재 브라우저에 이미 ottline 기록(또는 활성 계정)이 있는 경우**:
    - 주 행동은 **`이 브라우저의 내 타임라인 바로 연결하기`**다. 현재 브라우저의 활성 기기와 실제 확인한 기록 수를 사용한다.
@@ -103,8 +110,8 @@
 | **승인 화면 — 현재 브라우저 바로 연결** | `이 브라우저의 내 타임라인 바로 연결하기`<br>*(보조: `이 기기에 남긴 기록을 코드 입력 없이 바로 이어서 보여줘요.`)* | `Connect my timeline from this browser`<br>*(Sub: `Use the records saved in this browser without entering a code.`)* | 기존 웹/PWA 사용자의 코드 탐색 이탈 제거 |
 | **승인 화면 — 처음 온 방문자 시작** | `새 타임라인 만들고 바로 연결하기`<br>*(보조: `ottline이 처음이어도 괜찮아요. 연결한 뒤 영화·책을 하나씩 채워 갈 수 있어요.`)* | `Start a new timeline and connect`<br>*(Sub: `New to ottline? Connect now and add movies, series, and books whenever you’re ready.`)* | 외부 디렉터리에서 걸려든 신규 방문자 무마찰 전환 |
 | **승인 화면 — 타 기기 코드 보유** | `다른 기기에 쓰던 기록 연결 코드가 있어요` | `I have a record connection code from another device` | 모바일·데스크톱 네이티브 앱 사용자 연결 유지 |
-| **권한이 유효하고 조건 없는 조회로 확인한 빈 타임라인** | `아직 남긴 기록이 없어요. ottline에 영화나 책 한 편을 기록해 보세요.`<br>`첫 기록 남기러 가기` | `Your timeline is empty. Add a movie or book in ottline.`<br>`Add your first record` | ottline에서 저장한 뒤 같은 타임라인을 다시 조회해 작품을 확인한다. |
-| **위젯·텍스트에서 돌아가기** | `ottline에서 기록 남기기` | `Add a record in ottline` | 브라우저에서 현재 타임라인의 기록 화면을 연다. 검색 결과 0건, 추가 동의(`403`), 재연결(`401`)은 각각 그 사유와 다음 행동을 보여 준다. |
+| **권한이 유효하고 조건 없는 조회로 확인한 빈 타임라인** | `아직 남긴 기록이 없어요. ottline에 영화나 책 한 편을 기록해 보세요.`<br>`첫 기록 남기러 가기` | `Your timeline is empty. You can log a movie or book in ottline.`<br>`Leave your first record` | ottline에서 저장한 뒤 같은 타임라인을 다시 조회해 작품을 확인한다. |
+| **위젯·텍스트에서 돌아가기** | `ottline에서 기록 남기기` | `Open ottline to leave a record` | 브라우저에서 현재 타임라인의 기록 화면을 연다. 검색 결과 0건, 추가 동의(`403`), 재연결(`401`)은 각각 그 사유와 다음 행동을 보여 준다. |
 | **앱/웹 `내 공간` 섹션 제목** | `AI와 내 타임라인 연결하기` | `Use your timeline with AI` | `MCP` 같은 개발 용어 대신 사용자 효용 중심으로 표현 |
 
 ### 3-4. 검토한 대안과 결정 근거
