@@ -12,6 +12,10 @@ public sealed class OttlineRepository : IDisposable
 {
     public const string LocalResetSuppressedKey = "local_reset_suppressed";
     public const string AuthRevokedReconnectPendingKey = "auth_revoked_reconnect_pending";
+    public const string VaultReadDeferredKey = "vault_read_deferred";
+
+    public bool IsVaultReadDeferred =>
+        string.Equals(_db.GetAppSetting(VaultReadDeferredKey), "1", StringComparison.Ordinal);
 
     private readonly OttlineDatabase _db;
     private readonly OttlineApiClient _api;
@@ -164,6 +168,70 @@ public sealed class OttlineRepository : IDisposable
         PersistVaultFromSettings(_db.LoadSettings());
     }
 
+    private DeviceVaultReadOutcome TryResolveVaultBeforeAuth()
+    {
+        var settings = _db.LoadSettings();
+        var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
+        if (Guid.TryParse(settings.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            return DeviceVaultReadOutcome.Found;
+        }
+
+        if (string.Equals(_db.GetAppSetting(LocalResetSuppressedKey), "1", StringComparison.Ordinal))
+        {
+            if (_db.GetAllLogs().Count == 0 && _db.GetPendingOutbox().Count == 0)
+            {
+                return DeviceVaultReadOutcome.NotFound;
+            }
+
+            // User intentionally created new local records after an explicit local reset.
+            // Ensure any stale vault entry is deleted before clearing suppression and registering anew.
+            if (!_vault.DeleteLocalDeviceCredential())
+            {
+                _db.SetAppSetting(VaultReadDeferredKey, "1");
+                return DeviceVaultReadOutcome.ReadFailed;
+            }
+            _db.SetAppSetting(LocalResetSuppressedKey, null);
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            return DeviceVaultReadOutcome.NotFound;
+        }
+
+        var probe = _vault.ProbeLocalDeviceCredential();
+        if (probe.Outcome == DeviceVaultReadOutcome.ReadFailed)
+        {
+            _db.SetAppSetting(VaultReadDeferredKey, "1");
+            return DeviceVaultReadOutcome.ReadFailed;
+        }
+
+        if (probe.Outcome == DeviceVaultReadOutcome.Found && probe.Record != null)
+        {
+            var restoredUserId = probe.Record.UserId.Trim();
+            var restoredDeviceId = probe.Record.DeviceId.Trim();
+            var restoredCode = string.IsNullOrWhiteSpace(probe.Record.PairingCode) ? null : probe.Record.PairingCode.Trim();
+
+            var restored = settings with
+            {
+                UserId = restoredUserId,
+                DeviceId = restoredDeviceId,
+                AuthToken = null,
+                RecoveryCode = restoredCode,
+                LastSyncCursor = null,
+                LastSyncedAt = null,
+                HasCompletedBrowserHandoff = true,
+                HasDismissedMigrationBanner = true
+            };
+            _db.SaveSettings(restored);
+            _db.SetAppSetting(SyncForceFullPullKey(restoredUserId), "1");
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            RefreshApiConfiguration(restored);
+            return DeviceVaultReadOutcome.Found;
+        }
+
+        _db.SetAppSetting(VaultReadDeferredKey, null);
+        return DeviceVaultReadOutcome.NotFound;
+    }
+
     private void InitializeOrRestoreDeviceSession()
     {
         var settings = _db.LoadSettings();
@@ -173,6 +241,7 @@ public sealed class OttlineRepository : IDisposable
         if (Guid.TryParse(settings.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId))
         {
             _db.SetAppSetting(LocalResetSuppressedKey, null);
+            _db.SetAppSetting(VaultReadDeferredKey, null);
             var normalized = string.Equals(settings.DeviceId, effectiveDeviceId, StringComparison.Ordinal)
                 ? settings
                 : settings with { DeviceId = effectiveDeviceId };
@@ -193,38 +262,12 @@ public sealed class OttlineRepository : IDisposable
             return;
         }
 
-        // Never overwrite unlinked local logs or queued edits silently.
-        if (_db.GetAllLogs().Count > 0 || _db.GetPendingOutbox().Count > 0)
+        // Case B: Unlinked local DB on same PC & same Windows user.
+        // Always probe when DB is empty OR when a prior vault read failed and buffered local edits.
+        if (IsVaultReadDeferred || (_db.GetAllLogs().Count == 0 && _db.GetPendingOutbox().Count == 0))
         {
-            return;
+            TryResolveVaultBeforeAuth();
         }
-
-        // Case B: Empty local DB on same PC & same Windows user — restore silently from device-local vault.
-        var vaultRec = _vault.ReadLocalDeviceCredential();
-        if (vaultRec == null
-            || !Guid.TryParse(vaultRec.UserId, out _)
-            || !Guid.TryParse(vaultRec.DeviceId, out _))
-        {
-            return;
-        }
-
-        var restoredUserId = vaultRec.UserId.Trim();
-        var restoredDeviceId = vaultRec.DeviceId.Trim();
-        var restoredCode = string.IsNullOrWhiteSpace(vaultRec.PairingCode) ? null : vaultRec.PairingCode.Trim();
-
-        var restored = settings with
-        {
-            UserId = restoredUserId,
-            DeviceId = restoredDeviceId,
-            AuthToken = null,
-            RecoveryCode = restoredCode,
-            LastSyncCursor = null,
-            LastSyncedAt = null,
-            HasCompletedBrowserHandoff = true,
-            HasDismissedMigrationBanner = true
-        };
-        _db.SaveSettings(restored);
-        _db.SetAppSetting(SyncForceFullPullKey(restoredUserId), "1");
     }
 
     public string? GetSavedReconnectPairingCode()
@@ -1174,8 +1217,17 @@ public sealed class OttlineRepository : IDisposable
             return;
         }
 
+        var vaultOutcome = TryResolveVaultBeforeAuth();
         var s = _db.LoadSettings();
         RefreshApiConfiguration(s);
+
+        if (vaultOutcome == DeviceVaultReadOutcome.ReadFailed)
+        {
+            // Never register a new anonymous account or overwrite an existing vault credential
+            // when Windows Credential Manager is temporarily unreadable.
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(s.UserId) && Guid.TryParse(s.DeviceId, out _))
         {
             PersistVaultFromSettings(s);
@@ -1186,6 +1238,7 @@ public sealed class OttlineRepository : IDisposable
         if (registered.HasValue)
         {
             _db.SetAppSetting(LocalResetSuppressedKey, null);
+            _db.SetAppSetting(VaultReadDeferredKey, null);
             var updated = UpdateSettings(cur => cur with
             {
                 UserId = registered.Value.UserId,
@@ -1409,11 +1462,6 @@ public sealed class OttlineRepository : IDisposable
             extraOutbox: discussionOutbox,
             preserveExistingSpoiler: !spoiler.HasValue
         );
-
-        if (string.Equals(_db.GetAppSetting(LocalResetSuppressedKey), "1", StringComparison.Ordinal))
-        {
-            _db.SetAppSetting(LocalResetSuppressedKey, null);
-        }
 
         if (existing == null)
         {
@@ -1639,6 +1687,11 @@ public sealed class OttlineRepository : IDisposable
             ct: ct,
             localTitleResolver: id => _db.GetTitle(id)
         ).ConfigureAwait(false);
+
+        if (!fullPull.HasServerTime)
+        {
+            return (null, false);
+        }
 
         var enqueuedAny = false;
         foreach (var snapshotLocal in recoveryCandidates)
@@ -1978,12 +2031,27 @@ public sealed class OttlineRepository : IDisposable
 
             var initialPending = _db.GetPendingOutbox();
 
-            if (initialPending.Count > 0 &&
-                (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(settings.DeviceId, out _)))
+            if (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(ResolveEffectiveDeviceId(settings), out _))
             {
-                await EnsureRegisteredAsync(ct).ConfigureAwait(false);
+                var vaultOutcome = TryResolveVaultBeforeAuth();
                 RefreshApiConfiguration();
                 settings = GetSettings();
+
+                if (vaultOutcome == DeviceVaultReadOutcome.ReadFailed)
+                {
+                    return (false, isEn
+                        ? $"Kept on this device (waiting to verify credentials, {initialPending.Count} pending)"
+                        : $"오프라인 보관 중 (자격 증명 확인 대기 {initialPending.Count}건)");
+                }
+
+                if (vaultOutcome == DeviceVaultReadOutcome.NotFound
+                    && initialPending.Count > 0
+                    && (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(settings.DeviceId, out _)))
+                {
+                    await EnsureRegisteredAsync(ct).ConfigureAwait(false);
+                    RefreshApiConfiguration();
+                    settings = GetSettings();
+                }
             }
 
             var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
@@ -1998,20 +2066,29 @@ public sealed class OttlineRepository : IDisposable
             }
 
             var userId = settings.UserId!.Trim();
+            var forceFullPullKey = SyncForceFullPullKey(userId);
+            var reconnectSyncKey = ReconnectSyncPendingKey(userId);
+            var persistedForceFullPull = !string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
+            var isReconnectPendingSync = string.Equals(_db.GetAppSetting(reconnectSyncKey), "1", StringComparison.Ordinal);
+            var wasEmptyDbAtSyncStart = _db.GetAllLogs().Count == 0;
+
             SyncPullResult? initialRecoveryPull = null;
             var recoveryEnqueuedAny = false;
-            try
+            if (!persistedForceFullPull && !isReconnectPendingSync)
             {
-                (initialRecoveryPull, recoveryEnqueuedAny) = await RunOneTimeSyncPushV2RecoveryIfNeededAsync(userId, ct).ConfigureAwait(false);
-            }
-            catch (OttlineUnauthorizedException)
-            {
-                MarkDeviceRevoked(userId, effectiveDeviceId);
-                return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
-            }
-            catch
-            {
-                return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                try
+                {
+                    (initialRecoveryPull, recoveryEnqueuedAny) = await RunOneTimeSyncPushV2RecoveryIfNeededAsync(userId, ct).ConfigureAwait(false);
+                }
+                catch (OttlineUnauthorizedException)
+                {
+                    MarkDeviceRevoked(userId, effectiveDeviceId);
+                    return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                }
+                catch
+                {
+                    return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                }
             }
 
             // Self-heal any active pending/failed rows left without an outbox entry (e.g. crash before fix).
@@ -2027,9 +2104,6 @@ public sealed class OttlineRepository : IDisposable
                 .ToList();
             var discussionEvents = pending.Where(e => e.Type == "CREATE_DISCUSSION").ToList();
             var reactionEvents = pending.Where(e => e.Type == "TOGGLE_REACTION").ToList();
-
-            var forceFullPullKey = SyncForceFullPullKey(userId);
-            var persistedForceFullPull = !string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
 
             var pushedCount = 0;
             var hadPushFailure = false;
@@ -2147,12 +2221,18 @@ public sealed class OttlineRepository : IDisposable
             {
                 settings = GetSettings();
                 var requireFullPull = persistedForceFullPull
+                                      || isReconnectPendingSync
                                       || stalePendingPullPairs.Count > 0
                                       || (initialRecoveryPull != null && (activePushEvents.Count > 0 || recoveryEnqueuedAny))
+                                      || wasEmptyDbAtSyncStart
                                       || _db.GetAllLogs().Count == 0;
 
                 SyncPullResult pullRes;
-                if (initialRecoveryPull != null && activePushEvents.Count == 0 && !recoveryEnqueuedAny && !requireFullPull)
+                if (initialRecoveryPull != null
+                    && initialRecoveryPull.HasServerTime
+                    && activePushEvents.Count == 0
+                    && !recoveryEnqueuedAny
+                    && !requireFullPull)
                 {
                     pullRes = initialRecoveryPull;
                 }
@@ -2195,11 +2275,6 @@ public sealed class OttlineRepository : IDisposable
                     return (false, $"충돌 기록 서버 확인 대기 중 (대기 {unresolvedCount}건)");
                 }
 
-                if (pullRes.HasServerTime && (persistedForceFullPull || stalePendingPullPairs.Count > 0))
-                {
-                    _db.SetAppSetting(forceFullPullKey, null);
-                }
-
                 var nonLogOk = await ReplayNonLogOutboxEventsAsync(discussionEvents, reactionEvents, ct).ConfigureAwait(false);
                 if (!nonLogOk)
                 {
@@ -2226,11 +2301,74 @@ public sealed class OttlineRepository : IDisposable
                     RecordConnectedDeviceCount(userId, linkedDevices.Count);
                 }
 
+                var remainingCount = _db.GetPendingOutbox().Count;
+                var allEditsSynced = !hadPushFailure && remainingCount == 0;
+                var hasValidServerTime = pullRes.HasServerTime
+                                         && SyncIdNormalizer.IsValidServerTimestamp(pullRes.ServerCursor);
+                var inFullPullRecovery = persistedForceFullPull || isReconnectPendingSync || wasEmptyDbAtSyncStart;
                 var nowIso = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-                var syncedSettings = UpdateSettings(s => s with
+
+                if (inFullPullRecovery)
                 {
-                    LastSyncCursor = pullRes.HasServerTime ? pullRes.ServerCursor : s.LastSyncCursor,
-                    LastSyncedAt = nowIso,
+                    var recoveryCompleted = requireFullPull && allEditsSynced && hasValidServerTime;
+                    if (recoveryCompleted)
+                    {
+                        _db.SetAppSetting(forceFullPullKey, null);
+                        _db.SetAppSetting(reconnectSyncKey, null);
+                    }
+                    else
+                    {
+                        // Keep full-pull requirement active until ALL pending/rejected edits are accepted
+                        // AND a subsequent since=null full pull returns a valid ISO-8601 serverTime.
+                        _db.SetAppSetting(forceFullPullKey, "1");
+                        if (isReconnectPendingSync)
+                        {
+                            _db.SetAppSetting(reconnectSyncKey, "1");
+                        }
+                    }
+
+                    var syncedSettings = UpdateSettings(s => s with
+                    {
+                        LastSyncCursor = recoveryCompleted ? pullRes.ServerCursor : s.LastSyncCursor,
+                        LastSyncedAt = recoveryCompleted ? nowIso : s.LastSyncedAt,
+                        DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
+                            ? remoteProfile.DisplayName
+                            : s.DisplayName,
+                        AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
+                            ? remoteProfile.AvatarPreset
+                            : s.AvatarPreset,
+                        RecoveryCode = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.RecoveryCode)
+                            ? remoteProfile.RecoveryCode
+                            : s.RecoveryCode
+                    });
+                    PersistVaultFromSettings(syncedSettings);
+
+                    if (!recoveryCompleted)
+                    {
+                        if (!allEditsSynced)
+                        {
+                            return (false, $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+                        }
+                        return (false, isEn ? "Waiting to confirm sync timestamp" : "동기화 기준 시각 확인 대기 중");
+                    }
+
+                    var recoveryKey = SyncPushV2RecoveryKey(userId);
+                    if (string.IsNullOrWhiteSpace(_db.GetAppSetting(recoveryKey)))
+                    {
+                        _db.SetAppSetting(recoveryKey, nowIso);
+                    }
+                    return (true, $"동기화 완료 (반영 {pushedCount + pullRes.UpsertedLogs.Count}건)");
+                }
+
+                if (hasValidServerTime && stalePendingPullPairs.Count > 0)
+                {
+                    _db.SetAppSetting(forceFullPullKey, null);
+                }
+
+                var incrementalSettings = UpdateSettings(s => s with
+                {
+                    LastSyncCursor = hasValidServerTime ? pullRes.ServerCursor : s.LastSyncCursor,
+                    LastSyncedAt = hasValidServerTime ? nowIso : s.LastSyncedAt,
                     DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
                         ? remoteProfile.DisplayName
                         : s.DisplayName,
@@ -2241,13 +2379,11 @@ public sealed class OttlineRepository : IDisposable
                         ? remoteProfile.RecoveryCode
                         : s.RecoveryCode
                 });
-                PersistVaultFromSettings(syncedSettings);
+                PersistVaultFromSettings(incrementalSettings);
 
-                var remainingCount = _db.GetPendingOutbox().Count;
-                var fullPullCleared = string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
-                if (!hadPushFailure && remainingCount == 0 && pullRes.HasServerTime && fullPullCleared)
+                if (!hasValidServerTime)
                 {
-                    _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
+                    return (false, isEn ? "Waiting to confirm sync timestamp" : "동기화 기준 시각 확인 대기 중");
                 }
 
                 if (!hadPushFailure)
@@ -2269,7 +2405,7 @@ public sealed class OttlineRepository : IDisposable
             }
             catch
             {
-                if (stalePendingPullPairs.Count > 0 || persistedForceFullPull)
+                if (stalePendingPullPairs.Count > 0 || persistedForceFullPull || isReconnectPendingSync)
                 {
                     return (false, $"충돌 해소 재시도 대기 중 (대기 {_db.GetPendingOutbox().Count}건)");
                 }

@@ -664,10 +664,10 @@ public sealed class OttlineApiClient : IDisposable
 
         var explicitCursor = GetNullableString(root, "serverTime")
                              ?? GetNullableString(root, "cursor");
-        var hasServerTime = !string.IsNullOrWhiteSpace(explicitCursor);
+        var hasServerTime = SyncIdNormalizer.IsValidServerTimestamp(explicitCursor);
         var cursor = hasServerTime
             ? explicitCursor!.Trim()
-            : DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            : string.Empty;
         var hasMore = root.TryGetProperty("hasMore", out var hm) && hm.ValueKind == JsonValueKind.True;
 
         return new SyncPullResult(logs, cursor, hasMore, pulledTitles, deletedLogs, HasServerTime: hasServerTime);

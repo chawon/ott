@@ -3756,20 +3756,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        var registered = await _repo.Api.RegisterDeviceAsync();
-        if (registered.HasValue)
+        await _repo.EnsureRegisteredAsync();
+        _settings = _repo.GetSettings();
+        if (_repo.IsVaultReadDeferred)
         {
-            _repo.UpdateSettings(s => s with
-            {
-                UserId = registered.Value.UserId,
-                DeviceId = registered.Value.DeviceId,
-                AuthToken = null,
-                RecoveryCode = registered.Value.Code,
-                RecoveryCodeIssuedAt = registered.Value.IssuedAt
-            });
-            _repo.SyncVaultFromCurrentSettings();
+            RefreshLocalState();
+            ShowToast(IsEnglishLocale
+                ? "Verifying your saved PC credentials. Please try again in a moment."
+                : "이 PC에 보관된 연결 정보를 확인하고 있어요. 잠시 후 다시 시도해 주세요.");
+            return;
         }
-        else if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
+        if (string.IsNullOrWhiteSpace(_settings.RecoveryCode) && !HasConnectedServerAccount)
         {
             var localCode = $"OTTL-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
             _repo.UpdateSettings(s => s with

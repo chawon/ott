@@ -323,7 +323,17 @@ public sealed class DeviceReinstallRecoveryTests
                     }));
                 }
 
-                // Second pull returns valid serverTime -> clears pendingFullPull & advances cursor
+                // Second pull returns an invalid non-date serverTime string -> MUST NOT save as cursor or clear pendingFullPull
+                if (pullAttempt == 2)
+                {
+                    return Task.FromResult(JsonResponse(new
+                    {
+                        serverTime = "not-a-timestamp",
+                        changes = new { titles = Array.Empty<object>(), logs = Array.Empty<object>() }
+                    }));
+                }
+
+                // Third pull returns valid ISO-8601 serverTime -> clears pendingFullPull & advances cursor
                 return Task.FromResult(JsonResponse(new
                 {
                     serverTime = "2026-12-06T09:00:00.000Z",
@@ -364,18 +374,24 @@ public sealed class DeviceReinstallRecoveryTests
             Assert.True(restored.HasCompletedBrowserHandoff);
             Assert.Equal("1", db.GetAppSetting($"sync_force_full_pull:{userId}"));
 
-            // Sync #1: since=null full pull restores log + history, but missing serverTime keeps pendingFullPull="1"
+            // Sync #1: since=null full pull restores log + history, but missing serverTime keeps pendingFullPull="1" and returns false
             var (ok1, _) = await repo.SyncAllAsync();
-            Assert.True(ok1);
+            Assert.False(ok1);
             Assert.Single(repo.GetAllLogs());
             Assert.Equal("재설치 복원 테스트", repo.GetAllLogs()[0].Note);
             Assert.NotEmpty(repo.GetHistoryForTitle(serverTitleId));
             Assert.Null(repo.GetSettings().LastSyncCursor);
             Assert.Equal("1", db.GetAppSetting($"sync_force_full_pull:{userId}"));
 
-            // Sync #2: still uses since=null full pull because pendingFullPull remained set, then commits serverTime
+            // Sync #2: invalid non-date serverTime ("not-a-timestamp") MUST NOT be saved to LastSyncCursor or clear pendingFullPull
             var (ok2, _) = await repo.SyncAllAsync();
-            Assert.True(ok2);
+            Assert.False(ok2);
+            Assert.Null(repo.GetSettings().LastSyncCursor);
+            Assert.Equal("1", db.GetAppSetting($"sync_force_full_pull:{userId}"));
+
+            // Sync #3: still uses since=null full pull because pendingFullPull remained set, then commits valid ISO-8601 serverTime
+            var (ok3, _) = await repo.SyncAllAsync();
+            Assert.True(ok3);
             Assert.Equal("2026-12-06T09:00:00.000Z", repo.GetSettings().LastSyncCursor);
             Assert.Null(db.GetAppSetting($"sync_force_full_pull:{userId}"));
 
@@ -383,9 +399,18 @@ public sealed class DeviceReinstallRecoveryTests
                 .Where(r => r.Method == HttpMethod.Get && r.PathAndQuery.StartsWith("/api/sync/pull", StringComparison.Ordinal))
                 .Select(r => r.PathAndQuery)
                 .ToList();
-            Assert.Equal(2, pullPaths.Count);
+            Assert.Equal(3, pullPaths.Count);
             Assert.All(pullPaths, p => Assert.Equal("/api/sync/pull", p));
             Assert.DoesNotContain(handler.Requests, r => r.PathAndQuery == "/api/auth/register");
+
+            // Unit check on strict ISO-8601 server timestamp validation (including Java 9-digit nanoseconds)
+            Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00Z"));
+            Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00.123456789Z"));
+            Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T18:00:00+09:00"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp("not-a-timestamp"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-13-45T00:00:00Z"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp(""));
         }
         finally
         {
@@ -1053,6 +1078,312 @@ public sealed class DeviceReinstallRecoveryTests
             Assert.False(repo.HasPendingDeviceRecovery);
             Assert.Equal("2026-12-06T13:00:05.000Z", repo.GetSettings().LastSyncCursor);
             Assert.Equal(2, repo.GetAllLogs().Count);
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task TransientVaultReadFailure_PreservesOriginalVault_BuffersLocalEdits_AndSyncsToOriginalAccountOnceReadable()
+    {
+        var origUserId = "88888888-1111-4222-8333-444444444444";
+        var origDeviceId = "aaaaaaaa-1111-4222-8333-555555555555";
+        var origCode = "ORIG9999";
+        var serverTitleId = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+        var serverLogId = "99999999-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+        // Variant A: Transient read failure at startup + first sync, recovers within same session
+        var vaultA = new InMemoryDeviceVaultStore();
+        Assert.True(vaultA.WriteLocalDeviceCredential(origUserId, origDeviceId, origCode));
+        vaultA.FailNextReadsCount = 2; // Fails startup read AND first SyncAllAsync probe
+
+        var pushedUserIdsA = new List<string>();
+        var handlerA = new StubHttpHandler((req, body, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Post && path == "/api/auth/register")
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    userId = "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                    deviceId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                    pairingCode = "ORPHAN00"
+                }));
+            }
+            if (req.Method == HttpMethod.Post && path == "/api/sync/push")
+            {
+                if (req.Headers.TryGetValues("X-User-Id", out var uVals))
+                {
+                    pushedUserIdsA.Add(uVals.First());
+                }
+                using var doc = JsonDocument.Parse(body ?? "{}");
+                var accepted = doc.RootElement.GetProperty("changes").GetProperty("logs")
+                    .EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToList();
+                return Task.FromResult(JsonResponse(new
+                {
+                    accepted,
+                    rejected = Array.Empty<object>(),
+                    serverTime = "2026-12-06T14:00:00.000Z"
+                }));
+            }
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    serverTime = "2026-12-06T14:00:01.000Z",
+                    changes = new
+                    {
+                        titles = new[] { new { id = serverTitleId, type = "movie", name = "Existing Server Movie", year = 2023, provider = "tmdb", providerId = "777" } },
+                        logs = new[]
+                        {
+                            new
+                            {
+                                id = serverLogId,
+                                titleId = serverTitleId,
+                                status = "DONE",
+                                note = "원래 계정 서버 기록",
+                                watchedAt = "2026-12-01T12:00:00.000Z",
+                                createdAt = "2026-12-01T12:00:00.000Z",
+                                updatedAt = "2026-12-01T12:00:00.000Z",
+                                revision = 1,
+                                origin = "LOG"
+                            }
+                        }
+                    }
+                }));
+            }
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        var dbPathA = NewTempDbPath("vault_read_fail_a");
+        var dbPathB = NewTempDbPath("vault_read_fail_b");
+        try
+        {
+            var dbA = new OttlineDatabase(dbPathA);
+            dbA.SaveSettings(dbA.LoadSettings() with { BaseUrl = "https://mock.ottline.test" });
+
+            using (var repoA = new OttlineRepository(dbA, new OttlineApiClient(new HttpClient(handlerA)), vaultA))
+            {
+                Assert.True(repoA.IsVaultReadDeferred);
+                Assert.Null(repoA.GetSettings().UserId);
+
+                // User saves a local record while vault read failed
+                var draftTitle = TitleFallback.BuildManualVideoMetadata("Buffered During Vault Fail", TitleType.movie, 2026);
+                repoA.SaveLogLocalFirst(draftTitle, LogStatus.DONE, RecordFeeling.SATISFIED, "2026-12-06", note: "금고 실패 중 작성");
+                Assert.Equal(1, repoA.GetPendingOutboxCount());
+
+                // First sync while vault STILL fails -> MUST NOT call /register, MUST NOT overwrite vault!
+                var (syncFailOk, _) = await repoA.SyncAllAsync();
+                Assert.False(syncFailOk);
+                await repoA.EnsureRegisteredAsync();
+                Assert.DoesNotContain(handlerA.Requests, r => r.PathAndQuery == "/api/auth/register");
+                Assert.Equal(origUserId, vaultA.RawRecord!.UserId);
+                Assert.Equal(origDeviceId, vaultA.RawRecord.DeviceId);
+                Assert.Equal(1, repoA.GetPendingOutboxCount());
+
+                // Vault becomes readable again -> restores original account, pushes buffered edit to origUserId, runs since=null full pull
+                var (syncRecoveredOk, _) = await repoA.SyncAllAsync();
+                Assert.True(syncRecoveredOk);
+                Assert.False(repoA.IsVaultReadDeferred);
+                Assert.DoesNotContain(handlerA.Requests, r => r.PathAndQuery == "/api/auth/register");
+                Assert.Equal(origUserId, repoA.GetSettings().UserId);
+                Assert.Equal(origDeviceId, repoA.GetSettings().DeviceId);
+                Assert.Equal(origUserId, vaultA.RawRecord!.UserId);
+                Assert.Single(pushedUserIdsA);
+                Assert.Equal(origUserId, pushedUserIdsA[0]);
+                Assert.Equal(0, repoA.GetPendingOutboxCount());
+                Assert.Equal(2, repoA.GetAllLogs().Count);
+                Assert.Equal("2026-12-06T14:00:01.000Z", repoA.GetSettings().LastSyncCursor);
+            }
+
+            // Variant B: First startup read fails -> local edit saved -> app restarts when vault is readable -> restores & syncs to origUserId
+            var vaultB = new InMemoryDeviceVaultStore();
+            Assert.True(vaultB.WriteLocalDeviceCredential(origUserId, origDeviceId, origCode));
+            vaultB.FailNextReadsCount = 1; // Fails only startup #1 read
+
+            var dbB1 = new OttlineDatabase(dbPathB);
+            dbB1.SaveSettings(dbB1.LoadSettings() with { BaseUrl = "https://mock.ottline.test" });
+            using (var repoB1 = new OttlineRepository(dbB1, new OttlineApiClient(new HttpClient(handlerA)), vaultB))
+            {
+                Assert.True(repoB1.IsVaultReadDeferred);
+                repoB1.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("Restart Buffered Movie", TitleType.movie, 2026), LogStatus.DONE, null, "2026-12-06", note: "재시작 후 전송될 기록");
+            }
+
+            // App restart: vault is now readable -> binds buffered edit to original account without registering a new account
+            using (var repoB2 = new OttlineRepository(new OttlineDatabase(dbPathB), new OttlineApiClient(new HttpClient(handlerA)), vaultB))
+            {
+                Assert.False(repoB2.IsVaultReadDeferred);
+                Assert.Equal(origUserId, repoB2.GetSettings().UserId);
+                Assert.Equal(origDeviceId, repoB2.GetSettings().DeviceId);
+                Assert.Equal(1, repoB2.GetPendingOutboxCount());
+
+                var (restartSyncOk, _) = await repoB2.SyncAllAsync();
+                Assert.True(restartSyncOk);
+                Assert.DoesNotContain(handlerA.Requests, r => r.PathAndQuery == "/api/auth/register");
+                Assert.Equal(0, repoB2.GetPendingOutboxCount());
+                Assert.Equal(2, repoB2.GetAllLogs().Count);
+            }
+        }
+        finally
+        {
+            CleanupDb(dbPathA);
+            CleanupDb(dbPathB);
+        }
+    }
+
+    [Fact]
+    public async Task ReconnectOrRecovery_RejectedEditWithTitleMissing_RequiresPostPushFullPullWithValidServerTimeAcrossRetryAndRestart()
+    {
+        var userId = "aaaaaaaa-2222-4333-8444-555555555555";
+        var revokedDeviceId = "11111111-2222-4333-8444-000000000001";
+        var newDeviceId = "22222222-3333-4444-8555-000000000002";
+        var pairingCode = "RTRY2026";
+        var serverTitleId = "33333333-4444-4555-8666-000000000003";
+        var serverLogId = "44444444-5555-4666-8777-000000000004";
+
+        var vault = new InMemoryDeviceVaultStore();
+        Assert.True(vault.WriteLocalDeviceCredential(userId, revokedDeviceId, pairingCode));
+
+        var pairCalls = 0;
+        var rejectWithTitleMissing = true;
+        var pullServerTime = "2026-12-06T14:00:00.000Z";
+        var pullPaths = new List<string>();
+        var pushDevices = new List<string>();
+
+        var handler = new StubHttpHandler((req, body, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Post && path == "/api/auth/pair")
+            {
+                pairCalls++;
+                return Task.FromResult(JsonResponse(new { userId, deviceId = newDeviceId, pairingCode }));
+            }
+
+            var reqDevice = req.Headers.TryGetValues("X-Device-Id", out var vals) ? vals.FirstOrDefault() : null;
+            if (string.Equals(reqDevice, revokedDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
+
+            if (req.Method == HttpMethod.Post && path == "/api/sync/push")
+            {
+                if (!string.IsNullOrWhiteSpace(reqDevice)) pushDevices.Add(reqDevice);
+                using var doc = JsonDocument.Parse(body ?? "{}");
+                var ids = doc.RootElement.GetProperty("changes").GetProperty("logs")
+                    .EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToList();
+
+                if (rejectWithTitleMissing)
+                {
+                    return Task.FromResult(JsonResponse(new
+                    {
+                        accepted = Array.Empty<string>(),
+                        rejected = ids.Select(id => new { id, reason = "title_missing" }).ToArray(),
+                        serverTime = "2026-12-06T14:00:00.000Z"
+                    }));
+                }
+
+                return Task.FromResult(JsonResponse(new
+                {
+                    accepted = ids,
+                    rejected = Array.Empty<object>(),
+                    serverTime = "2026-12-06T14:05:00.000Z"
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                pullPaths.Add(path);
+                return Task.FromResult(JsonResponse(new
+                {
+                    serverTime = pullServerTime,
+                    changes = new
+                    {
+                        titles = new[] { new { id = serverTitleId, type = "movie", name = "Server Record", year = 2024, provider = "tmdb", providerId = "404" } },
+                        logs = new[]
+                        {
+                            new
+                            {
+                                id = serverLogId,
+                                titleId = serverTitleId,
+                                status = "DONE",
+                                note = "서버 기존 기록",
+                                watchedAt = "2026-12-01T12:00:00.000Z",
+                                createdAt = "2026-12-01T12:00:00.000Z",
+                                updatedAt = "2026-12-01T12:00:00.000Z",
+                                revision = 1,
+                                origin = "LOG"
+                            }
+                        }
+                    }
+                }));
+            }
+
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        var dbPath = NewTempDbPath("title_missing_full_pull");
+        try
+        {
+            var db1 = new OttlineDatabase(dbPath);
+            db1.SaveSettings(db1.LoadSettings() with { BaseUrl = "https://mock.ottline.test" });
+
+            using (var repo1 = new OttlineRepository(db1, new OttlineApiClient(new HttpClient(handler)), vault))
+            {
+                repo1.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("Rejected First Push", TitleType.movie, 2026), LogStatus.DONE, null, "2026-12-06", note: "재전송 후 풀풀 필요");
+
+                // 401 marks revoked
+                var (sync401, _) = await repo1.SyncAllAsync();
+                Assert.False(sync401);
+                Assert.True(repo1.IsRevokedReconnectPending);
+
+                // Attempt 1: pair succeeds (newDeviceId), push rejects with "title_missing", pull #1 succeeds with valid serverTime
+                // MUST NOT clear sync_force_full_pull or commit LastSyncCursor while rejected edit remains!
+                var attempt1 = await repo1.ConfirmRevokedDeviceReconnectAsync();
+                Assert.Equal(PairReconnectOutcome.PairedSyncPending, attempt1.Outcome);
+                Assert.False(attempt1.IsSuccess);
+                Assert.Equal(1, pairCalls);
+                Assert.Equal(newDeviceId, repo1.GetSettings().DeviceId);
+                Assert.Equal(1, repo1.GetPendingOutboxCount());
+                Assert.Null(repo1.GetSettings().LastSyncCursor);
+                Assert.Equal("1", db1.GetAppSetting($"sync_force_full_pull:{userId}"));
+                Assert.True(repo1.IsReconnectSyncPending);
+            }
+
+            // Simulate app restart before retrying: MUST keep newDeviceId and pending reconnect state
+            using (var repo2 = new OttlineRepository(new OttlineDatabase(dbPath), new OttlineApiClient(new HttpClient(handler)), vault))
+            {
+                Assert.Equal(newDeviceId, repo2.GetSettings().DeviceId);
+                Assert.False(repo2.IsRevokedReconnectPending);
+                Assert.True(repo2.IsReconnectSyncPending);
+                Assert.True(repo2.HasPendingDeviceRecovery);
+
+                // Attempt 2: Push now succeeds, pull #2 runs WITHOUT ?since=, but server returns invalid serverTime ("bad-clock")
+                rejectWithTitleMissing = false;
+                pullServerTime = "bad-clock";
+                var attempt2 = await repo2.ConfirmRevokedDeviceReconnectAsync();
+                Assert.Equal(PairReconnectOutcome.PairedSyncPending, attempt2.Outcome);
+                Assert.False(attempt2.IsSuccess);
+                Assert.Equal(1, pairCalls); // Never re-paired across retry or app restart
+                Assert.Equal(0, repo2.GetPendingOutboxCount());
+                Assert.Null(repo2.GetSettings().LastSyncCursor);
+                Assert.True(repo2.IsReconnectSyncPending);
+                Assert.Equal("/api/sync/pull", pullPaths[^1]); // Full pull without ?since=
+
+                // Attempt 3: Final post-push full pull returns valid ISO-8601 serverTime -> completes recovery!
+                pullServerTime = "2026-12-06T14:05:01.000Z";
+                var attempt3 = await repo2.ConfirmRevokedDeviceReconnectAsync();
+                Assert.Equal(PairReconnectOutcome.Paired, attempt3.Outcome);
+                Assert.True(attempt3.IsSuccess);
+                Assert.Equal(1, pairCalls);
+                Assert.False(repo2.IsReconnectSyncPending);
+                Assert.False(repo2.HasPendingDeviceRecovery);
+                Assert.Equal("2026-12-06T14:05:01.000Z", repo2.GetSettings().LastSyncCursor);
+                Assert.Equal(2, repo2.GetAllLogs().Count);
+                Assert.All(pullPaths, p => Assert.Equal("/api/sync/pull", p));
+                Assert.All(pushDevices, d => Assert.Equal(newDeviceId, d));
+            }
         }
         finally
         {

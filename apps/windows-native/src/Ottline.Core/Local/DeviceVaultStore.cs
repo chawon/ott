@@ -16,9 +16,22 @@ public sealed record DeviceVaultRecord(
     [property: JsonPropertyName("updatedAt")] string UpdatedAt
 );
 
+public enum DeviceVaultReadOutcome
+{
+    Found,
+    NotFound,
+    ReadFailed
+}
+
+public sealed record DeviceVaultReadResult(
+    DeviceVaultReadOutcome Outcome,
+    DeviceVaultRecord? Record = null
+);
+
 public interface IDeviceVaultStore
 {
-    DeviceVaultRecord? ReadLocalDeviceCredential();
+    DeviceVaultReadResult ProbeLocalDeviceCredential();
+    DeviceVaultRecord? ReadLocalDeviceCredential() => ProbeLocalDeviceCredential().Record;
     bool WriteLocalDeviceCredential(string userId, string deviceId, string? pairingCode);
     bool DeleteLocalDeviceCredential();
 }
@@ -35,6 +48,7 @@ public sealed class NullDeviceVaultStore : IDeviceVaultStore
     {
     }
 
+    public DeviceVaultReadResult ProbeLocalDeviceCredential() => new(DeviceVaultReadOutcome.NotFound);
     public DeviceVaultRecord? ReadLocalDeviceCredential() => null;
     public bool WriteLocalDeviceCredential(string userId, string deviceId, string? pairingCode) => false;
     public bool DeleteLocalDeviceCredential() => true;
@@ -51,6 +65,7 @@ public sealed class InMemoryDeviceVaultStore : IDeviceVaultStore
 
     public string CurrentUserScope { get; set; } = "S-1-5-21-TEST-USER-1";
     public bool ThrowOnRead { get; set; }
+    public int FailNextReadsCount { get; set; }
     public bool ThrowOnWrite { get; set; }
     public bool ThrowOnDelete { get; set; }
     public int WriteCount { get; private set; }
@@ -74,25 +89,38 @@ public sealed class InMemoryDeviceVaultStore : IDeviceVaultStore
         }
     }
 
-    public DeviceVaultRecord? ReadLocalDeviceCredential()
+    public DeviceVaultReadResult ProbeLocalDeviceCredential()
     {
         lock (_gate)
         {
-            if (ThrowOnRead) return null;
-            if (_record == null) return null;
+            if (FailNextReadsCount > 0)
+            {
+                FailNextReadsCount--;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
+            }
+            if (ThrowOnRead)
+            {
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
+            }
+            if (_record == null)
+            {
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.NotFound);
+            }
             if (!Guid.TryParse(_record.UserId, out _) || !Guid.TryParse(_record.DeviceId, out _))
             {
-                return null;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
             }
             if (!string.IsNullOrWhiteSpace(_record.WindowsUserScope)
                 && !string.IsNullOrWhiteSpace(CurrentUserScope)
                 && !string.Equals(_record.WindowsUserScope, CurrentUserScope, StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.NotFound);
             }
-            return _record;
+            return new DeviceVaultReadResult(DeviceVaultReadOutcome.Found, _record);
         }
     }
+
+    public DeviceVaultRecord? ReadLocalDeviceCredential() => ProbeLocalDeviceCredential().Record;
 
     public bool WriteLocalDeviceCredential(string userId, string deviceId, string? pairingCode)
     {
@@ -160,25 +188,33 @@ public sealed class WindowsCredentialVaultStore : IDeviceVaultStore
 
     public string TargetName => _targetName;
 
-    public DeviceVaultRecord? ReadLocalDeviceCredential()
+    public DeviceVaultReadResult ProbeLocalDeviceCredential()
     {
         if (!OperatingSystem.IsWindows())
         {
-            return null;
+            return new DeviceVaultReadResult(DeviceVaultReadOutcome.NotFound);
         }
 
         var credPtr = IntPtr.Zero;
         try
         {
-            if (!CredReadW(_targetName, CredTypeGeneric, 0, out credPtr) || credPtr == IntPtr.Zero)
+            if (!CredReadW(_targetName, CredTypeGeneric, 0, out credPtr))
             {
-                return null;
+                var err = Marshal.GetLastWin32Error();
+                return err == ErrorNotFound
+                    ? new DeviceVaultReadResult(DeviceVaultReadOutcome.NotFound)
+                    : new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
+            }
+
+            if (credPtr == IntPtr.Zero)
+            {
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
             }
 
             var native = Marshal.PtrToStructure<CREDENTIALW>(credPtr);
             if (native.CredentialBlob == IntPtr.Zero || native.CredentialBlobSize == 0)
             {
-                return null;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
             }
 
             var bytes = new byte[native.CredentialBlobSize];
@@ -190,7 +226,7 @@ public sealed class WindowsCredentialVaultStore : IDeviceVaultStore
                 || !Guid.TryParse(parsed.UserId, out _)
                 || !Guid.TryParse(parsed.DeviceId, out _))
             {
-                return null;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
             }
 
             var currentScope = _userScopeProvider();
@@ -198,20 +234,21 @@ public sealed class WindowsCredentialVaultStore : IDeviceVaultStore
                 && !string.IsNullOrWhiteSpace(currentScope)
                 && !string.Equals(parsed.WindowsUserScope.Trim(), currentScope.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return new DeviceVaultReadResult(DeviceVaultReadOutcome.NotFound);
             }
 
-            return parsed with
+            var normalized = parsed with
             {
                 UserId = parsed.UserId.Trim(),
                 DeviceId = parsed.DeviceId.Trim(),
                 PairingCode = string.IsNullOrWhiteSpace(parsed.PairingCode) ? null : parsed.PairingCode.Trim()
             };
+            return new DeviceVaultReadResult(DeviceVaultReadOutcome.Found, normalized);
         }
         catch
         {
-            // Fault-isolated: never throw or log raw credentials.
-            return null;
+            // Fault-isolated: distinguish transient read failure from NotFound without logging raw credentials.
+            return new DeviceVaultReadResult(DeviceVaultReadOutcome.ReadFailed);
         }
         finally
         {
@@ -221,6 +258,8 @@ public sealed class WindowsCredentialVaultStore : IDeviceVaultStore
             }
         }
     }
+
+    public DeviceVaultRecord? ReadLocalDeviceCredential() => ProbeLocalDeviceCredential().Record;
 
     public bool WriteLocalDeviceCredential(string userId, string deviceId, string? pairingCode)
     {
