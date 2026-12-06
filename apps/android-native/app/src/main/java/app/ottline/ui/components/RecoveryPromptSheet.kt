@@ -44,18 +44,22 @@ fun RecoveryPromptSheet(
 ) {
     val palette = LocalOttlinePalette.current
     val isRevoked = state.source == RecoveryCandidateSource.AUTH_REVOKED
-    val needsManualCode = state.pairingCode.isNullOrBlank() ||
-        state.errorType == RecoveryPromptError.INVALID_CODE ||
-        state.errorType == RecoveryPromptError.USER_MISMATCH
+    val awaitingSyncRetry = state.pairedAwaitingFullSync
+    val canDismissSecondary = isRevoked || awaitingSyncRetry
+    val needsManualCode = !awaitingSyncRetry && (
+        state.pairingCode.isNullOrBlank() ||
+            state.errorType == RecoveryPromptError.INVALID_CODE ||
+            state.errorType == RecoveryPromptError.USER_MISMATCH
+        )
 
     Dialog(
         onDismissRequest = {
-            if (!state.busy && isRevoked) {
+            if (!state.busy && canDismissSecondary) {
                 onStartFresh()
             }
         },
         properties = DialogProperties(
-            dismissOnBackPress = !state.busy && isRevoked,
+            dismissOnBackPress = !state.busy && canDismissSecondary,
             dismissOnClickOutside = false
         )
     ) {
@@ -105,10 +109,17 @@ fun RecoveryPromptSheet(
                 )
 
                 val errorCopy = when (state.errorType) {
-                    RecoveryPromptError.NETWORK_OR_SERVER -> tr(
-                        "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
-                        "Check your internet connection and try again."
-                    )
+                    RecoveryPromptError.NETWORK_OR_SERVER -> if (awaitingSyncRetry) {
+                        tr(
+                            "기기 연결은 마쳤지만 전체 기록 동기화가 아직 끝나지 않았어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+                            "This device is linked, but syncing your records didn't finish yet. Check your connection and try again."
+                        )
+                    } else {
+                        tr(
+                            "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+                            "Check your internet connection and try again."
+                        )
+                    }
                     RecoveryPromptError.INVALID_CODE,
                     RecoveryPromptError.USER_MISMATCH -> tr(
                         "저장된 연결 정보가 더 이상 유효하지 않아요. 이 기기의 기록은 유지되며, 연결 코드를 직접 입력해 이어받을 수 있어요.",
@@ -177,17 +188,30 @@ fun RecoveryPromptSheet(
                                 Spacer(Modifier.width(8.dp))
                             }
                             Text(
-                                text = if (isRevoked) {
-                                    tr("다시 연결하기", "Reconnect device")
-                                } else {
-                                    tr("기록 이어받기", "Restore records")
+                                text = when {
+                                    awaitingSyncRetry -> tr("동기화 다시 시도", "Retry sync")
+                                    isRevoked -> tr("다시 연결하기", "Reconnect device")
+                                    else -> tr("기록 이어받기", "Restore records")
                                 },
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
 
-                    if (isRevoked) {
+                    if (awaitingSyncRetry) {
+                        TextButton(
+                            onClick = onStartFresh,
+                            enabled = !state.busy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = tr("나중에 동기화", "Sync later"),
+                                color = palette.mutedInk
+                            )
+                        }
+                    } else if (isRevoked) {
                         TextButton(
                             onClick = onStartFresh,
                             enabled = !state.busy,

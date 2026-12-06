@@ -94,11 +94,16 @@ enum class RecoveryPromptError {
     USER_MISMATCH
 }
 
+class UnverifiedAccountDeletionException(
+    message: String = "Account connection could not be verified"
+) : IOException(message)
+
 data class RecoveryPromptUiState(
     val userId: String,
     val pairingCode: String?,
     val source: RecoveryCandidateSource,
     val busy: Boolean = false,
+    val pairedAwaitingFullSync: Boolean = false,
     val errorType: RecoveryPromptError? = null
 )
 
@@ -136,6 +141,7 @@ class OttlineRepository(
     private val sessionId: String = UUID.randomUUID().toString()
     private val appOpenedThisSession = AtomicBoolean(false)
     private val initialDedupChecked = AtomicBoolean(false)
+    private val coldStartInspected = AtomicBoolean(false)
     private val inFlightAnalyticsJobs = ConcurrentHashMap.newKeySet<Job>()
 
     private val _syncState = MutableStateFlow(SyncState())
@@ -198,6 +204,7 @@ class OttlineRepository(
             val prevCode = prefs.current.pairingCode
             runCatching { recoveryVault.deleteLocalOnly() }
             prefs.clearRevokedDeviceOnly()
+            prefs.setPairedAwaitingFullSync(false)
             _syncState.value = SyncState(SyncStatus.FAILED, SyncFailureReason.AUTH)
             if (!prevUserId.isNullOrBlank()) {
                 _recoveryPromptState.value = RecoveryPromptUiState(
@@ -240,8 +247,8 @@ class OttlineRepository(
         // server requests using unverified restored `deviceId` / `installToken`.
         resetLocalDataInternal(notifyServerOnDisconnect = false)
         if (!legacyPairingCode.isNullOrBlank()) {
-            _recoveryPromptState.value = RecoveryPromptUiState(
-                userId = legacyUserId,
+            setConfirmationPromptLocked(
+                userId = legacyUserId.orEmpty(),
                 pairingCode = legacyPairingCode,
                 source = RecoveryCandidateSource.LEGACY_AUTOBACKUP
             )
@@ -297,6 +304,160 @@ class OttlineRepository(
         }
     }
 
+    private fun setConfirmationPromptLocked(
+        userId: String,
+        pairingCode: String?,
+        source: RecoveryCandidateSource
+    ) {
+        prefs.setPendingRecoveryConfirmation(
+            userId = userId,
+            pairingCode = pairingCode,
+            source = source.name
+        )
+        _recoveryPromptState.value = RecoveryPromptUiState(
+            userId = userId,
+            pairingCode = pairingCode,
+            source = source
+        )
+    }
+
+    private fun parseConfirmationSource(raw: String?): RecoveryCandidateSource =
+        raw?.let { runCatching { RecoveryCandidateSource.valueOf(it) }.getOrNull() }
+            ?: RecoveryCandidateSource.D2D_LOCAL
+
+    private fun isAwaitingRecoveryChoice(): Boolean {
+        val snap = prefs.current
+        if (snap.pairedAwaitingFullSync) return false
+        val prompt = _recoveryPromptState.value
+        if (prompt != null && prompt.source != RecoveryCandidateSource.AUTH_REVOKED && !prompt.pairedAwaitingFullSync) {
+            return true
+        }
+        return !snap.pendingConfirmationUserId.isNullOrBlank() ||
+            !snap.pendingConfirmationPairingCode.isNullOrBlank()
+    }
+
+    private suspend fun ensureColdStartInspectedBeforeAuth() {
+        if (coldStartInspected.get()) return
+        val snap = prefs.current
+        if (!snap.userId.isNullOrBlank() && !snap.deviceId.isNullOrBlank()) {
+            coldStartInspected.set(true)
+            return
+        }
+        recoveryMutex.withLock {
+            if (!coldStartInspected.get()) {
+                inspectAndPrepareColdStartLocked()
+            }
+        }
+    }
+
+    private suspend fun inspectAndPrepareColdStartLocked(): Pair<ColdStartRecoveryOutcome, Boolean> {
+        _vaultAvailable.value = runCatching { recoveryVault.isAvailable() }.getOrDefault(false)
+        try {
+            if (sanitizeUnverifiedRestoredBackupLocked()) {
+                return if (_recoveryPromptState.value != null) {
+                    ColdStartRecoveryOutcome.PROMPT_SHOWN to false
+                } else {
+                    ColdStartRecoveryOutcome.NONE to false
+                }
+            }
+
+            val snap = prefs.current
+            if (snap.authRevokedReconnectPending) {
+                val uid = snap.revokedUserId ?: snap.userId.orEmpty()
+                if (uid.isNotBlank()) {
+                    _recoveryPromptState.value = RecoveryPromptUiState(
+                        userId = uid,
+                        pairingCode = snap.pairingCode,
+                        source = RecoveryCandidateSource.AUTH_REVOKED
+                    )
+                    return ColdStartRecoveryOutcome.PROMPT_SHOWN to false
+                }
+                return ColdStartRecoveryOutcome.NONE to false
+            }
+
+            if (!snap.pendingSameDeviceRestoreUserId.isNullOrBlank()) {
+                val res = if (isNetworkOnline()) {
+                    resolvePendingSameDeviceRestoreLocked()
+                } else {
+                    ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE
+                }
+                val needsFullPull = res == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE
+                return res to needsFullPull
+            }
+
+            if (!snap.userId.isNullOrBlank() && !snap.deviceId.isNullOrBlank()) {
+                runCatching { backfillVaultIfNeeded() }
+                if (snap.pairedAwaitingFullSync && snap.pendingFullPull) {
+                    return if (isNetworkOnline()) {
+                        ColdStartRecoveryOutcome.ALREADY_AUTHENTICATED to true
+                    } else {
+                        _recoveryPromptState.value = RecoveryPromptUiState(
+                            userId = snap.userId,
+                            pairingCode = snap.pairingCode,
+                            source = parseConfirmationSource(snap.pendingConfirmationSource),
+                            pairedAwaitingFullSync = true,
+                            errorType = RecoveryPromptError.NETWORK_OR_SERVER
+                        )
+                        scheduleBackgroundSync?.invoke()
+                        ColdStartRecoveryOutcome.PROMPT_SHOWN to false
+                    }
+                }
+                val needsFullPull = prefs.current.pendingFullPull && isNetworkOnline()
+                return ColdStartRecoveryOutcome.ALREADY_AUTHENTICATED to needsFullPull
+            }
+
+            if (snap.localResetSuppressed) {
+                return ColdStartRecoveryOutcome.NONE to false
+            }
+
+            if (!snap.pendingConfirmationUserId.isNullOrBlank() ||
+                !snap.pendingConfirmationPairingCode.isNullOrBlank()
+            ) {
+                _recoveryPromptState.value = RecoveryPromptUiState(
+                    userId = snap.pendingConfirmationUserId.orEmpty(),
+                    pairingCode = snap.pendingConfirmationPairingCode,
+                    source = parseConfirmationSource(snap.pendingConfirmationSource)
+                )
+                return ColdStartRecoveryOutcome.PROMPT_SHOWN to false
+            }
+
+            return when (val inspected = recoveryVault.inspectCandidate(dismissedCloudUserId = snap.dismissedCloudUserId)) {
+                RecoveryInspectionResult.None -> ColdStartRecoveryOutcome.NONE to false
+
+                is RecoveryInspectionResult.SameDeviceVerified -> {
+                    if (!isNetworkOnline()) {
+                        prefs.setPendingSameDeviceRestore(
+                            userId = inspected.userId,
+                            pairingCode = inspected.pairingCode,
+                            token = inspected.deviceBoundToken
+                        )
+                        prefs.setPendingFullPull(true)
+                        scheduleBackgroundSync?.invoke()
+                        ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE to false
+                    } else {
+                        val res = attemptSameDeviceRestoreOnlineLocked(
+                            expectedUserId = inspected.userId,
+                            pairingCode = inspected.pairingCode,
+                            deviceBoundToken = inspected.deviceBoundToken
+                        )
+                        res to (res == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE)
+                    }
+                }
+
+                is RecoveryInspectionResult.ConfirmationRequired -> {
+                    setConfirmationPromptLocked(
+                        userId = inspected.userId,
+                        pairingCode = inspected.pairingCode,
+                        source = inspected.source
+                    )
+                    ColdStartRecoveryOutcome.PROMPT_SHOWN to false
+                }
+            }
+        } finally {
+            coldStartInspected.set(true)
+        }
+    }
+
     /**
      * Runs once on cold start BEFORE automatic browser handoff:
      * 1. Quarantines any legacy `<= 2.0.8` Auto Backup arrival on a fresh install.
@@ -311,94 +472,31 @@ class OttlineRepository(
      *      reusing old `deviceId` or calling `/pair` before user confirmation.
      */
     suspend fun runColdStartRecovery(): ColdStartRecoveryOutcome {
-        var needsFullPullAfterLock = false
-        val outcome = recoveryMutex.withLock {
-            _vaultAvailable.value = runCatching { recoveryVault.isAvailable() }.getOrDefault(false)
-
-            if (sanitizeUnverifiedRestoredBackupLocked()) {
-                return@withLock if (_recoveryPromptState.value != null) {
-                    ColdStartRecoveryOutcome.PROMPT_SHOWN
-                } else {
-                    ColdStartRecoveryOutcome.NONE
-                }
-            }
-
-            val snap = prefs.current
-            if (snap.authRevokedReconnectPending) {
-                val uid = snap.revokedUserId ?: snap.userId.orEmpty()
-                if (uid.isNotBlank()) {
-                    _recoveryPromptState.value = RecoveryPromptUiState(
-                        userId = uid,
-                        pairingCode = snap.pairingCode,
-                        source = RecoveryCandidateSource.AUTH_REVOKED
-                    )
-                    return@withLock ColdStartRecoveryOutcome.PROMPT_SHOWN
-                }
-                return@withLock ColdStartRecoveryOutcome.NONE
-            }
-
-            if (!snap.pendingSameDeviceRestoreUserId.isNullOrBlank()) {
-                val res = if (isNetworkOnline()) {
-                    resolvePendingSameDeviceRestoreLocked()
-                } else {
-                    ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE
-                }
-                if (res == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE) {
-                    needsFullPullAfterLock = true
-                }
-                return@withLock res
-            }
-
-            if (!snap.userId.isNullOrBlank() && !snap.deviceId.isNullOrBlank()) {
-                runCatching { backfillVaultIfNeeded() }
-                if (prefs.current.pendingFullPull && isNetworkOnline()) {
-                    needsFullPullAfterLock = true
-                }
-                return@withLock ColdStartRecoveryOutcome.ALREADY_AUTHENTICATED
-            }
-
-            if (snap.localResetSuppressed) {
-                return@withLock ColdStartRecoveryOutcome.NONE
-            }
-
-            when (val inspected = recoveryVault.inspectCandidate(dismissedCloudUserId = snap.dismissedCloudUserId)) {
-                RecoveryInspectionResult.None -> ColdStartRecoveryOutcome.NONE
-
-                is RecoveryInspectionResult.SameDeviceVerified -> {
-                    if (!isNetworkOnline()) {
-                        prefs.setPendingSameDeviceRestore(
-                            userId = inspected.userId,
-                            pairingCode = inspected.pairingCode,
-                            token = inspected.deviceBoundToken
-                        )
-                        prefs.setPendingFullPull(true)
-                        scheduleBackgroundSync?.invoke()
-                        ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE
-                    } else {
-                        val res = attemptSameDeviceRestoreOnlineLocked(
-                            expectedUserId = inspected.userId,
-                            pairingCode = inspected.pairingCode,
-                            deviceBoundToken = inspected.deviceBoundToken
-                        )
-                        if (res == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE) {
-                            needsFullPullAfterLock = true
-                        }
-                        res
-                    }
-                }
-
-                is RecoveryInspectionResult.ConfirmationRequired -> {
-                    _recoveryPromptState.value = RecoveryPromptUiState(
-                        userId = inspected.userId,
-                        pairingCode = inspected.pairingCode,
-                        source = inspected.source
-                    )
-                    ColdStartRecoveryOutcome.PROMPT_SHOWN
-                }
-            }
+        val (outcome, needsFullPullAfterLock) = recoveryMutex.withLock {
+            inspectAndPrepareColdStartLocked()
         }
         if (needsFullPullAfterLock) {
-            syncForHandoffFullPull()
+            val fullPullOk = syncForHandoffFullPull()
+            if (!fullPullOk) {
+                if (outcome == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE) {
+                    scheduleBackgroundSync?.invoke()
+                    return ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE
+                }
+                val after = prefs.current
+                if (after.pairedAwaitingFullSync && !after.userId.isNullOrBlank() && !after.authRevokedReconnectPending) {
+                    recoveryMutex.withLock {
+                        _recoveryPromptState.value = RecoveryPromptUiState(
+                            userId = after.userId,
+                            pairingCode = after.pairingCode,
+                            source = parseConfirmationSource(after.pendingConfirmationSource),
+                            pairedAwaitingFullSync = true,
+                            errorType = RecoveryPromptError.NETWORK_OR_SERVER
+                        )
+                    }
+                    scheduleBackgroundSync?.invoke()
+                    return ColdStartRecoveryOutcome.PROMPT_SHOWN
+                }
+            }
         }
         return outcome
     }
@@ -436,7 +534,7 @@ class OttlineRepository(
             // Unlinked while uninstalled or token not previously bound -> never auto-pair silently;
             // ask user once via ConfirmationRequired.
             prefs.setPendingSameDeviceRestore(null, null, null)
-            _recoveryPromptState.value = RecoveryPromptUiState(
+            setConfirmationPromptLocked(
                 userId = expectedUserId,
                 pairingCode = pairingCode,
                 source = RecoveryCandidateSource.D2D_LOCAL
@@ -451,7 +549,7 @@ class OttlineRepository(
             val err = verifiedProfile.exceptionOrNull()
             if (err is ApiException && (err.statusCode == 401 || err.statusCode == 404)) {
                 prefs.setPendingSameDeviceRestore(null, null, null)
-                _recoveryPromptState.value = RecoveryPromptUiState(
+                setConfirmationPromptLocked(
                     userId = expectedUserId,
                     pairingCode = pairingCode,
                     source = RecoveryCandidateSource.D2D_LOCAL
@@ -475,6 +573,8 @@ class OttlineRepository(
             pairingCode = resolvedCode
         )
         prefs.setPendingSameDeviceRestore(null, null, null)
+        prefs.clearPendingRecoveryConfirmation()
+        prefs.setPairedAwaitingFullSync(false)
         prefs.setPendingFullPull(true)
         prefs.setLastSyncAt(null)
         prefs.setDismissedCloudUserId(null)
@@ -487,14 +587,33 @@ class OttlineRepository(
      * ALWAYS calls `POST /api/auth/pair` with `oldUserId = null` so a new `deviceId` is issued
      * without unintended server merge, verifies `paired.userId == candidate.userId`, pushes any
      * owned pre-prompt local `outbox`, and runs a full pull (`since = null` + valid `serverTime`).
+     * Reuses the issued `(userId, deviceId)` on retry if pairing already succeeded while full sync failed.
      */
     suspend fun confirmAccountRecovery(): Boolean {
-        val pairedOk = recoveryMutex.withLock {
-            val prompt = _recoveryPromptState.value ?: return@withLock false
+        val promptSnapshot = recoveryMutex.withLock {
+            val prompt = _recoveryPromptState.value ?: return@withLock null
+            val snap = prefs.current
+            val alreadyPairedSameUser = snap.pairedAwaitingFullSync &&
+                !snap.authRevokedReconnectPending &&
+                !snap.userId.isNullOrBlank() &&
+                !snap.deviceId.isNullOrBlank() &&
+                (prompt.userId.isBlank() || snap.userId == prompt.userId)
+
+            if (alreadyPairedSameUser) {
+                prefs.setPendingFullPull(true)
+                val nextPrompt = prompt.copy(
+                    busy = true,
+                    pairedAwaitingFullSync = true,
+                    errorType = null
+                )
+                _recoveryPromptState.value = nextPrompt
+                return@withLock nextPrompt
+            }
+
             val code = prompt.pairingCode?.trim()?.takeIf { it.isNotEmpty() }
             if (code == null) {
                 _recoveryPromptState.value = prompt.copy(busy = false, errorType = RecoveryPromptError.INVALID_CODE)
-                return@withLock false
+                return@withLock null
             }
 
             _recoveryPromptState.value = prompt.copy(busy = true, errorType = null)
@@ -509,15 +628,15 @@ class OttlineRepository(
                 } else {
                     _recoveryPromptState.value = prompt.copy(busy = false, errorType = RecoveryPromptError.NETWORK_OR_SERVER)
                 }
-                return@withLock false
+                return@withLock null
             } catch (_: Exception) {
                 _recoveryPromptState.value = prompt.copy(busy = false, errorType = RecoveryPromptError.NETWORK_OR_SERVER)
-                return@withLock false
+                return@withLock null
             }
 
             if (prompt.userId.isNotBlank() && paired.userId != prompt.userId) {
                 _recoveryPromptState.value = prompt.copy(busy = false, errorType = RecoveryPromptError.USER_MISMATCH)
-                return@withLock false
+                return@withLock null
             }
 
             val finalCode = paired.pairingCode?.takeIf { it.isNotBlank() } ?: code
@@ -525,6 +644,7 @@ class OttlineRepository(
             prefs.setPendingSameDeviceRestore(null, null, null)
             prefs.setPendingFullPull(true)
             prefs.setLastSyncAt(null)
+            prefs.setPairedAwaitingFullSync(true)
             prefs.setDismissedCloudUserId(null)
             runCatching {
                 val profile = api.getProfile()
@@ -542,30 +662,68 @@ class OttlineRepository(
                 }
             }
             trackEvent("login_success", mapOf("method" to "device_recovery"))
-            true
+            val pairedPrompt = prompt.copy(
+                userId = paired.userId,
+                pairingCode = finalCode,
+                busy = true,
+                pairedAwaitingFullSync = true,
+                errorType = null
+            )
+            _recoveryPromptState.value = pairedPrompt
+            pairedPrompt
+        } ?: return false
+
+        val fullSyncOk = syncForHandoffFullPull()
+        return recoveryMutex.withLock {
+            if (fullSyncOk) {
+                prefs.setPairedAwaitingFullSync(false)
+                prefs.clearPendingRecoveryConfirmation()
+                _recoveryPromptState.value = null
+                true
+            } else {
+                scheduleBackgroundSync?.invoke()
+                val after = prefs.current
+                if (!after.authRevokedReconnectPending) {
+                    _recoveryPromptState.value = (_recoveryPromptState.value ?: promptSnapshot).copy(
+                        busy = false,
+                        pairedAwaitingFullSync = true,
+                        errorType = RecoveryPromptError.NETWORK_OR_SERVER
+                    )
+                }
+                false
+            }
         }
-        if (!pairedOk) return false
-        syncForHandoffFullPull()
-        recoveryMutex.withLock {
-            _recoveryPromptState.value = null
-        }
-        return true
     }
 
     /**
-     * Explicit user dismissal on the 1-time recovery sheet ("새로 시작하기").
-     * Deletes `account_local` ONLY and preserves `account_cloud` untouched while recording
-     * `dismissedCloudUserId` so this install neither re-prompts nor overwrites cloud backup.
+     * Explicit user dismissal on the 1-time recovery sheet ("새로 시작하기" or "나중에 동기화").
+     * When already paired and awaiting full sync, ONLY hides the sheet and schedules background retry
+     * on the same `deviceId`. Otherwise deletes `account_local` ONLY, preserves `account_cloud`,
+     * records `dismissedCloudUserId`, and syncs any held local `outbox` edits.
      */
     suspend fun dismissAccountRecoveryPrompt() {
+        var shouldTriggerFreshSync = false
         recoveryMutex.withLock {
             val prompt = _recoveryPromptState.value
-            runCatching { recoveryVault.deleteLocalOnly() }
-            if (prompt != null && prompt.userId.isNotBlank()) {
-                prefs.setDismissedCloudUserId(prompt.userId)
+            if (prompt?.pairedAwaitingFullSync == true || prefs.current.pairedAwaitingFullSync) {
+                _recoveryPromptState.value = null
+                scheduleBackgroundSync?.invoke()
+                return@withLock
             }
+            runCatching { recoveryVault.deleteLocalOnly() }
+            val dismissedUid = prompt?.userId?.takeIf { it.isNotBlank() }
+                ?: prefs.current.pendingConfirmationUserId
+            if (!dismissedUid.isNullOrBlank()) {
+                prefs.setDismissedCloudUserId(dismissedUid)
+            }
+            prefs.clearPendingRecoveryConfirmation()
+            prefs.setPairedAwaitingFullSync(false)
             prefs.setPendingSameDeviceRestore(null, null, null)
             _recoveryPromptState.value = null
+            shouldTriggerFreshSync = saveMutex.withLock { db.outboxDao().getAll().isNotEmpty() }
+        }
+        if (shouldTriggerFreshSync && isNetworkOnline()) {
+            triggerSyncAsync()
         }
     }
 
@@ -604,9 +762,12 @@ class OttlineRepository(
     /**
      * Ensures anonymous auth exists ONLY when explicitly needed (first log save, pairing, feedback, reactions).
      * Never called automatically on first cold launch, and NEVER creates an orphan account while a
-     * same-device reinstall restore or revoked-device reconnect is pending.
+     * same-device reinstall restore, new-device recovery choice, or revoked-device reconnect is pending.
      */
     suspend fun ensureAuthenticated(): Pair<String, String> {
+        if (prefs.current.userId.isNullOrBlank()) {
+            ensureColdStartInspectedBeforeAuth()
+        }
         val snap = prefs.current
         if (!snap.userId.isNullOrBlank() && !snap.deviceId.isNullOrBlank() && !snap.authRevokedReconnectPending) {
             return snap.userId to snap.deviceId
@@ -625,6 +786,9 @@ class OttlineRepository(
                 return after.userId to after.deviceId
             }
             throw IOException("Pending same-device restore unresolved")
+        }
+        if (isAwaitingRecoveryChoice()) {
+            throw IOException("Awaiting user recovery confirmation")
         }
         val registered = api.register()
         prefs.saveAuth(registered.userId, registered.deviceId, registered.pairingCode)
@@ -993,7 +1157,9 @@ class OttlineRepository(
             )
             _syncState.value = handoffResult
             val handoffSucceeded = handoffResult.status == SyncStatus.IDLE &&
-                normalizeValidServerTime(prefs.current.lastSyncAt) != null
+                !prefs.current.pendingFullPull &&
+                normalizeValidServerTime(prefs.current.lastSyncAt) != null &&
+                saveMutex.withLock { db.outboxDao().getAll().isEmpty() }
             while (syncRequestedAgain) {
                 syncRequestedAgain = false
                 _syncState.value = runSingleSyncCycle()
@@ -1017,8 +1183,14 @@ class OttlineRepository(
         if (initialDedupChecked.compareAndSet(false, true)) {
             deduplicateLocalRecordsIfNeeded()
         }
+        if (prefs.current.userId.isNullOrBlank()) {
+            ensureColdStartInspectedBeforeAuth()
+        }
         val items = saveMutex.withLock { db.outboxDao().getAll() }
         val snap = prefs.current
+        if (isAwaitingRecoveryChoice()) {
+            return SyncState(SyncStatus.IDLE, null)
+        }
         val hasStoredUser = !snap.userId.isNullOrBlank()
         val hasPendingRestore = !snap.pendingSameDeviceRestoreUserId.isNullOrBlank()
         val hasPendingFullPull = snap.pendingFullPull
@@ -1124,15 +1296,28 @@ class OttlineRepository(
 
         val effectiveForceFull = forceFullPull || prefs.current.pendingFullPull
         val effectiveRequireValidServerTime = requireValidServerTime || prefs.current.pendingFullPull
-        try {
-            pullChangesInternal(
-                forceFull = effectiveForceFull,
-                requireValidServerTime = effectiveRequireValidServerTime
-            )
-        } catch (_: Exception) {
-            if (pushFailure == null && (failOnPullError || items.isNotEmpty() || prefs.current.pendingFullPull)) {
-                pushFailure = SyncFailureReason.REQUEST
+        if (pushFailure == null || !effectiveForceFull) {
+            try {
+                pullChangesInternal(
+                    forceFull = effectiveForceFull,
+                    requireValidServerTime = effectiveRequireValidServerTime
+                )
+            } catch (_: Exception) {
+                if (pushFailure == null && (failOnPullError || items.isNotEmpty() || prefs.current.pendingFullPull)) {
+                    pushFailure = SyncFailureReason.REQUEST
+                }
             }
+        }
+
+        if (pushFailure == null &&
+            prefs.current.pairedAwaitingFullSync &&
+            !prefs.current.pendingFullPull &&
+            normalizeValidServerTime(prefs.current.lastSyncAt) != null &&
+            saveMutex.withLock { db.outboxDao().getAll().isEmpty() }
+        ) {
+            prefs.setPairedAwaitingFullSync(false)
+            prefs.clearPendingRecoveryConfirmation()
+            _recoveryPromptState.value = null
         }
 
         runCatching {
@@ -1747,6 +1932,8 @@ class OttlineRepository(
         prefs.setLastSyncAt(null)
         prefs.setPendingFullPull(true)
         prefs.setPendingSameDeviceRestore(null, null, null)
+        prefs.clearPendingRecoveryConfirmation()
+        prefs.setPairedAwaitingFullSync(false)
         prefs.setDismissedCloudUserId(null)
         prefs.saveAuth(res.userId, res.deviceId, res.pairingCode)
         _recoveryPromptState.value = null
@@ -2053,22 +2240,23 @@ class OttlineRepository(
     }
 
     suspend fun deleteServerAccountAndLocalData() {
-        val deletingUserId = prefs.current.userId
-        if (!deletingUserId.isNullOrBlank()) {
-            // Strict #236 invariant: ONLY a confirmed 2xx from DELETE /api/auth/account may wipe
-            // local DB, account_local, and matching account_cloud. On 401/404/5xx/offline, throw
-            // without touching local data or cloud vault.
-            api.deleteAccount()
+        if (!prefs.current.pendingSameDeviceRestoreUserId.isNullOrBlank() && isNetworkOnline()) {
             recoveryMutex.withLock {
-                runCatching { recoveryVault.deleteLocalAndMatchingCloud(deletingUserId) }
-                resetLocalDataInternal()
-                _recoveryPromptState.value = null
+                resolvePendingSameDeviceRestoreLocked()
             }
-            return
         }
+        val snap = prefs.current
+        val activeUid = snap.userId?.takeIf { it.isNotBlank() }
+        val activeDid = snap.deviceId?.takeIf { it.isNotBlank() }
+        if (activeUid == null || activeDid == null || snap.authRevokedReconnectPending || !isNetworkOnline()) {
+            throw UnverifiedAccountDeletionException()
+        }
+        // Strict #236 invariant: ONLY a confirmed 2xx from DELETE /api/auth/account with verified
+        // active credentials may wipe local DB, account_local, and matching account_cloud.
+        api.deleteAccount(userIdOverride = activeUid, deviceIdOverride = activeDid)
         recoveryMutex.withLock {
-            runCatching { recoveryVault.deleteLocalOnly() }
-            resetLocalDataInternal()
+            runCatching { recoveryVault.deleteLocalAndMatchingCloud(activeUid) }
+            resetLocalDataInternal(notifyServerOnDisconnect = false)
             _recoveryPromptState.value = null
         }
     }

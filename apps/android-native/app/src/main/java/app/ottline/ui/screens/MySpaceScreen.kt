@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import app.ottline.BuildConfig
 import app.ottline.RevisitReminderScheduler
 import app.ottline.data.OttlineRepository
+import app.ottline.data.UnverifiedAccountDeletionException
 import app.ottline.data.local.AppPreferences
 import app.ottline.data.local.BrowserHandoffState
 import app.ottline.data.local.PreferencesSnapshot
@@ -1174,7 +1175,14 @@ fun MySpaceScreen(
             },
             confirmButton = {
                 val deletedMsg = tr("서버 데이터 전체 삭제가 완료되었어요.", "All server data has been deleted.")
-                val deleteFailedMsg = tr("서버 데이터 전체 삭제에 실패했어요. 연결 상태를 확인해 주세요.", "Failed to delete all server data.")
+                val unverifiedDeleteMsg = tr(
+                    "계정 연결을 아직 확인할 수 없어 삭제하지 않았어요. 인터넷과 기기 연결을 확인한 뒤 다시 시도해 주세요.",
+                    "Couldn't verify your account connection yet, so nothing was deleted. Check your connection and try again."
+                )
+                val deleteFailedMsg = tr(
+                    "서버 데이터 전체 삭제에 실패했어요. 이 기기의 기록은 그대로 유지되며, 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+                    "Failed to delete server data. Your records on this device were kept—check your connection and try again."
+                )
                 TextButton(
                     onClick = {
                         showServerDeleteDialog = false
@@ -1188,7 +1196,12 @@ fun MySpaceScreen(
                                     Toast.makeText(context, deletedMsg, Toast.LENGTH_SHORT).show()
                                 }
                                 .onFailure { err ->
-                                    Toast.makeText(context, err.message ?: deleteFailedMsg, Toast.LENGTH_LONG).show()
+                                    val msg = if (err is UnverifiedAccountDeletionException) {
+                                        unverifiedDeleteMsg
+                                    } else {
+                                        deleteFailedMsg
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 }
                         }
                     }

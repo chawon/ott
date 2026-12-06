@@ -52,6 +52,10 @@ data class PreferencesSnapshot(
     val pendingSameDeviceRestoreUserId: String? = null,
     val pendingSameDevicePairingCode: String? = null,
     val pendingSameDeviceToken: String? = null,
+    val pendingConfirmationUserId: String? = null,
+    val pendingConfirmationPairingCode: String? = null,
+    val pendingConfirmationSource: String? = null,
+    val pairedAwaitingFullSync: Boolean = false,
     val localResetSuppressed: Boolean = false,
     val dismissedCloudUserId: String? = null,
     val authRevokedReconnectPending: Boolean = false,
@@ -161,6 +165,10 @@ class AppPreferences(context: Context) {
             pendingSameDeviceRestoreUserId = prefs.getString(KEY_PENDING_SAME_DEVICE_USER_ID, null)?.takeIf { it.isNotBlank() },
             pendingSameDevicePairingCode = prefs.getString(KEY_PENDING_SAME_DEVICE_PAIRING_CODE, null)?.takeIf { it.isNotBlank() },
             pendingSameDeviceToken = prefs.getString(KEY_PENDING_SAME_DEVICE_TOKEN, null)?.takeIf { it.isNotBlank() },
+            pendingConfirmationUserId = prefs.getString(KEY_PENDING_CONFIRMATION_USER_ID, null)?.takeIf { it.isNotBlank() },
+            pendingConfirmationPairingCode = prefs.getString(KEY_PENDING_CONFIRMATION_PAIRING_CODE, null)?.takeIf { it.isNotBlank() },
+            pendingConfirmationSource = prefs.getString(KEY_PENDING_CONFIRMATION_SOURCE, null)?.takeIf { it.isNotBlank() },
+            pairedAwaitingFullSync = prefs.getBoolean(KEY_PAIRED_AWAITING_FULL_SYNC, false),
             localResetSuppressed = prefs.getBoolean(KEY_LOCAL_RESET_SUPPRESSED, false),
             dismissedCloudUserId = prefs.getString(KEY_DISMISSED_CLOUD_USER_ID, null)?.takeIf { it.isNotBlank() },
             authRevokedReconnectPending = prefs.getBoolean(KEY_AUTH_REVOKED_RECONNECT_PENDING, false),
@@ -216,6 +224,10 @@ class AppPreferences(context: Context) {
             .remove(KEY_PENDING_SAME_DEVICE_USER_ID)
             .remove(KEY_PENDING_SAME_DEVICE_PAIRING_CODE)
             .remove(KEY_PENDING_SAME_DEVICE_TOKEN)
+            .remove(KEY_PENDING_CONFIRMATION_USER_ID)
+            .remove(KEY_PENDING_CONFIRMATION_PAIRING_CODE)
+            .remove(KEY_PENDING_CONFIRMATION_SOURCE)
+            .remove(KEY_PAIRED_AWAITING_FULL_SYNC)
             .remove(KEY_AUTH_REVOKED_RECONNECT_PENDING)
             .remove(KEY_REVOKED_USER_ID)
             .remove(KEY_BOUND_VAULT_TOKEN_SIGNATURE)
@@ -251,6 +263,38 @@ class AppPreferences(context: Context) {
                 putString(KEY_PENDING_SAME_DEVICE_TOKEN, cleanToken)
             }
         }.apply()
+        refresh()
+    }
+
+    fun setPendingRecoveryConfirmation(userId: String?, pairingCode: String?, source: String?) {
+        prefs.edit().apply {
+            val cleanUid = userId?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanUid == null) {
+                remove(KEY_PENDING_CONFIRMATION_USER_ID)
+                remove(KEY_PENDING_CONFIRMATION_PAIRING_CODE)
+                remove(KEY_PENDING_CONFIRMATION_SOURCE)
+            } else {
+                putString(KEY_PENDING_CONFIRMATION_USER_ID, cleanUid)
+                val cleanCode = pairingCode?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanCode == null) remove(KEY_PENDING_CONFIRMATION_PAIRING_CODE) else putString(KEY_PENDING_CONFIRMATION_PAIRING_CODE, cleanCode)
+                val cleanSource = source?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanSource == null) remove(KEY_PENDING_CONFIRMATION_SOURCE) else putString(KEY_PENDING_CONFIRMATION_SOURCE, cleanSource)
+            }
+        }.apply()
+        refresh()
+    }
+
+    fun clearPendingRecoveryConfirmation() {
+        prefs.edit()
+            .remove(KEY_PENDING_CONFIRMATION_USER_ID)
+            .remove(KEY_PENDING_CONFIRMATION_PAIRING_CODE)
+            .remove(KEY_PENDING_CONFIRMATION_SOURCE)
+            .apply()
+        refresh()
+    }
+
+    fun setPairedAwaitingFullSync(awaiting: Boolean) {
+        prefs.edit().putBoolean(KEY_PAIRED_AWAITING_FULL_SYNC, awaiting).apply()
         refresh()
     }
 
@@ -459,6 +503,10 @@ class AppPreferences(context: Context) {
         private const val KEY_PENDING_SAME_DEVICE_USER_ID = "watchlog.pendingSameDeviceRestoreUserId"
         private const val KEY_PENDING_SAME_DEVICE_PAIRING_CODE = "watchlog.pendingSameDevicePairingCode"
         private const val KEY_PENDING_SAME_DEVICE_TOKEN = "watchlog.pendingSameDeviceToken"
+        private const val KEY_PENDING_CONFIRMATION_USER_ID = "watchlog.pendingConfirmationUserId"
+        private const val KEY_PENDING_CONFIRMATION_PAIRING_CODE = "watchlog.pendingConfirmationPairingCode"
+        private const val KEY_PENDING_CONFIRMATION_SOURCE = "watchlog.pendingConfirmationSource"
+        private const val KEY_PAIRED_AWAITING_FULL_SYNC = "watchlog.pairedAwaitingFullSync"
         private const val KEY_LOCAL_RESET_SUPPRESSED = "watchlog.localResetSuppressed"
         private const val KEY_DISMISSED_CLOUD_USER_ID = "watchlog.dismissedCloudUserId"
         private const val KEY_AUTH_REVOKED_RECONNECT_PENDING = "watchlog.authRevokedReconnectPending"

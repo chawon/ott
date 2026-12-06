@@ -19,6 +19,7 @@ import app.ottline.data.RecoveryPromptError
 import app.ottline.data.RecoveryPromptUiState
 import app.ottline.data.SyncFailureReason
 import app.ottline.data.SyncStatus
+import app.ottline.data.UnverifiedAccountDeletionException
 import app.ottline.data.local.AndroidRecoveryVault
 import app.ottline.data.local.AppPreferences
 import app.ottline.data.local.BlockStoreGateway
@@ -142,20 +143,25 @@ class DeviceReinstallRecoveryTest {
         }
     }
 
-    private fun rebuildRepository(baseUrl: String = server.url("/").toString().trimEnd('/')) {
+    private fun rebuildRepository(
+        baseUrl: String = server.url("/").toString().trimEnd('/'),
+        keepDb: Boolean = false
+    ) {
         if (::repository.isInitialized) {
             runBlocking { repository.awaitAnalyticsIdleForTest() }
         }
         if (::api.isInitialized) {
             api.httpClient.connectionPool.evictAll()
         }
-        if (::db.isInitialized && db.isOpen) {
-            db.close()
+        if (!keepDb) {
+            if (::db.isInitialized && db.isOpen) {
+                db.close()
+            }
+            db = Room.inMemoryDatabaseBuilder(context, OttlineDatabase::class.java)
+                .setDriver(JdbcSqliteDriver())
+                .allowMainThreadQueries()
+                .build()
         }
-        db = Room.inMemoryDatabaseBuilder(context, OttlineDatabase::class.java)
-            .setDriver(JdbcSqliteDriver())
-            .allowMainThreadQueries()
-            .build()
         prefs = AppPreferences(context)
         prefs.setDebugApiBaseUrl(baseUrl)
         api = OttlineApiClient(prefs)
@@ -583,10 +589,12 @@ class DeviceReinstallRecoveryTest {
 
         // 1. DELETE returning 401/404/500 MUST throw and MUST NOT wipe local DB or account_cloud!
         for (code in listOf(401, 404, 500)) {
+            prefs.saveAuth("u-del-1", "dev-del-1", "DEL-1111")
             deleteStatusCode = code
             val res = runCatching { repository.deleteServerAccountAndLocalData() }
+            repository.awaitAnalyticsIdleForTest()
             assertTrue("Expected failure for HTTP $code", res.isFailure)
-            assertTrue(res.exceptionOrNull() is ApiException)
+            assertTrue("Expected ApiException for HTTP $code but got ${res.exceptionOrNull()}", res.exceptionOrNull() is ApiException)
             assertEquals(1, db.watchLogDao().getActiveLogs().size)
             assertEquals("u-del-1", vault.readCloudPayload()?.userId)
             assertEquals("u-del-1", prefs.current.userId)
@@ -716,6 +724,309 @@ class DeviceReinstallRecoveryTest {
         composeRule.onNodeWithText("Start fresh").assertIsDisplayed()
         composeRule.onNodeWithText("Enter connection code").assertIsDisplayed().performClick()
         assertTrue(manualClicked.get())
+    }
+
+    @Test
+    fun serverDeleteBeforeAccountVerified_throwsAndPreservesLocalLogsHistoryOutboxAndVault() = runBlocking {
+        val deleteCalls = CopyOnWriteArrayList<RecordedRequest>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recordedRequests.add(request)
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/auth/account" && request.method == "DELETE" -> {
+                        deleteCalls.add(request)
+                        MockResponse().setResponseCode(204)
+                    }
+                    path.startsWith("/api/android/") -> MockResponse().setResponseCode(200).setBody("{}")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        // 1. Offline same-device reinstall (pendingSameDeviceRestoreUserId != null, active userId == null)
+        prefs.saveAuth("u-unverified-1", "dev-unverified-1", "UNV-1111")
+        repository.backfillVaultIfNeeded()
+        clearAllPrefs()
+        rebuildRepository()
+        setNetworkOnline(false)
+
+        assertEquals(ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE, repository.runColdStartRecovery())
+        assertNull(prefs.current.userId)
+        assertEquals("u-unverified-1", prefs.current.pendingSameDeviceRestoreUserId)
+
+        // Save + edit a local log so watch_logs, watch_log_history, and outbox are all non-empty
+        val title = sampleTitle("t-unv-1", "오프라인 미확인 삭제 보호")
+        repository.saveLogForTitle(
+            rawTitle = title,
+            draft = LogDraft(status = LogStatus.IN_PROGRESS, note = "1차 메모", watchedAt = RecordDate.nowIso()),
+            awaitSync = false
+        )
+        repository.saveLogForTitle(
+            rawTitle = title,
+            draft = LogDraft(status = LogStatus.DONE, rating = 4.5, note = "수정 메모", watchedAt = RecordDate.nowIso()),
+            awaitSync = false
+        )
+        assertEquals(1, db.watchLogDao().getActiveLogs().size)
+        assertTrue(db.watchLogHistoryDao().countAll() >= 1)
+        assertEquals(1, db.outboxDao().getAll().size)
+
+        val offlineDeleteRes = runCatching { repository.deleteServerAccountAndLocalData() }
+        assertTrue(offlineDeleteRes.isFailure)
+        assertTrue(offlineDeleteRes.exceptionOrNull() is UnverifiedAccountDeletionException)
+        assertTrue(deleteCalls.isEmpty())
+        assertEquals(1, db.watchLogDao().getActiveLogs().size)
+        assertTrue(db.watchLogHistoryDao().countAll() >= 1)
+        assertEquals(1, db.outboxDao().getAll().size)
+        assertEquals("u-unverified-1", vault.readLocalPayload()?.userId)
+        assertEquals("u-unverified-1", vault.readCloudPayload()?.userId)
+
+        // 2. Unauthenticated local-only user (userId == null, deviceId == null) -> MUST NOT wipe local DB
+        clearAllPrefs()
+        rebuildRepository(keepDb = true)
+        setNetworkOnline(true)
+        val localOnlyDeleteRes = runCatching { repository.deleteServerAccountAndLocalData() }
+        assertTrue(localOnlyDeleteRes.isFailure)
+        assertTrue(localOnlyDeleteRes.exceptionOrNull() is UnverifiedAccountDeletionException)
+        assertTrue(deleteCalls.isEmpty())
+        assertEquals(1, db.watchLogDao().getActiveLogs().size)
+        assertTrue(db.watchLogHistoryDao().countAll() >= 1)
+        assertEquals(1, db.outboxDao().getAll().size)
+
+        // 3. Revoked 401 session (deviceId == null, authRevokedReconnectPending == true) -> MUST NOT call DELETE or wipe
+        prefs.saveAuth("u-unverified-1", "dev-unverified-1", "UNV-1111")
+        repository.handleAuthRevoked()
+        assertTrue(prefs.current.authRevokedReconnectPending)
+        assertNull(prefs.current.deviceId)
+
+        val revokedDeleteRes = runCatching { repository.deleteServerAccountAndLocalData() }
+        assertTrue(revokedDeleteRes.isFailure)
+        assertTrue(revokedDeleteRes.exceptionOrNull() is UnverifiedAccountDeletionException)
+        assertTrue(deleteCalls.isEmpty())
+        assertEquals(1, db.watchLogDao().getActiveLogs().size)
+        assertTrue(db.watchLogHistoryDao().countAll() >= 1)
+        assertEquals(1, db.outboxDao().getAll().size)
+        assertEquals("u-unverified-1", vault.readCloudPayload()?.userId)
+    }
+
+    @Test
+    fun newDevicePendingConfirmation_holdsRegisterAndPushAcrossSyncReconnectAndRestart_thenPushesOnceOnConfirm() = runBlocking {
+        val registerCalls = CopyOnWriteArrayList<RecordedRequest>()
+        val pairBodies = CopyOnWriteArrayList<String>()
+        val pushRequests = CopyOnWriteArrayList<Pair<String?, String>>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recordedRequests.add(request)
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/auth/register" -> {
+                        registerCalls.add(request)
+                        MockResponse().setResponseCode(200)
+                            .setBody("""{"userId":"u-orphan-new","deviceId":"d-orphan-new","pairingCode":"ORPH-9999"}""")
+                    }
+                    path == "/api/auth/pair" -> {
+                        pairBodies.add(request.body.readUtf8())
+                        MockResponse().setResponseCode(200)
+                            .setBody("""{"userId":"u-hold-1","deviceId":"dev-phone-b-hold","pairingCode":"HOLD-7777"}""")
+                    }
+                    path == "/api/auth/profile" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"userId":"u-hold-1","nickname":"유저B","pairingCode":"HOLD-7777"}""")
+                    path == "/api/sync/push" -> {
+                        pushRequests.add(request.getHeader("X-User-Id") to request.body.readUtf8())
+                        MockResponse().setResponseCode(200).setBody("""{"accepted":[],"rejected":[]}""")
+                    }
+                    path.startsWith("/api/sync/pull") -> MockResponse().setResponseCode(200)
+                        .setBody("""{"serverTime":"2026-12-06T08:00:00Z","changes":{"titles":[],"logs":[]}}""")
+                    path == "/api/nalytic/events" -> MockResponse().setResponseCode(202)
+                    path.startsWith("/api/android/") -> MockResponse().setResponseCode(200).setBody("{}")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        // Seed Phone A vault, then simulate D2D transfer onto Phone B (different SSAID)
+        vault.saveAccount("u-hold-1", "HOLD-7777")
+        identityProvider.ssaid = "phone-b-hold-ssaid"
+        clearAllPrefs()
+        rebuildRepository()
+        setNetworkOnline(true)
+
+        assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+        assertEquals(RecoveryCandidateSource.D2D_LOCAL, repository.recoveryPromptState.value?.source)
+
+        // Online save + edit while prompt is open MUST hold /register and /sync/push
+        val title = sampleTitle("t-hold-1", "선택 전 편집 작품")
+        repository.saveLogForTitle(
+            rawTitle = title,
+            draft = LogDraft(status = LogStatus.IN_PROGRESS, note = "초안", watchedAt = RecordDate.nowIso()),
+            awaitSync = true
+        )
+        repository.saveLogForTitle(
+            rawTitle = title,
+            draft = LogDraft(status = LogStatus.DONE, rating = 5.0, note = "완주 메모", watchedAt = RecordDate.nowIso()),
+            awaitSync = true
+        )
+        assertTrue(registerCalls.isEmpty())
+        assertTrue(pushRequests.isEmpty())
+        assertEquals(1, db.outboxDao().getAll().size)
+
+        // Network reconnect (offline -> online) + explicit syncOutbox MUST still hold
+        setNetworkOnline(false)
+        setNetworkOnline(true)
+        assertEquals(SyncStatus.IDLE, repository.syncOutbox().status)
+        assertTrue(registerCalls.isEmpty())
+        assertTrue(pushRequests.isEmpty())
+        assertTrue(runCatching { repository.ensureAuthenticated() }.isFailure)
+        assertTrue(registerCalls.isEmpty())
+
+        // App restart (keep Room DB & SharedPreferences, fresh repository instance) -> background sync before runColdStartRecovery
+        rebuildRepository(keepDb = true)
+        assertEquals(SyncStatus.IDLE, repository.syncOutbox().status)
+        assertTrue(registerCalls.isEmpty())
+        assertTrue(pushRequests.isEmpty())
+        assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+        assertEquals("u-hold-1", repository.recoveryPromptState.value?.userId)
+
+        // User confirms "기록 이어받기" -> pairs ONCE with oldUserId=null and pushes held edit ONCE to u-hold-1
+        assertTrue(repository.confirmAccountRecovery())
+        assertTrue(registerCalls.isEmpty())
+        assertEquals(1, pairBodies.size)
+        val pairJson = Json.parseToJsonElement(pairBodies.first()).jsonObject
+        assertEquals("HOLD-7777", pairJson["code"]?.jsonPrimitive?.content)
+        assertNull(pairJson["oldUserId"])
+        assertEquals(1, pushRequests.size)
+        assertEquals("u-hold-1", pushRequests.first().first)
+        assertEquals("dev-phone-b-hold", prefs.current.deviceId)
+        assertEquals(0, db.outboxDao().getAll().size)
+        assertNull(repository.recoveryPromptState.value)
+    }
+
+    @Test
+    fun confirmAccountRecovery_gatesCompletionOnPushAndFullPullServerTime_andRetriesWithSameDeviceId() = runBlocking {
+        var pushStatusCode = 500
+        var pullMode = "missing_server_time"
+        val pairCalls = CopyOnWriteArrayList<String>()
+        val pushDeviceIds = CopyOnWriteArrayList<String?>()
+        val pullDeviceIds = CopyOnWriteArrayList<String?>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recordedRequests.add(request)
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/auth/pair" -> {
+                        pairCalls.add(request.body.readUtf8())
+                        MockResponse().setResponseCode(200)
+                            .setBody("""{"userId":"u-gate-1","deviceId":"dev-gate-b1","pairingCode":"GATE-8888"}""")
+                    }
+                    path == "/api/auth/profile" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"userId":"u-gate-1","nickname":"게이트유저","pairingCode":"GATE-8888"}""")
+                    path == "/api/sync/push" -> {
+                        pushDeviceIds.add(request.getHeader("X-Device-Id"))
+                        if (pushStatusCode == 200) {
+                            MockResponse().setResponseCode(200).setBody("""{"accepted":[],"rejected":[]}""")
+                        } else {
+                            MockResponse().setResponseCode(pushStatusCode).setBody("""{"error":"server_error"}""")
+                        }
+                    }
+                    path.startsWith("/api/sync/pull") -> {
+                        pullDeviceIds.add(request.getHeader("X-Device-Id"))
+                        when (pullMode) {
+                            "missing_server_time" -> MockResponse().setResponseCode(200)
+                                .setBody("""{"changes":{"titles":[],"logs":[]}}""")
+                            "valid" -> MockResponse().setResponseCode(200).setBody(
+                                """{"serverTime":"2026-12-06T09:00:00Z","changes":{"titles":[{"id":"t-gate-srv","type":"movie","name":"서버 복구작"}],"logs":[{"id":"l-gate-srv","titleId":"t-gate-srv","status":"DONE","watchedAt":"2026-06-01T00:00:00Z","createdAt":"2026-06-01T00:00:00Z","updatedAt":"2026-06-01T00:00:00Z"}]}}"""
+                            )
+                            else -> MockResponse().setResponseCode(500).setBody("""{"error":"pull_failed"}""")
+                        }
+                    }
+                    path == "/api/nalytic/events" -> MockResponse().setResponseCode(202)
+                    path.startsWith("/api/android/") -> MockResponse().setResponseCode(200).setBody("{}")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        vault.saveAccount("u-gate-1", "GATE-8888")
+        identityProvider.ssaid = "phone-b-gate-ssaid"
+        clearAllPrefs()
+        rebuildRepository()
+        setNetworkOnline(true)
+
+        assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+        repository.saveLogForTitle(
+            rawTitle = sampleTitle("t-gate-local", "로컬 사전 기록"),
+            draft = LogDraft(status = LogStatus.DONE, watchedAt = RecordDate.nowIso()),
+            awaitSync = false
+        )
+        assertEquals(1, db.outboxDao().getAll().size)
+
+        // Stage 1: pair succeeds (200), but outbox push fails (500) -> MUST NOT report completion
+        assertFalse(repository.confirmAccountRecovery())
+        assertEquals(1, pairCalls.size)
+        assertEquals("dev-gate-b1", prefs.current.deviceId)
+        assertTrue(prefs.current.pendingFullPull)
+        assertTrue(prefs.current.pairedAwaitingFullSync)
+        assertNull(prefs.current.lastSyncAt)
+        val stage1Prompt = repository.recoveryPromptState.value
+        assertNotNull(stage1Prompt)
+        assertTrue(stage1Prompt!!.pairedAwaitingFullSync)
+        assertEquals(RecoveryPromptError.NETWORK_OR_SERVER, stage1Prompt.errorType)
+        assertEquals(1, db.outboxDao().getAll().size)
+        assertTrue(pullDeviceIds.isEmpty())
+
+        // Verify Retry UI copy renders "동기화 다시 시도" and "나중에 동기화"
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalOttlinePalette provides LightOttlinePalette,
+                LocalAppLocale provides "ko"
+            ) {
+                MaterialTheme(colorScheme = ottlineColorScheme(false)) {
+                    RecoveryPromptSheet(
+                        state = stage1Prompt,
+                        onConfirmRestore = {},
+                        onStartFresh = {},
+                        onOpenManualLink = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("동기화 다시 시도").assertIsDisplayed()
+        composeRule.onNodeWithText("나중에 동기화").assertIsDisplayed()
+
+        // Stage 2: retry pushes outbox (200), but pull lacks valid serverTime -> MUST keep retry state & NEVER re-call /pair
+        pushStatusCode = 200
+        pullMode = "missing_server_time"
+        assertFalse(repository.confirmAccountRecovery())
+        assertEquals(1, pairCalls.size)
+        assertEquals("dev-gate-b1", prefs.current.deviceId)
+        assertEquals(0, db.outboxDao().getAll().size)
+        assertTrue(prefs.current.pendingFullPull)
+        assertTrue(prefs.current.pairedAwaitingFullSync)
+        assertNull(prefs.current.lastSyncAt)
+        assertTrue(repository.recoveryPromptState.value?.pairedAwaitingFullSync == true)
+
+        // Stage 3: user taps "나중에 동기화" -> hides sheet WITHOUT deleting account_local or resetting pairedAwaitingFullSync
+        repository.dismissAccountRecoveryPrompt()
+        assertNull(repository.recoveryPromptState.value)
+        assertTrue(prefs.current.pairedAwaitingFullSync)
+        assertTrue(prefs.current.pendingFullPull)
+        assertNotNull(vault.readLocalPayload())
+
+        // Subsequent reconnect syncOutbox() receives valid serverTime -> completes full pull on SAME deviceId
+        pullMode = "valid"
+        val finalSync = repository.syncOutbox()
+        assertEquals(SyncStatus.IDLE, finalSync.status)
+        assertEquals(1, pairCalls.size)
+        assertEquals("dev-gate-b1", prefs.current.deviceId)
+        assertTrue(pushDeviceIds.all { it == "dev-gate-b1" })
+        assertTrue(pullDeviceIds.all { it == "dev-gate-b1" })
+        assertFalse(prefs.current.pendingFullPull)
+        assertFalse(prefs.current.pairedAwaitingFullSync)
+        assertEquals("2026-12-06T09:00:00Z", prefs.current.lastSyncAt)
+        assertNull(repository.recoveryPromptState.value)
+        assertEquals(2, repository.activeLogsFlow.first().size)
     }
 
     private fun collectExcludes(parent: Element): Set<String> {

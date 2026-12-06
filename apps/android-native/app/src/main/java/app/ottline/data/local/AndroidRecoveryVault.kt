@@ -10,13 +10,17 @@ import com.google.android.gms.auth.blockstore.Blockstore
 import com.google.android.gms.auth.blockstore.DeleteBytesRequest
 import com.google.android.gms.auth.blockstore.RetrieveBytesRequest
 import com.google.android.gms.auth.blockstore.StoreBytesData
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailabilityLight
 import com.google.android.gms.tasks.Task
 import java.security.SecureRandom
+import java.util.concurrent.Executor
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -64,8 +68,15 @@ class PlayServicesBlockStoreGateway(
 ) : BlockStoreGateway {
     private val appContext = context.applicationContext
     private val client by lazy { Blockstore.getClient(appContext) }
+    private val directExecutor = Executor { it.run() }
+
+    private fun isGmsAvailable(): Boolean = runCatching {
+        GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(appContext) ==
+            ConnectionResult.SUCCESS
+    }.getOrDefault(false)
 
     override suspend fun isAvailable(): Boolean {
+        if (!isGmsAvailable()) return false
         return runCatching {
             val req = RetrieveBytesRequest.Builder()
                 .setKeys(listOf(AndroidRecoveryVault.KEY_ACCOUNT_LOCAL))
@@ -76,12 +87,14 @@ class PlayServicesBlockStoreGateway(
     }
 
     override suspend fun isEndToEndEncryptionAvailable(): Boolean {
+        if (!isGmsAvailable()) return false
         return runCatching {
             client.isEndToEndEncryptionAvailable.awaitResult()
         }.getOrDefault(false)
     }
 
     override suspend fun readAll(): Map<String, ByteArray> {
+        if (!isGmsAvailable()) return emptyMap()
         return runCatching {
             val req = RetrieveBytesRequest.Builder()
                 .setKeys(
@@ -104,6 +117,7 @@ class PlayServicesBlockStoreGateway(
     }
 
     override suspend fun store(key: String, bytes: ByteArray, shouldBackupToCloud: Boolean): Boolean {
+        if (!isGmsAvailable()) return false
         return runCatching {
             val data = StoreBytesData.Builder()
                 .setKey(key)
@@ -117,6 +131,7 @@ class PlayServicesBlockStoreGateway(
 
     override suspend fun deleteKeys(keys: List<String>): Boolean {
         if (keys.isEmpty()) return true
+        if (!isGmsAvailable()) return false
         return runCatching {
             val req = DeleteBytesRequest.Builder()
                 .setKeys(keys)
@@ -125,15 +140,17 @@ class PlayServicesBlockStoreGateway(
         }.getOrDefault(false)
     }
 
-    private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
-        addOnSuccessListener { result ->
-            if (cont.isActive) cont.resume(result)
-        }
-        addOnFailureListener { error ->
-            if (cont.isActive) cont.resumeWithException(error)
-        }
-        addOnCanceledListener {
-            if (cont.isActive) cont.cancel()
+    private suspend fun <T> Task<T>.awaitResult(): T = withTimeout(3_000L) {
+        suspendCancellableCoroutine { cont ->
+            addOnSuccessListener(directExecutor) { result ->
+                if (cont.isActive) cont.resume(result)
+            }
+            addOnFailureListener(directExecutor) { error ->
+                if (cont.isActive) cont.resumeWithException(error)
+            }
+            addOnCanceledListener(directExecutor) {
+                if (cont.isActive) cont.cancel()
+            }
         }
     }
 }
