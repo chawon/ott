@@ -41,6 +41,7 @@ data class QuickRecordDraftState(
     val preferredStatus: LogStatus? = null,
     val pendingSelectSource: String? = null,
     val statusMomentPreviewExpanded: Boolean = true,
+    val showJanuaryYearEndDateHint: Boolean = false,
     val watchedDateStr: String = "",
     val selectedPlace: Place? = null,
     val selectedOccasion: Occasion? = null,
@@ -92,6 +93,8 @@ class OttlineMainViewModel(
     private val _quickRecordDraft = MutableStateFlow(restoreQuickRecordDraft())
     val quickRecordDraft: StateFlow<QuickRecordDraftState?> = _quickRecordDraft.asStateFlow()
 
+    private var onQuickRecordSavedCallback: ((WatchLog) -> Unit)? = null
+
     private val _timelineFilter = MutableStateFlow(restoreTimelineFilter())
     val timelineFilter: StateFlow<TimelineFilterState> = _timelineFilter.asStateFlow()
 
@@ -137,6 +140,7 @@ class OttlineMainViewModel(
             preselected != null -> QuickRecordStage.STATUS
             else -> QuickRecordStage.SEARCH
         }
+        onQuickRecordSavedCallback = request.onSavedLogCallback
         val state = QuickRecordDraftState(
             stage = initialStage,
             query = request.initialQuery,
@@ -150,7 +154,8 @@ class OttlineMainViewModel(
             chosenStatus = existing?.status,
             preferredStatus = request.preferredStatus,
             pendingSelectSource = request.selectSource,
-            statusMomentPreviewExpanded = true,
+            statusMomentPreviewExpanded = if (request.autoExpandMoment) true else true,
+            showJanuaryYearEndDateHint = request.showJanuaryYearEndDateHint,
             watchedDateStr = RecordDate.recordDateInput(existing?.watchedAt),
             selectedPlace = existing?.place,
             selectedOccasion = existing?.occasion,
@@ -175,7 +180,12 @@ class OttlineMainViewModel(
         persistQuickRecordDraft(transform(current))
     }
 
+    fun notifyQuickRecordSaved(log: WatchLog) {
+        onQuickRecordSavedCallback?.invoke(log)
+    }
+
     fun dismissQuickRecord() {
+        onQuickRecordSavedCallback = null
         _quickRecordDraft.value = null
         savedStateHandle.remove<String>(KEY_QUICK_RECORD_JSON)
     }

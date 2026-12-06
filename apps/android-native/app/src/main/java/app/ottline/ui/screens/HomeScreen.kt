@@ -82,6 +82,7 @@ import app.ottline.data.local.TwaBrowserBridge
 import app.ottline.domain.RecordDate
 import app.ottline.domain.TimelineMoments
 import app.ottline.domain.TitleFallback
+import app.ottline.domain.YearEndRecapBuilder
 import app.ottline.model.DiscussionListItem
 import app.ottline.model.LogStatus
 import app.ottline.model.Occasion
@@ -175,6 +176,32 @@ fun HomeScreen(
         mutableStateOf(WatchReminderScheduler.isHomePromptDismissed(context))
     }
     var shareCardLog by remember { mutableStateOf<WatchLog?>(null) }
+
+    val yearEndPeriod = remember { YearEndRecapBuilder.period() }
+    val yearEndLocalSummary = remember(logs, yearEndPeriod) {
+        if (yearEndPeriod != null) {
+            YearEndRecapBuilder.summarizeLogs(logs, yearEndPeriod)
+        } else {
+            null
+        }
+    }
+    val showYearEndRecapNotice = yearEndPeriod != null &&
+        yearEndLocalSummary?.recap != null &&
+        YearEndRecapBuilder.RECAP_KEY !in prefsSnapshot.dismissedRecapNotices
+    var trackedYearEndNotice by remember(prefsSnapshot.userId) { mutableStateOf(false) }
+
+    LaunchedEffect(showYearEndRecapNotice, prefsSnapshot.userId) {
+        if (showYearEndRecapNotice && !trackedYearEndNotice) {
+            trackedYearEndNotice = true
+            repository.trackEvent(
+                "year_end_recap_notice_impression",
+                mapOf(
+                    "recapKey" to YearEndRecapBuilder.RECAP_KEY,
+                    "totalLogs" to (yearEndLocalSummary?.recap?.totalLogs ?: 0)
+                )
+            )
+        }
+    }
 
     val hasTwaFootprint = remember(context) {
         TwaBrowserBridge.hasTwaOrUpgradeFootprint(context)
@@ -443,6 +470,37 @@ fun HomeScreen(
                         onRetryClick = { repository.triggerSyncAsync() }
                     )
                 }
+            }
+        }
+
+        // 2b. 2026 Year-End Recap Entry Notice (active KST window + 1+ eligible 2026 record)
+        val recapSummary = yearEndLocalSummary?.recap
+        if (showYearEndRecapNotice && recapSummary != null) {
+            item(key = "year_end_recap_notice_2026") {
+                HomeYearEndRecapNoticeCard(
+                    totalLogs = recapSummary.totalLogs,
+                    onOpenRecap = {
+                        repository.trackEvent(
+                            "year_end_recap_notice_click",
+                            mapOf(
+                                "recapKey" to YearEndRecapBuilder.RECAP_KEY,
+                                "totalLogs" to recapSummary.totalLogs
+                            )
+                        )
+                        onOpenReport()
+                    },
+                    onDismiss = {
+                        repository.prefs.setRecapNoticeDismissed(YearEndRecapBuilder.RECAP_KEY)
+                        repository.trackEvent(
+                            "year_end_recap_notice_dismiss",
+                            mapOf(
+                                "recapKey" to YearEndRecapBuilder.RECAP_KEY,
+                                "totalLogs" to recapSummary.totalLogs
+                            )
+                        )
+                    },
+                    modifier = Modifier.padding(bottom = 20.dp)
+                )
             }
         }
 
@@ -3728,5 +3786,107 @@ private fun HomeCompactLogRow(
                 .height(1.dp)
                 .background(palette.border)
         )
+    }
+}
+
+@Composable
+internal fun HomeYearEndRecapNoticeCard(
+    totalLogs: Int,
+    onOpenRecap: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOttlinePalette.current
+    val primaryAccent = if (palette.isDark) palette.ink else palette.brandNavy
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = tr("2026 연말 결산", "2026 Year-End Recap"),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = primaryAccent
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = tr("안내 닫기", "Dismiss notice"),
+                        tint = palette.mutedInk,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = if (totalLogs == 1) {
+                    tr(
+                        "2026년에 남긴 1편을 리포트에서 돌아볼 수 있어요",
+                        "Your 2026 story (1) is ready in Report"
+                    )
+                } else {
+                    tr(
+                        "2026년에 남긴 ${totalLogs}편을 리포트에서 돌아볼 수 있어요",
+                        "Your $totalLogs stories from 2026 are ready in Report"
+                    )
+                },
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = palette.ink
+            )
+            Text(
+                text = tr(
+                    "포스터 요약과 시네마 필름·오픈 엽서 공유 카드를 바로 확인할 수 있어요.",
+                    "Browse your poster summary and create Cinema Film or Postcard share cards."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedInk
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onOpenRecap,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.brandOrange,
+                        contentColor = palette.onBrandOrange
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = tr("2026 연말 결산 보기", "View 2026 recap"),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = tr("닫기", "Dismiss"),
+                        color = palette.mutedInk
+                    )
+                }
+            }
+        }
     }
 }

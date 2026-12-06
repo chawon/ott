@@ -13,6 +13,9 @@ import app.ottline.model.Title
 import app.ottline.model.TitleSearchItem
 import app.ottline.model.TitleType
 import app.ottline.model.WatchLog
+import app.ottline.model.YearEndShareCardPayload
+import app.ottline.model.YearEndShareMoment
+import app.ottline.model.YearEndSharePosterItem
 import java.net.URI
 import java.net.URLDecoder
 import java.time.Instant
@@ -512,14 +515,16 @@ object PersonalReportBuilder {
             .filter { it.status == LogStatus.IN_PROGRESS }
             .maxByOrNull { RecordDate.parseInstantMillis(it.updatedAt ?: it.watchedAt) }
 
+        val yearEndPeriod = YearEndRecapBuilder.period(now = today.atStartOfDay(YearEndRecapBuilder.KST_ZONE).plusHours(12).toInstant())
         val h1Start = LocalDate.of(today.year, 1, 1)
         val h1End = LocalDate.of(today.year, 6, 30)
         val h1Logs = active.filter {
             val d = RecordDate.parseToLocalDate(it.watchedAt, zone)
             d != null && !d.isBefore(h1Start) && !d.isAfter(h1End)
         }
-        val h1Recap = if (isH1RecapVisible(today) && h1Logs.isNotEmpty()) {
-            SeasonalRecap(
+        val seasonalRecap = when {
+            yearEndPeriod != null -> YearEndRecapBuilder.summarizeLogs(active, yearEndPeriod).recap
+            isH1RecapVisible(today) && h1Logs.isNotEmpty() -> SeasonalRecap(
                 key = "${today.year}-H1",
                 startDate = h1Start.toString(),
                 endDate = h1End.toString(),
@@ -531,7 +536,8 @@ object PersonalReportBuilder {
                 noteFillPct = pct(h1Logs.count { !it.note.isNullOrBlank() }, h1Logs.size),
                 posters = toPosterList(h1Logs).take(6)
             )
-        } else null
+            else -> null
+        }
 
         return PersonalReport(
             totalLogs = total,
@@ -554,7 +560,7 @@ object PersonalReportBuilder {
             continueSeriesTitle = continueSeries?.title?.name,
             continueSeriesSeasonNumber = continueSeries?.seasonNumber,
             continueSeriesEpisodeNumber = continueSeries?.episodeNumber,
-            seasonalRecap = h1Recap
+            seasonalRecap = seasonalRecap
         )
     }
 
@@ -595,6 +601,386 @@ object PersonalReportBuilder {
                     .thenByDescending { RecordDate.parseInstantMillis(it.item.lastLoggedAt) }
             )
             .map { it.item }
+    }
+}
+
+// ============================================================================
+// 2026 Year-End Recap Builder (`yearEndRecap.ts` / `yearEndShare.ts` / `publicCatalogCover.ts` parity)
+// ============================================================================
+
+data class YearEndRecapPeriod(
+    val startDate: String,
+    val endDate: String,
+    val isJanuary: Boolean
+)
+
+enum class YearEndRecordIssue {
+    WISHLIST,
+    NEW_YEAR,
+    OUTSIDE_YEAR
+}
+
+enum class YearEndRecapSource(val wireValue: String) {
+    SERVER("server"),
+    LOCAL("local")
+}
+
+enum class YearEndCardTheme(val wireValue: String) {
+    FILM("film"),
+    POSTCARD("postcard")
+}
+
+data class YearEndSummaryResult(
+    val recap: SeasonalRecap?,
+    val hasWishlist: Boolean
+)
+
+data class ResolvedYearEndRecap(
+    val recap: SeasonalRecap?,
+    val source: YearEndRecapSource,
+    val hasWishlist: Boolean
+)
+
+object YearEndRecapBuilder {
+    const val RECAP_KEY = "2026-YEAR"
+    const val FIRST_DAY = "2026-01-01"
+    const val LAST_DAY = "2026-12-31"
+    val KST_ZONE: ZoneId = ZoneId.of("Asia/Seoul")
+    val VISIBLE_FROM: Instant = OffsetDateTime.parse("2026-12-01T00:00:00+09:00").toInstant()
+    val VISIBLE_UNTIL: Instant = OffsetDateTime.parse("2027-01-11T00:00:00+09:00").toInstant()
+    val MEDIA_ORDER: List<String> = listOf("movie", "series", "book")
+
+    private val TMDB_PATH_REGEX = Regex("""^/t/p/(?:w\d+|original)/[\w.-]+$""")
+    private val TMDB_SIZE_REGEX = Regex("""/p/[^/]+/""")
+    private val KAKAO_BOOK_PATH_REGEX = Regex("""^/lbook/image/\d+$""")
+    private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
+    private val GOOGLE_BOOK_ID_REGEX = Regex("""^[\w-]+$""")
+    private val NAVER_BOOK_PATH_REGEX = Regex("""^/(?:cover/|main_)[\w./-]+$""")
+
+    fun period(now: Instant = Instant.now()): YearEndRecapPeriod? {
+        if (now.isBefore(VISIBLE_FROM) || !now.isBefore(VISIBLE_UNTIL)) return null
+        val today = now.atZone(KST_ZONE).toLocalDate().toString()
+        val isJanuary = today > LAST_DAY
+        return YearEndRecapPeriod(
+            startDate = FIRST_DAY,
+            endDate = if (isJanuary) LAST_DAY else today,
+            isJanuary = isJanuary
+        )
+    }
+
+    fun recordIssue(log: WatchLog, period: YearEndRecapPeriod): YearEndRecordIssue? {
+        if (log.status == LogStatus.WISHLIST) return YearEndRecordIssue.WISHLIST
+        val rawIso = log.watchedAt.ifBlank { log.createdAt }
+        val day = RecordDate.parseToLocalDate(rawIso, KST_ZONE)?.toString() ?: return YearEndRecordIssue.OUTSIDE_YEAR
+        if (period.isJanuary && day > LAST_DAY) return YearEndRecordIssue.NEW_YEAR
+        if (day < period.startDate || day > period.endDate) return YearEndRecordIssue.OUTSIDE_YEAR
+        return null
+    }
+
+    private fun preferredRecordComparator(tieByLogId: Boolean): Comparator<WatchLog> =
+        Comparator { a, b ->
+            val doneCmp = (if (b.status == LogStatus.DONE) 1 else 0) - (if (a.status == LogStatus.DONE) 1 else 0)
+            if (doneCmp != 0) return@Comparator doneCmp
+
+            val ratingA = a.rating?.takeIf { it >= 3.0 } ?: 0.0
+            val ratingB = b.rating?.takeIf { it >= 3.0 } ?: 0.0
+            val ratingCmp = ratingB.compareTo(ratingA)
+            if (ratingCmp != 0) return@Comparator ratingCmp
+
+            val msA = RecordDate.parseInstantMillis(a.watchedAt.ifBlank { a.createdAt })
+            val msB = RecordDate.parseInstantMillis(b.watchedAt.ifBlank { b.createdAt })
+            val msCmp = msB.compareTo(msA)
+            if (msCmp != 0) return@Comparator msCmp
+
+            if (tieByLogId) {
+                a.id.lowercase().compareTo(b.id.lowercase())
+            } else {
+                a.title.id.lowercase().compareTo(b.title.id.lowercase())
+            }
+        }
+
+    private fun topCode(counts: Map<String, Int>): String =
+        counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .firstOrNull()
+            ?.key ?: "-"
+
+    private fun roundPct(num: Int, den: Int): Double {
+        if (den <= 0) return 0.0
+        return ((num.toDouble() / den.toDouble()) * 1000.0).roundToInt() / 10.0
+    }
+
+    fun summarizeLogs(logs: List<WatchLog>, period: YearEndRecapPeriod): YearEndSummaryResult {
+        val titles = LinkedHashMap<String, MutableList<WatchLog>>()
+        val types = mutableMapOf<String, Int>()
+        val places = mutableMapOf<String, Int>()
+        val occasions = mutableMapOf<String, Int>()
+        var totalLogs = 0
+        var doneCount = 0
+        var noteCount = 0
+        var hasWishlist = false
+
+        for (log in logs) {
+            if (log.deletedAt != null) continue
+            val rawIso = log.watchedAt.ifBlank { log.createdAt }
+            val day = RecordDate.parseToLocalDate(rawIso, KST_ZONE)?.toString() ?: continue
+            if (day < period.startDate || day > period.endDate) continue
+            if (log.status == LogStatus.WISHLIST) {
+                hasWishlist = true
+                continue
+            }
+            if (log.status != LogStatus.DONE && log.status != LogStatus.IN_PROGRESS) continue
+
+            totalLogs++
+            if (log.status == LogStatus.DONE) doneCount++
+            if (!log.note.isNullOrBlank()) noteCount++
+            val typeWire = log.title.type.wireValue
+            types[typeWire] = (types[typeWire] ?: 0) + 1
+            log.place?.name?.let { places[it] = (places[it] ?: 0) + 1 }
+            log.occasion?.name?.let { occasions[it] = (occasions[it] ?: 0) + 1 }
+            titles.getOrPut(log.title.id) { mutableListOf() }.add(log)
+        }
+
+        if (totalLogs == 0) {
+            return YearEndSummaryResult(recap = null, hasWishlist = hasWishlist)
+        }
+
+        val withinGroupCmp = preferredRecordComparator(tieByLogId = true)
+        val acrossGroupCmp = preferredRecordComparator(tieByLogId = false)
+        val rankedGroups = titles.values
+            .map { group -> group.sortedWith(withinGroupCmp) }
+            .sortedWith { gA, gB -> acrossGroupCmp.compare(gA.first(), gB.first()) }
+
+        val posters = rankedGroups.take(6).map { group ->
+            val best = group.first()
+            val poster = group.firstNotNullOfOrNull { rec ->
+                rec.seasonPosterUrl?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: rec.title.posterUrl?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            val latestIso = group.maxByOrNull { RecordDate.parseInstantMillis(it.watchedAt.ifBlank { it.createdAt }) }
+                ?.watchedAt
+                ?.ifBlank { best.createdAt }
+                ?: best.watchedAt
+            SeasonalRecapPoster(
+                titleId = best.title.id,
+                title = best.title.name,
+                titleType = best.title.type.wireValue,
+                posterUrl = poster,
+                count = group.size,
+                lastLoggedAt = latestIso
+            )
+        }
+
+        val normalizedTypeCounts = linkedMapOf(
+            "movie" to (types["movie"] ?: 0),
+            "series" to (types["series"] ?: 0),
+            "book" to (types["book"] ?: 0)
+        )
+
+        val recap = SeasonalRecap(
+            key = RECAP_KEY,
+            startDate = period.startDate,
+            endDate = period.endDate,
+            totalLogs = totalLogs,
+            topType = topCode(types),
+            topPlace = topCode(places),
+            topOccasion = topCode(occasions),
+            doneRatePct = roundPct(doneCount, totalLogs),
+            noteFillPct = roundPct(noteCount, totalLogs),
+            posters = posters,
+            typeCounts = normalizedTypeCounts
+        )
+        return YearEndSummaryResult(recap = recap, hasWishlist = hasWishlist)
+    }
+
+    fun resolveRecap(
+        period: YearEndRecapPeriod,
+        localLogs: List<WatchLog>,
+        hasPendingSync: Boolean,
+        serverReport: PersonalReport?
+    ): ResolvedYearEndRecap {
+        val localSummary = summarizeLogs(localLogs, period)
+        val validServerRecap = serverReport?.seasonalRecap?.takeIf { candidate ->
+            candidate.key == RECAP_KEY &&
+                candidate.startDate == period.startDate &&
+                candidate.endDate == period.endDate &&
+                candidate.totalLogs > 0 &&
+                candidate.posters.isNotEmpty()
+        }?.let { normalizeTypeCounts(it) }
+
+        if (hasPendingSync || (validServerRecap == null && localSummary.recap != null)) {
+            return ResolvedYearEndRecap(
+                recap = localSummary.recap,
+                source = YearEndRecapSource.LOCAL,
+                hasWishlist = localSummary.hasWishlist
+            )
+        }
+        if (validServerRecap != null) {
+            return ResolvedYearEndRecap(
+                recap = validServerRecap,
+                source = YearEndRecapSource.SERVER,
+                hasWishlist = localSummary.hasWishlist
+            )
+        }
+        return ResolvedYearEndRecap(
+            recap = null,
+            source = if (serverReport != null) YearEndRecapSource.SERVER else YearEndRecapSource.LOCAL,
+            hasWishlist = localSummary.hasWishlist
+        )
+    }
+
+    fun normalizeTypeCounts(recap: SeasonalRecap): SeasonalRecap {
+        val existing = recap.typeCounts
+        val m = existing?.get("movie")?.coerceAtLeast(0) ?: 0
+        val s = existing?.get("series")?.coerceAtLeast(0) ?: 0
+        val b = existing?.get("book")?.coerceAtLeast(0) ?: 0
+        if (existing != null && m + s + b == recap.totalLogs) {
+            return recap.copy(typeCounts = linkedMapOf("movie" to m, "series" to s, "book" to b))
+        }
+        val inferred = mutableMapOf("movie" to 0, "series" to 0, "book" to 0)
+        for (p in recap.posters) {
+            val k = TitleType.fromWire(p.titleType).wireValue
+            inferred[k] = (inferred[k] ?: 0) + p.count.coerceAtLeast(1)
+        }
+        val inferredSum = inferred.values.sum()
+        if (inferredSum == recap.totalLogs) {
+            return recap.copy(typeCounts = linkedMapOf("movie" to (inferred["movie"] ?: 0), "series" to (inferred["series"] ?: 0), "book" to (inferred["book"] ?: 0)))
+        }
+        val fallbackKey = when (recap.topType.lowercase()) {
+            "series", "tv" -> "series"
+            "book" -> "book"
+            else -> "movie"
+        }
+        val diff = recap.totalLogs - inferredSum
+        if (diff > 0) {
+            inferred[fallbackKey] = (inferred[fallbackKey] ?: 0) + diff
+            return recap.copy(typeCounts = linkedMapOf("movie" to (inferred["movie"] ?: 0), "series" to (inferred["series"] ?: 0), "book" to (inferred["book"] ?: 0)))
+        }
+        return recap.copy(
+            typeCounts = linkedMapOf(
+                "movie" to if (fallbackKey == "movie") recap.totalLogs else 0,
+                "series" to if (fallbackKey == "series") recap.totalLogs else 0,
+                "book" to if (fallbackKey == "book") recap.totalLogs else 0
+            )
+        )
+    }
+
+    fun moment(recap: SeasonalRecap): YearEndShareMoment? {
+        val place = recap.topPlace.trim().takeIf { it.isNotEmpty() && it != "-" }
+            ?.let { Place.fromWire(it)?.name }
+        val occasion = recap.topOccasion.trim().takeIf { it.isNotEmpty() && it != "-" }
+            ?.let { Occasion.fromWire(it)?.name }
+        if (place == null && occasion == null) return null
+        return YearEndShareMoment(place = place, occasion = occasion)
+    }
+
+    private fun parseQueryParam(rawQuery: String?, key: String): String? {
+        if (rawQuery.isNullOrBlank()) return null
+        for (pair in rawQuery.split("&")) {
+            val idx = pair.indexOf('=')
+            val k = if (idx >= 0) pair.substring(0, idx) else pair
+            if (k == key) {
+                val rawVal = if (idx >= 0) pair.substring(idx + 1) else ""
+                return runCatching { URLDecoder.decode(rawVal, "UTF-8") }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun originalBookCoverUrl(source: String): String {
+        val uri = runCatching { URI(source.trim()) }.getOrNull() ?: return source
+        val host = uri.host?.lowercase().orEmpty()
+        // Kakao thumbnail proxy `search1.kakaocdn.net/thumb/.../?fname=https%3A%2F%2Ft1.daumcdn.net%2Flbook%2Fimage%2F...`
+        if (host.endsWith("kakaocdn.net") && uri.path.orEmpty().contains("/thumb/")) {
+            val fname = parseQueryParam(uri.rawQuery, "fname")
+            if (!fname.isNullOrBlank()) return fname
+        }
+        return source
+    }
+
+    /**
+     * Faithful port of `apps/web/lib/publicCatalogCover.ts` — allows only canonical public catalog
+     * cover hosts so no private or untrusted URL is ever passed to `POST /{locale}/og/share-card`.
+     */
+    fun publicCatalogCoverUrl(source: String?): String? {
+        val raw = source?.trim()?.takeIf { it.isNotEmpty() && it.length <= 2048 } ?: return null
+        val candidate = originalBookCoverUrl(raw)
+        if (candidate.length > 2048) return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        if (!uri.userInfo.isNullOrEmpty() || uri.port != -1) return null
+        val host = uri.host?.lowercase() ?: return null
+        val path = uri.path.orEmpty()
+
+        return when {
+            host == "image.tmdb.org" && TMDB_PATH_REGEX.matches(path) -> {
+                "https://image.tmdb.org${path.replaceFirst(TMDB_SIZE_REGEX, "/p/w780/")}"
+            }
+            host == "t1.daumcdn.net" && KAKAO_BOOK_PATH_REGEX.matches(path) -> {
+                val ts = parseQueryParam(uri.rawQuery, "timestamp")
+                val suffix = if (ts != null && DIGITS_ONLY_REGEX.matches(ts)) "?timestamp=$ts" else ""
+                "https://t1.daumcdn.net$path$suffix"
+            }
+            host == "books.google.com" && path == "/books/content" -> {
+                val id = parseQueryParam(uri.rawQuery, "id")
+                if (id.isNullOrBlank() || !GOOGLE_BOOK_ID_REGEX.matches(id)) return null
+                "https://books.google.com/books/content?id=$id&printsec=frontcover&img=1&zoom=1"
+            }
+            (host == "bookthumb-phinf.pstatic.net" || host == "shopping-phinf.pstatic.net") &&
+                NAVER_BOOK_PATH_REGEX.matches(path) -> {
+                "https://$host$path"
+            }
+            else -> null
+        }
+    }
+
+    fun buildSharePayload(
+        recap: SeasonalRecap,
+        theme: YearEndCardTheme,
+        includeMoment: Boolean,
+        format: String = "story"
+    ): YearEndShareCardPayload? {
+        val normalized = normalizeTypeCounts(recap)
+        if (normalized.totalLogs <= 0) return null
+        val items = normalized.posters
+            .take(6)
+            .mapNotNull { poster ->
+                val cleanTitle = poster.title.trim().take(240)
+                if (cleanTitle.isEmpty()) return@mapNotNull null
+                YearEndSharePosterItem(
+                    title = cleanTitle,
+                    titleType = TitleType.fromWire(poster.titleType).wireValue,
+                    posterUrl = publicCatalogCoverUrl(poster.posterUrl)
+                )
+            }
+            .take(normalized.totalLogs)
+        if (items.isEmpty()) return null
+        val counts = normalized.typeCounts ?: return null
+        val sum = (counts["movie"] ?: 0) + (counts["series"] ?: 0) + (counts["book"] ?: 0)
+        if (sum != normalized.totalLogs) return null
+        val selectedMoment = if (includeMoment) moment(normalized) else null
+        return YearEndShareCardPayload(
+            cardType = "recap",
+            recapKind = "year-end",
+            recapKey = RECAP_KEY,
+            theme = theme.wireValue,
+            format = if (format == "feed") "feed" else "story",
+            totalLogs = normalized.totalLogs,
+            typeCounts = linkedMapOf(
+                "movie" to (counts["movie"] ?: 0),
+                "series" to (counts["series"] ?: 0),
+                "book" to (counts["book"] ?: 0)
+            ),
+            posterItems = items,
+            moment = selectedMoment
+        )
+    }
+
+    fun yearEndShareUrl(locale: String): String {
+        val lang = if (locale.trim().lowercase().startsWith("en")) "en" else "ko"
+        val path = if (lang == "en") "/en" else "/"
+        return "https://ottline.app$path?utm_source=recap_share&utm_medium=share_card&utm_campaign=recap_2026_card_share&utm_content=${lang}_android_share"
     }
 }
 

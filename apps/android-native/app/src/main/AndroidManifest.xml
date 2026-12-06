@@ -116,6 +116,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".ui.util.YearEndShareChosenReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".ReminderBootReceiver"
             android:exported="true">
             <intent-filter>

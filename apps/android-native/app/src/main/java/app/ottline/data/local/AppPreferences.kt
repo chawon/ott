@@ -43,6 +43,7 @@ data class PreferencesSnapshot(
     val browserHandoffState: BrowserHandoffState = BrowserHandoffState.IDLE,
     val browserHandoffPendingSinceMillis: Long = 0L,
     val dismissedRecommendations: Set<String>,
+    val dismissedRecapNotices: Set<String> = emptySet(),
     val nativeLogSavesCount: Int = 0,
     val lastInAppReviewPromptAtMillis: Long = 0L,
     val installReferrerChecked: Boolean = false,
@@ -98,6 +99,7 @@ class AppPreferences(context: Context) {
             ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
             ?: emptyList()
         val dismissedRecs = prefs.getStringSet(KEY_DISMISSED_RECOMMENDATIONS, emptySet())?.toSet() ?: emptySet()
+        val dismissedRecapNotices = prefs.getStringSet(KEY_DISMISSED_RECAP_NOTICES, emptySet())?.toSet() ?: emptySet()
 
         val baseUrl = if (BuildConfig.ALLOW_SERVER_SWITCHER) {
             prefs.getString(KEY_DEBUG_API_BASE_URL, null)
@@ -142,6 +144,7 @@ class AppPreferences(context: Context) {
             browserHandoffState = storedHandoffState,
             browserHandoffPendingSinceMillis = prefs.getLong(KEY_BROWSER_HANDOFF_PENDING_SINCE, 0L),
             dismissedRecommendations = dismissedRecs,
+            dismissedRecapNotices = dismissedRecapNotices,
             nativeLogSavesCount = prefs.getInt(KEY_NATIVE_LOG_SAVES_COUNT, 0),
             lastInAppReviewPromptAtMillis = prefs.getLong(KEY_LAST_IN_APP_REVIEW_PROMPT_AT, 0L),
             installReferrerChecked = prefs.getBoolean(KEY_INSTALL_REFERRER_CHECKED, false),
@@ -175,6 +178,7 @@ class AppPreferences(context: Context) {
             .remove(KEY_PERSONA_KEY)
             .remove(KEY_SINGLE_DEVICE_REMINDER_SHOWN)
             .remove(KEY_DISMISSED_RECOMMENDATIONS)
+            .remove(KEY_DISMISSED_RECAP_NOTICES)
             .apply()
         refresh()
     }
@@ -302,6 +306,17 @@ class AppPreferences(context: Context) {
         refresh()
     }
 
+    fun isRecapNoticeDismissed(key: String): Boolean =
+        key in current.dismissedRecapNotices
+
+    fun setRecapNoticeDismissed(key: String) {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return
+        val next = current.dismissedRecapNotices + trimmed
+        prefs.edit().putStringSet(KEY_DISMISSED_RECAP_NOTICES, next).apply()
+        refresh()
+    }
+
     fun incrementNativeLogSavesCount(): Int {
         val next = current.nativeLogSavesCount + 1
         prefs.edit().putInt(KEY_NATIVE_LOG_SAVES_COUNT, next).apply()
@@ -354,6 +369,7 @@ class AppPreferences(context: Context) {
         private const val KEY_BROWSER_HANDOFF_STATE = "watchlog.twaBrowserHandoffState"
         private const val KEY_BROWSER_HANDOFF_PENDING_SINCE = "watchlog.twaBrowserHandoffPendingSince"
         private const val KEY_DISMISSED_RECOMMENDATIONS = "watchlog.dismissedRecommendations"
+        private const val KEY_DISMISSED_RECAP_NOTICES = "watchlog.dismissedRecapNotices"
         private const val KEY_NATIVE_LOG_SAVES_COUNT = "watchlog.nativeLogSavesCount"
         private const val KEY_LAST_IN_APP_REVIEW_PROMPT_AT = "watchlog.lastInAppReviewPromptAt"
         private const val KEY_INSTALL_REFERRER_CHECKED = "watchlog.installReferrerChecked"

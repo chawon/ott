@@ -775,6 +775,10 @@ fun OttlineAppRoot(
                                             onBack = { navController.popBackStack() },
                                             onOpenTitleDetail = { id ->
                                                 navController.navigate("title/${Uri.encode(id)}")
+                                            },
+                                            outboxCount = outboxCount,
+                                            onOpenQuickRecord = { req ->
+                                                mainViewModel.openQuickRecord(req)
                                             }
                                         )
                                     }
@@ -843,6 +847,9 @@ fun OttlineAppRoot(
                                 navController.navigate("title/${Uri.encode(savedTitleId)}") {
                                     launchSingleTop = true
                                 }
+                            },
+                            onLogSaved = { savedLog ->
+                                mainViewModel.notifyQuickRecordSaved(savedLog)
                             }
                         )
                     }

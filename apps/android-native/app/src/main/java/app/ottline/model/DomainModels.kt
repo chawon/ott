@@ -717,7 +717,34 @@ data class SeasonalRecap(
     val topOccasion: String = "-",
     val doneRatePct: Double = 0.0,
     val noteFillPct: Double = 0.0,
-    val posters: List<SeasonalRecapPoster> = emptyList()
+    val posters: List<SeasonalRecapPoster> = emptyList(),
+    val typeCounts: Map<String, Int>? = null
+)
+
+@Serializable
+data class YearEndShareMoment(
+    val place: String? = null,
+    val occasion: String? = null
+)
+
+@Serializable
+data class YearEndSharePosterItem(
+    val title: String,
+    val titleType: String,
+    val posterUrl: String? = null
+)
+
+@Serializable
+data class YearEndShareCardPayload(
+    val cardType: String = "recap",
+    val recapKind: String = "year-end",
+    val recapKey: String = "2026-YEAR",
+    val theme: String,
+    val format: String = "story",
+    val totalLogs: Int,
+    val typeCounts: Map<String, Int>,
+    val posterItems: List<YearEndSharePosterItem>,
+    val moment: YearEndShareMoment? = null
 )
 
 @Serializable
