@@ -78,6 +78,22 @@ public sealed class OttlineRepository : IDisposable
     private static string SingleDeviceRecoveryHintDismissedKey(string userId) =>
         $"single_device_recovery_hint_dismissed:{userId.Trim().ToLowerInvariant()}";
 
+    private static string ReconnectSyncPendingKey(string userId) =>
+        $"reconnect_sync_pending:{userId.Trim().ToLowerInvariant()}";
+
+    public bool IsReconnectSyncPending
+    {
+        get
+        {
+            if (IsRevokedReconnectPending) return false;
+            var s = _db.LoadSettings();
+            if (!Guid.TryParse(s.UserId, out _)) return false;
+            return string.Equals(_db.GetAppSetting(ReconnectSyncPendingKey(s.UserId!)), "1", StringComparison.Ordinal);
+        }
+    }
+
+    public bool HasPendingDeviceRecovery => IsRevokedReconnectPending || IsReconnectSyncPending;
+
     public RevokedReconnectState? GetRevokedReconnectState()
     {
         var raw = _db.GetAppSetting(AuthRevokedReconnectPendingKey);
@@ -114,6 +130,16 @@ public sealed class OttlineRepository : IDisposable
 
     private void ClearRevokedReconnectState()
     {
+        var existing = GetRevokedReconnectState();
+        if (existing != null && Guid.TryParse(existing.UserId, out _))
+        {
+            _db.SetAppSetting(ReconnectSyncPendingKey(existing.UserId), null);
+        }
+        var current = _db.LoadSettings();
+        if (Guid.TryParse(current.UserId, out _))
+        {
+            _db.SetAppSetting(ReconnectSyncPendingKey(current.UserId!), null);
+        }
         _db.SetAppSetting(AuthRevokedReconnectPendingKey, null);
     }
 
@@ -218,6 +244,25 @@ public sealed class OttlineRepository : IDisposable
     {
         var currentSettings = _db.LoadSettings();
         var revokedState = GetRevokedReconnectState();
+
+        // If POST /api/auth/pair already succeeded on an earlier attempt and issued a new deviceId,
+        // retry only the remaining outbox push + full pull (since=null, valid serverTime) using
+        // that SAME newly issued deviceId rather than calling /api/auth/pair again.
+        if (revokedState == null && IsReconnectSyncPending)
+        {
+            var existingDeviceId = ResolveEffectiveDeviceId(currentSettings);
+            await SyncAllAsync(ct).ConfigureAwait(false);
+            var afterRetry = _db.LoadSettings();
+            var completed = !IsReconnectSyncPending && !IsRevokedReconnectPending;
+            return new PairReconnectResult(
+                Outcome: completed ? PairReconnectOutcome.Paired : PairReconnectOutcome.PairedSyncPending,
+                UserId: afterRetry.UserId,
+                DeviceId: existingDeviceId ?? afterRetry.DeviceId,
+                PairingCode: afterRetry.RecoveryCode,
+                StatusCode: 200
+            );
+        }
+
         var expectedUserId = revokedState?.UserId
                              ?? (Guid.TryParse(currentSettings.UserId, out _) ? currentSettings.UserId!.Trim() : null);
 
@@ -265,6 +310,7 @@ public sealed class OttlineRepository : IDisposable
         ClearRevokedReconnectState();
         _db.SetAppSetting(LocalResetSuppressedKey, null);
         _db.SetAppSetting(SyncForceFullPullKey(pairRes.UserId), "1");
+        _db.SetAppSetting(ReconnectSyncPendingKey(pairRes.UserId), "1");
 
         var updated = UpdateSettings(s => s with
         {
@@ -279,6 +325,10 @@ public sealed class OttlineRepository : IDisposable
         PersistVaultFromSettings(updated);
 
         await SyncAllAsync(ct).ConfigureAwait(false);
+        if (IsReconnectSyncPending || IsRevokedReconnectPending)
+        {
+            return pairRes with { Outcome = PairReconnectOutcome.PairedSyncPending };
+        }
         return pairRes;
     }
 
@@ -289,6 +339,7 @@ public sealed class OttlineRepository : IDisposable
         if (Guid.TryParse(userId, out _))
         {
             _db.SetAppSetting(SyncForceFullPullKey(userId), "1");
+            _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
         }
         var updated = UpdateSettings(s => s with
         {
@@ -427,6 +478,15 @@ public sealed class OttlineRepository : IDisposable
 
     public async Task<ServerAccountDeleteResult> DeleteServerAccountAsync(CancellationToken ct = default)
     {
+        if (IsRevokedReconnectPending)
+        {
+            return new ServerAccountDeleteResult(
+                ServerAccountDeleteOutcome.HttpError,
+                401,
+                "Device reconnection required before deleting server account"
+            );
+        }
+
         var currentSettings = _db.LoadSettings();
         RefreshApiConfiguration(currentSettings);
 
@@ -2183,6 +2243,13 @@ public sealed class OttlineRepository : IDisposable
                 });
                 PersistVaultFromSettings(syncedSettings);
 
+                var remainingCount = _db.GetPendingOutbox().Count;
+                var fullPullCleared = string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
+                if (!hadPushFailure && remainingCount == 0 && pullRes.HasServerTime && fullPullCleared)
+                {
+                    _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
+                }
+
                 if (!hadPushFailure)
                 {
                     var recoveryKey = SyncPushV2RecoveryKey(userId);
@@ -2193,7 +2260,6 @@ public sealed class OttlineRepository : IDisposable
                     return (true, $"동기화 완료 (반영 {pushedCount + pullRes.UpsertedLogs.Count}건)");
                 }
 
-                var remainingCount = _db.GetPendingOutbox().Count;
                 return (false, $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
             }
             catch (OttlineUnauthorizedException)

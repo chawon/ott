@@ -746,6 +746,19 @@ public sealed class DeviceReinstallRecoveryTests
             repo.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("Keep Until 2xx", TitleType.movie, 2025), LogStatus.DONE, null, "2026-12-06");
             Assert.NotNull(vault.RawRecord);
 
+            // Revoked 401 pending state -> DeleteServerAccountAsync refuses without touching SQLite or vault
+            db.SetAppSetting(
+                OttlineRepository.AuthRevokedReconnectPendingKey,
+                JsonSerializer.Serialize(new RevokedReconnectState(userId, deviceId, "2026-12-06T00:00:00Z"))
+            );
+            var resRevoked = await repo.DeleteServerAccountAsync();
+            Assert.Equal(ServerAccountDeleteOutcome.HttpError, resRevoked.Outcome);
+            Assert.Equal(401, resRevoked.StatusCode);
+            Assert.Single(repo.GetAllLogs());
+            Assert.Equal(userId, repo.GetSettings().UserId);
+            Assert.NotNull(vault.RawRecord);
+            db.SetAppSetting(OttlineRepository.AuthRevokedReconnectPendingKey, null);
+
             // 500 server error -> BOTH SQLite and vault stay 100% intact
             var res500 = await repo.DeleteServerAccountAsync();
             Assert.Equal(ServerAccountDeleteOutcome.HttpError, res500.Outcome);
@@ -886,5 +899,164 @@ public sealed class DeviceReinstallRecoveryTests
 
         Assert.False(string.IsNullOrWhiteSpace(ko.SingleDeviceHintTitle));
         Assert.False(string.IsNullOrWhiteSpace(en.SingleDeviceHintTitle));
+    }
+
+    [Fact]
+    public async Task RevokedDeviceReconnect_KeepsSyncPendingWhenPushOrPullFailsAndRetriesWithSameNewDeviceId()
+    {
+        var userId = "77777777-8888-4999-8aaa-bbbbbbbbbbbb";
+        var revokedDeviceId = "10000000-0000-4000-8000-000000000001";
+        var newDeviceId = "20000000-0000-4000-8000-000000000002";
+        var pairingCode = "SYNC2026";
+        var serverTitleId = "30000000-0000-4000-8000-000000000003";
+        var serverLogId = "40000000-0000-4000-8000-000000000004";
+
+        var vault = new InMemoryDeviceVaultStore();
+        Assert.True(vault.WriteLocalDeviceCredential(userId, revokedDeviceId, pairingCode));
+
+        var pairCalls = 0;
+        var pushShouldFail = true;
+        var pullShouldFail = true;
+        var pullIncludeServerTime = false;
+
+        var handler = new StubHttpHandler((req, body, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+
+            if (req.Method == HttpMethod.Post && path == "/api/auth/pair")
+            {
+                pairCalls++;
+                return Task.FromResult(JsonResponse(new
+                {
+                    userId,
+                    deviceId = newDeviceId,
+                    pairingCode
+                }));
+            }
+
+            var reqDevice = req.Headers.TryGetValues("X-Device-Id", out var vals) ? vals.FirstOrDefault() : null;
+            if (string.Equals(reqDevice, revokedDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
+
+            if (req.Method == HttpMethod.Post && path == "/api/sync/push")
+            {
+                Assert.Equal(newDeviceId, reqDevice);
+                if (pushShouldFail)
+                {
+                    throw new HttpRequestException("Push failed right after pair");
+                }
+                using var doc = JsonDocument.Parse(body ?? "{}");
+                var accepted = doc.RootElement.GetProperty("changes").GetProperty("logs")
+                    .EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToList();
+                return Task.FromResult(JsonResponse(new
+                {
+                    accepted,
+                    rejected = Array.Empty<object>(),
+                    serverTime = "2026-12-06T13:00:00.000Z"
+                }));
+            }
+
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                Assert.Equal(newDeviceId, reqDevice);
+                if (pullShouldFail)
+                {
+                    throw new HttpRequestException("Full pull failed after push");
+                }
+                if (!pullIncludeServerTime)
+                {
+                    return Task.FromResult(JsonResponse(new
+                    {
+                        changes = new { titles = Array.Empty<object>(), logs = Array.Empty<object>() }
+                    }));
+                }
+                return Task.FromResult(JsonResponse(new
+                {
+                    serverTime = "2026-12-06T13:00:05.000Z",
+                    changes = new
+                    {
+                        titles = new[] { new { id = serverTitleId, type = "movie", name = "Recovered Film", year = 2024, provider = "tmdb", providerId = "909" } },
+                        logs = new[]
+                        {
+                            new
+                            {
+                                id = serverLogId,
+                                titleId = serverTitleId,
+                                status = "DONE",
+                                note = "재연결 풀풀 복원",
+                                watchedAt = "2026-12-01T12:00:00.000Z",
+                                createdAt = "2026-12-01T12:00:00.000Z",
+                                updatedAt = "2026-12-01T12:00:00.000Z",
+                                revision = 1,
+                                origin = "LOG"
+                            }
+                        }
+                    }
+                }));
+            }
+
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        var dbPath = NewTempDbPath("reconnect_retry");
+        try
+        {
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with { BaseUrl = "https://mock.ottline.test" });
+
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+            repo.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("Local Edit Pending", TitleType.movie, 2026), LogStatus.DONE, null, "2026-12-06");
+            Assert.Equal(1, repo.GetPendingOutboxCount());
+
+            // Step 1: 401 marks revoked
+            var (sync0, _) = await repo.SyncAllAsync();
+            Assert.False(sync0);
+            Assert.True(repo.IsRevokedReconnectPending);
+
+            // Step 2: User confirms -> pair succeeds (newDeviceId), but push fails -> PairedSyncPending (NOT Paired!)
+            var attempt1 = await repo.ConfirmRevokedDeviceReconnectAsync();
+            Assert.Equal(PairReconnectOutcome.PairedSyncPending, attempt1.Outcome);
+            Assert.False(attempt1.IsSuccess);
+            Assert.Equal(1, pairCalls);
+            Assert.False(repo.IsRevokedReconnectPending);
+            Assert.True(repo.IsReconnectSyncPending);
+            Assert.True(repo.HasPendingDeviceRecovery);
+            Assert.Equal(newDeviceId, repo.GetSettings().DeviceId);
+            Assert.Equal(1, repo.GetPendingOutboxCount());
+
+            // Step 3: Push succeeds, pull fails -> MUST NOT call /api/auth/pair again, stays PairedSyncPending
+            pushShouldFail = false;
+            var attempt2 = await repo.ConfirmRevokedDeviceReconnectAsync();
+            Assert.Equal(PairReconnectOutcome.PairedSyncPending, attempt2.Outcome);
+            Assert.Equal(1, pairCalls);
+            Assert.Equal(0, repo.GetPendingOutboxCount());
+            Assert.True(repo.IsReconnectSyncPending);
+            Assert.Equal("1", db.GetAppSetting($"sync_force_full_pull:{userId}"));
+
+            // Step 4: Pull succeeds without serverTime -> stays PairedSyncPending until valid serverTime commits
+            pullShouldFail = false;
+            var attempt3 = await repo.ConfirmRevokedDeviceReconnectAsync();
+            Assert.Equal(PairReconnectOutcome.PairedSyncPending, attempt3.Outcome);
+            Assert.Equal(1, pairCalls);
+            Assert.True(repo.IsReconnectSyncPending);
+            Assert.Null(repo.GetSettings().LastSyncCursor);
+
+            // Step 5: Pull succeeds with valid serverTime -> completes recovery using the SAME newDeviceId!
+            pullIncludeServerTime = true;
+            var attempt4 = await repo.ConfirmRevokedDeviceReconnectAsync();
+            Assert.Equal(PairReconnectOutcome.Paired, attempt4.Outcome);
+            Assert.True(attempt4.IsSuccess);
+            Assert.Equal(1, pairCalls);
+            Assert.False(repo.IsReconnectSyncPending);
+            Assert.False(repo.HasPendingDeviceRecovery);
+            Assert.Equal("2026-12-06T13:00:05.000Z", repo.GetSettings().LastSyncCursor);
+            Assert.Equal(2, repo.GetAllLogs().Count);
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
     }
 }

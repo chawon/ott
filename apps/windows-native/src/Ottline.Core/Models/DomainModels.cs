@@ -932,6 +932,7 @@ public sealed record PendingRecommendationAttempt(
 public enum PairReconnectOutcome
 {
     Paired,
+    PairedSyncPending,
     InvalidOrExpiredCode,
     AccountMismatch,
     HttpError,

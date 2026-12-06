@@ -1982,7 +1982,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         && Guid.TryParse(_settings.UserId, out _)
         && (Guid.TryParse(_settings.DeviceId, out _) || Guid.TryParse(_settings.AuthToken, out _));
 
-    public bool IsRevokedReconnectPending => _repo.IsRevokedReconnectPending;
+    public bool IsRevokedReconnectPending => _repo.HasPendingDeviceRecovery;
 
     public bool IsReconnectModalOpen
     {
@@ -2339,12 +2339,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanDeleteServerAccount));
         OnPropertyChanged(nameof(DeleteAccountButtonLabel));
 
-        if (_repo.IsRevokedReconnectPending && !_hasAutoPromptedReconnectThisSession)
+        if (_repo.HasPendingDeviceRecovery && !_hasAutoPromptedReconnectThisSession)
         {
             _hasAutoPromptedReconnectThisSession = true;
             IsReconnectModalOpen = true;
         }
-        else if (!_repo.IsRevokedReconnectPending && _isReconnectModalOpen)
+        else if (!_repo.HasPendingDeviceRecovery && _isReconnectModalOpen)
         {
             IsReconnectModalOpen = false;
             ReconnectErrorNotice = string.Empty;
@@ -4018,6 +4018,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 ServerAccountDeleteOutcome.NetworkError,
                 ErrorMessage: "Deletion already in progress"
             );
+        }
+
+        if (_repo.IsRevokedReconnectPending)
+        {
+            ShowToast(IsEnglishLocale
+                ? "Reconnect this device first before deleting all server data."
+                : "기기 다시 연결을 확인한 뒤 서버 데이터를 삭제할 수 있어요.");
+            return new ServerAccountDeleteResult(ServerAccountDeleteOutcome.HttpError, 401);
         }
 
         if (!HasConnectedServerAccount)
