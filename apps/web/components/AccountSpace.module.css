@@ -305,6 +305,39 @@
   color: var(--brand-navy, #1e4d8c);
   background: var(--background);
 }
+.copyOption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  width: fit-content;
+  cursor: pointer;
+}
+.copyOption input {
+  width: 1.25em;
+  aspect-ratio: 1;
+  margin: 0;
+  accent-color: var(--foreground);
+}
+.manualCopy {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.manualCopy textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  resize: vertical;
+}
+.copyOption input:focus-visible,
+.manualCopy textarea:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
 .dataAction + .dataAction {
   padding-top: 24px;
   margin-top: 24px;

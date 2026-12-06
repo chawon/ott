@@ -18,16 +18,28 @@ const layoutSource = readFileSync(
   "utf8",
 );
 
-function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
+function createWorkerHarness({ cacheKeys = [], offline = false, stalled = false, cached = true } = {}) {
   const listeners = new Map();
   const deletedCacheKeys = [];
   const precacheRequests = [];
   const matchedPaths = [];
+  const storedPaths = [];
+  const pendingTimers = new Map();
+  let nextTimer = 0;
+  let fetchCount = 0;
 
   const context = {
     URL,
     Promise,
     Request,
+    AbortController,
+    setTimeout(callback, delay) {
+      pendingTimers.set(++nextTimer, { callback, delay });
+      return nextTimer;
+    },
+    clearTimeout(id) {
+      pendingTimers.delete(id);
+    },
     self: {
       location: { origin: "https://ottline.app" },
       addEventListener(type, listener) {
@@ -35,6 +47,10 @@ function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
       },
       skipWaiting() {},
       clients: { claim() {} },
+    },
+    importScripts(pathname) {
+      assert.equal(pathname, "/offline/revision.js");
+      context.self.ottlineOfflineRevision = "current";
     },
     caches: {
       async match() {
@@ -47,9 +63,11 @@ function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
           },
           async match(pathname) {
             matchedPaths.push(pathname);
-            return new Response(`offline notice: ${pathname}`);
+            return cached ? new Response(`offline notice: ${pathname}`) : undefined;
           },
-          async put() {},
+          async put(request) {
+            storedPaths.push(new URL(request.url).pathname);
+          },
         };
       },
       async keys() {
@@ -60,17 +78,40 @@ function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
         return true;
       },
     },
-    async fetch() {
+    async fetch(_request, options) {
+      fetchCount++;
       if (offline) throw new TypeError("Network unavailable");
+      if (stalled && options?.signal) {
+        return new Promise((_, reject) => {
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+        });
+      }
       return new Response("current-network-entry");
     },
   };
 
   vm.runInNewContext(workerSource, context, { filename: "sw.js" });
-  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths };
+  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths, storedPaths, pendingTimers, get fetchCount() { return fetchCount; } };
 }
 
-test("precaches self-contained notices without locale redirects or stale HTTP assets", async () => {
+function navigate(listeners, pathname) {
+  let response;
+  listeners.get("fetch")({
+    request: {
+      url: `https://ottline.app${pathname}`,
+      method: "GET",
+      mode: "navigate",
+      headers: new Headers(),
+      signal: new AbortController().signal,
+    },
+    respondWith(promise) {
+      response = promise;
+    },
+  });
+  return response;
+}
+
+test("precaches only public assets without cookies, redirects, or stale HTTP assets", async () => {
   const { listeners, precacheRequests } = createWorkerHarness();
   let installation;
   listeners.get("install")({
@@ -83,61 +124,94 @@ test("precaches self-contained notices without locale redirects or stale HTTP as
   const paths = precacheRequests.map(
     (request) => new URL(request.url).pathname,
   );
-  assert.ok(paths.includes("/offline/ko.html"));
-  assert.ok(paths.includes("/offline/en.html"));
-  for (const pathname of ["/", "/timeline", "/offline"]) {
-    assert.ok(!paths.includes(pathname), `${pathname} can redirect by locale`);
+  for (const pathname of [
+    "/offline/ko.html", "/offline/en.html",
+    "/offline/account-ko.html", "/offline/account-en.html",
+    "/offline/account-app.js", "/offline/account-app.css", "/offline/page.css",
+  ]) {
+    assert.ok(paths.includes(pathname), `${pathname} is available offline`);
   }
-  assert.ok(precacheRequests.every((request) => request.cache === "reload"));
+  assert.ok(paths.every((pathname) =>
+    pathname.startsWith("/offline/") || pathname.startsWith("/brand/v2/") || pathname === "/favicon.ico",
+  ));
+  assert.ok(precacheRequests.every((request) =>
+    request.cache === "reload" && request.credentials === "omit" && request.redirect === "error",
+  ));
 });
 
-test("offline navigations receive the notice matching the route locale", async () => {
+test("offline account and general navigations receive their localized documents", async () => {
   const { listeners, matchedPaths } = createWorkerHarness({ offline: true });
-  for (const [pathname, locale] of [
+  for (const [pathname, document] of [
     ["/", "ko"],
     ["/timeline?sort=history", "ko"],
     ["/ko/timeline", "ko"],
     ["/en", "en"],
     ["/en/timeline", "en"],
     ["/enough", "ko"],
+    ["/account", "account-ko"],
+    ["/ko/account", "account-ko"],
+    ["/account/?view=copy", "account-ko"],
+    ["/en/account", "account-en"],
+    ["/en/accounting", "en"],
   ]) {
-    let responsePromise;
-    listeners.get("fetch")({
-      request: {
-        url: `https://ottline.app${pathname}`,
-        method: "GET",
-        mode: "navigate",
-        headers: new Headers(),
-      },
-      respondWith: (promise) => {
-        responsePromise = promise;
-      },
-    });
-    const response = await responsePromise;
+    const response = await navigate(listeners, pathname);
     assert.equal(
       await response.text(),
-      `offline notice: /offline/${locale}.html`,
+      `offline notice: /offline/${document}.html`,
     );
-    assert.equal(matchedPaths.at(-1), `/offline/${locale}.html`);
+    assert.equal(matchedPaths.at(-1), `/offline/${document}.html`);
   }
 });
 
-test("successful HTML navigation still returns the network response", async () => {
-  const { listeners, matchedPaths } = createWorkerHarness();
-  let responsePromise;
-  listeners.get("fetch")({
-    request: {
-      url: "https://ottline.app/en/timeline",
-      method: "GET",
-      mode: "navigate",
-      headers: new Headers(),
-    },
-    respondWith: (promise) => {
-      responsePromise = promise;
-    },
-  });
-  assert.equal(await (await responsePromise).text(), "current-network-entry");
+test("successful account navigations return the network response without storing it", async () => {
+  const { listeners, matchedPaths, storedPaths, pendingTimers } = createWorkerHarness();
+  assert.equal(await (await navigate(listeners, "/en/account")).text(), "current-network-entry");
   assert.deepEqual(matchedPaths, []);
+  assert.deepEqual(storedPaths, []);
+  assert.equal(pendingTimers.size, 0);
+});
+
+test("app start and direct account entry fall back when a connection stalls", async () => {
+  const { listeners, pendingTimers } = createWorkerHarness({ stalled: true });
+  for (const [url, offlineName] of [["/", "ko"], ["/en", "en"], ["/account", "account-ko"], ["/en/account", "account-en"]]) {
+    const response = navigate(listeners, url);
+    const [timer] = pendingTimers.values();
+    assert.equal(timer.delay, 6000);
+    timer.callback();
+    assert.equal(await (await response).text(), `offline notice: /offline/${offlineName}.html`);
+    assert.equal(pendingTimers.size, 0);
+  }
+  assert.equal(await (await navigate(listeners, "/ai/oauth/authorize")).text(), "current-network-entry");
+  assert.equal(pendingTimers.size, 0);
+});
+
+test("waits for the network if the fallback document is missing", async () => {
+  const worker = createWorkerHarness({ stalled: true, cached: false });
+  const response = navigate(worker.listeners, "/account");
+  const [timer] = worker.pendingTimers.values();
+  timer.callback();
+  assert.equal(await (await response).text(), "current-network-entry");
+  assert.equal(worker.fetchCount, 2);
+});
+
+test("subresources are served from Cache Storage only when on the public allowlist", async () => {
+  const { listeners, matchedPaths } = createWorkerHarness({ offline: true });
+  let responsePromise;
+  function read(pathname) {
+    responsePromise = undefined;
+    listeners.get("fetch")({
+      request: new Request(`https://ottline.app${pathname}`),
+      respondWith(promise) {
+        responsePromise = promise;
+      },
+    });
+    return responsePromise;
+  }
+  assert.equal(await (await read("/offline/account-app.js")).text(), "offline notice: /offline/account-app.js");
+  for (const pathname of ["/api/logs", "/chatgpt/oauth/authorize", "/en/account", "/offline/account-app.js?user=example"]) {
+    assert.equal(read(pathname), undefined);
+  }
+  assert.deepEqual(matchedPaths, ["/offline/account-app.js"]);
 });
 
 test("bypasses persistent Cache Storage for Next RSC navigation data", () => {
@@ -201,6 +275,9 @@ test("removes the previous ottline cache when the worker activates", async () =>
       "ottline-cache-v2",
       "ottline-cache-v6",
       "ottline-cache-v7",
+      "ottline-cache-v8",
+      "ottline-cache-v8-previous",
+      "ottline-cache-v8-current",
       "ott-pwa-v1",
       "unrelated-origin-cache",
     ],
@@ -218,6 +295,9 @@ test("removes the previous ottline cache when the worker activates", async () =>
     "ottline-cache-v1",
     "ottline-cache-v2",
     "ottline-cache-v6",
+    "ottline-cache-v7",
+    "ottline-cache-v8",
+    "ottline-cache-v8-previous",
     "ott-pwa-v1",
   ]);
 });

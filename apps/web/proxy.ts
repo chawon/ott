@@ -82,6 +82,9 @@ export default async function proxy(request: NextRequest) {
   if (pathname === "/chatgpt" || pathname.startsWith("/chatgpt/")) {
     return NextResponse.next();
   }
+  if (pathname === "/mcp" || pathname.startsWith("/ai/oauth/")) {
+    return NextResponse.next();
+  }
   if (
     pathname === "/og" ||
     pathname.startsWith("/og/") ||

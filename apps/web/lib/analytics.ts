@@ -327,6 +327,7 @@ export async function trackEvent(
     | "bookshelf_open"
     | "bookshelf_category_open"
     | "guide_cta_click"
+    | "ai_prompt_copy"
     | "android_play_cta_impression"
     | "android_play_cta_click"
     | "android_play_cta_dismiss"
@@ -352,8 +353,9 @@ export async function trackEvent(
   try {
     const runtimeContext = detectRuntimeContext();
     const platform = runtimeContext.platform;
-    const userId = getUserId();
-    const clientId = ensureAnalyticsClientId();
+    const promptCopy = eventName === "ai_prompt_copy";
+    const userId = promptCopy ? null : getUserId();
+    const clientId = promptCopy ? null : ensureAnalyticsClientId();
 
     const res = await fetch("/api/nalytic/events", {
       method: "POST",
@@ -370,10 +372,12 @@ export async function trackEvent(
         sessionId: ensureSessionId(),
         clientVersion: "web",
         occurredAt: options?.occurredAt ?? new Date().toISOString(),
-        properties: {
-          ...buildContextProperties(runtimeContext, options?.contextScope),
-          ...(properties ?? {}),
-        },
+        properties: promptCopy
+          ? { success: properties?.success === true, includeContext: properties?.includeContext === true }
+          : {
+              ...buildContextProperties(runtimeContext, options?.contextScope),
+              ...(properties ?? {}),
+            },
       }),
     });
 
