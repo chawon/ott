@@ -3,6 +3,8 @@
 > 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. Web/PWA의 기록 복사와 Claude 연결 공개 목표는 12월 23일이다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
 >
 > 기획 검토 기준은 `main` [`ca23658`](https://github.com/chawon/ott/commit/ca23658)이다. [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [내보내기](../timeline-export.md)
+>
+> 2026-12-06 다채널 디렉터리 노출(Claude 공식 디렉터리·오픈 카탈로그·Gemini)과 외부 유입 첫 방문자 무코드 연결·귀환 퍼널 확장안을 추가했다(심사 중인 `#227` 스냅샷 보호 전제). [다채널 발견·무코드 온보딩 확장안 (#240)](ai-directory-discovery-and-onboarding-2026-12-06.md)
 
 ---
 
