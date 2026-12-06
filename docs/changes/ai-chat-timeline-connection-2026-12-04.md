@@ -1,8 +1,10 @@
 # 외부 AI 채팅(ChatGPT · Claude · Gemini) 타임라인 연결 및 MCP 재개 변경안
 
-> 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. Web/PWA의 기록 복사와 Claude 연결 공개 목표는 12월 23일이다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
+> 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. 12월 6일 제품 오너가 Web/PWA 기록 복사와 공용 연결의 본부 인수일을 **12월 11일(금)**로 확정했다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
 >
 > 기획 검토 기준은 `main` [`ca23658`](https://github.com/chawon/ott/commit/ca23658)이다. [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [내보내기](../timeline-export.md)
+>
+> 2026-12-06 다채널 디렉터리 노출(Claude 공식 디렉터리·오픈 카탈로그·Gemini)과 외부 유입 첫 방문자 무코드 연결·귀환 퍼널 확장안을 추가했다(심사 중인 `#227` 스냅샷 보호 전제). [다채널 발견·무코드 온보딩 확장안 (#240)](ai-directory-discovery-and-onboarding-2026-12-06.md)
 
 ---
 
@@ -99,7 +101,7 @@
 | --- | --- | --- | --- |
 | **API** | [`ChatGptOAuthController.java`](../../apps/api/src/main/java/com/watchlog/api/web/ChatGptOAuthController.java) · [`ChatGptOAuthService.java`](../../apps/api/src/main/java/com/watchlog/api/service/ChatGptOAuthService.java) · [`ChatGptProperties.java`](../../apps/api/src/main/java/com/watchlog/api/chatgpt/ChatGptProperties.java) | PKCE·HTTPS 콜백, 한·영 동의 화면, 이전·기본·선택 권한, 재연결 시 기기 보존, 해제와 계정 격리를 검증한다. | [API #224](https://github.com/chawon/ott/issues/224) |
 | **Web/PWA · Claude 원격 MCP** | [`내 공간`](../../apps/web/app/%5Blocale%5D/account/page.tsx) · [MCP 응답](../../apps/web/lib/chatgpt/mcpServer.ts) · [연결 안내](../../apps/web/app/chatgpt/page.tsx) · [한·영 문구](../../apps/web/lib/chatgpt/copy.ts) · [위젯](../../apps/web/public/chatgpt-widget-v2.html) | 모바일·데스크톱의 한·영 밝은/어두운 화면에서 빈 계정·오프라인·연결 계정 복사를 확인한다. MCP 텍스트와 위젯의 동의 범위·도서 표지를 대조하고 Claude 커스텀 커넥터 실연결을 확인한다. [HTTP 검사](../../apps/web/scripts/test-chatgpt-mcp.mjs) | [Web/PWA #225](https://github.com/chawon/ott/issues/225) |
-| **ChatGPT 앱** | 기존 `/chatgpt/mcp`와 전용 데모 계정을 사용한다. | 실제 ChatGPT의 한·영 대화, 영화·시리즈·책 조회, 위젯, 빈 기록·만료·해제를 확인한다. 데모 영상·캡처와 제출 패키지를 검증하고 OpenAI 접수일·승인일·게시일을 각각 기록한다. | [ChatGPT 앱 담당 #227](https://github.com/chawon/ott/issues/227) |
+| **ChatGPT 앱** | 기존 `/chatgpt/mcp`와 전용 데모 계정을 사용한다. | 실제 ChatGPT의 한·영 대화, 영화·시리즈·책 조회, 위젯, 빈 기록·만료·해제를 확인한다. 데모 영상·캡처와 제출 패키지를 검증하고 OpenAI 접수일·승인일·게시일을 각각 기록한다. | [ChatGPT 앱 담당 #227](https://github.com/chawon/ott/issues/227) · [주말 재심사 준비·시나리오](chatgpt-resubmission-prep-2026-12-04.md) |
 | **Android** | 연결된 계정 기록은 서버 MCP에 자동 반영됨. 앱 내 `내 공간` 프롬프트 복사 버튼은 Web 1단계 검증 후 확장 검토 | 기존 동기화·`연결된 기기` 목록에서 AI 연결 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
 | **iPhone** | 연결된 계정 기록은 서버 MCP에 자동 반영됨. `내 공간` 프롬프트 복사 Web 검증 후 확장 검토 | 기존 `연결된 기기` 표시·해제 정상 동작 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
 | **iPad** | iPhone과 동일 (`OttlineCore` 공유) | `regular`/`compact` 기기 관리 화면 호환 확인 | **1단계 서버 연동 호환 · 프롬프트 복사 후속** |
@@ -114,16 +116,23 @@
 
 운영 보안·기록 보존 검증이 최우선이다. Android·Apple 연말 결산은 담당별 기존 일정으로 진행한다. Web은 검색 1단계 공개에 이어 AI 기록 복사를 진행하고 검색 가이드 2단계와 월간 달력 구현은 그 뒤에 편성한다. [연말 결산 Android #199](https://github.com/chawon/ott/issues/199) · [Apple #200](https://github.com/chawon/ott/issues/200) · [검색 #190](https://github.com/chawon/ott/issues/190) · [달력 #176](https://github.com/chawon/ott/issues/176)
 
-주말 제출 대상은 기존 공개 MCP와 OAuth를 이용한 ChatGPT의 최근 영화·시리즈·책 조회다. 12월 4일 운영 Web `783eaa9`와 API `772634b`에서 공개 안내와 OAuth 메타데이터를 확인했다. Web은 기본 권한에서 메모·장소·상황도 반환하고 OAuth 안내는 최근 기록과 메모를 명시한다. API와 Web 담당은 주말 후보의 기본 조회를 필요한 항목으로 좁히고 동의 안내와 응답을 일치시킨다. 본부는 보완이 반영된 운영 SHA와 데모 결과를 확인하고 ChatGPT 앱 담당에게 연결한다. [운영판의 기본 응답](https://github.com/chawon/ott/blob/783eaa98b405eebc8962abeba56df0e8f12f0c67/apps/web/lib/chatgpt/mcpServer.ts#L125-L138) · [주말 마일스톤](https://github.com/chawon/ott/milestone/2)
+주말 제출 대상은 기존 공개 MCP와 OAuth를 이용한 ChatGPT의 최근 영화·시리즈·책 조회다. 12월 4일 운영 Web `783eaa9`와 API `772634b`를 점검했을 때는 기본 권한의 응답과 OAuth 안내에 메모가 포함돼 있었다. [12월 4일 당시 기본 응답](https://github.com/chawon/ott/blob/783eaa98b405eebc8962abeba56df0e8f12f0c67/apps/web/lib/chatgpt/mcpServer.ts#L125-L138) · [주말 마일스톤](https://github.com/chawon/ott/milestone/2)
+
+12월 5일 전용 데모 계정 매핑을 갱신한 뒤 [검증 커밋 `6c174df`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea)의 API를 먼저 운영에 반영했다. 영화·시리즈·책 각 4건의 기본 필드, 일치하는 기록이 없는 조회의 `200 []`, 기기 해제 뒤 같은 토큰의 `401 invalid_token`과 기존 기록 ID 보존을 확인하고 같은 커밋의 Web을 배포했다. 공개 HTTPS에서 한·영 동의 화면, 심사자 승인·거부, MCP의 한·영 조회·빈 결과·위젯 응답과 재연결 안내를 확인했다. 실제 ChatGPT 대화 캡처와 OpenAI 접수는 포털 재스캔 뒤 앱 담당이 진행한다. [운영 인수](https://github.com/chawon/ott/issues/223#issuecomment-7434831775) · [ChatGPT 담당 기록](https://github.com/chawon/ott/issues/227)
+
+18:15 KST 앱 담당이 기존 운영판에서 수동 새로고침 후 포털 인증, 도메인 확인과 최신 스키마 스캔을 통과했다. 승인 팝업의 자동 복귀와 소문자 연결 코드 입력을 수정한 Web `bf35c34`를 배포하고 20:20 KST에 확인했다. 공개 한·영 승인 응답을 사용한 Chromium 검증에서 모사한 포털까지 `303 → 302 → 200`으로 도달했다. 운영 합성 계정에서도 공백이 있는 소문자 코드와 심사자 로그인이 각각 승인·토큰 교환·조회에 성공했고, 검증 기기 해제 뒤 같은 토큰은 `401`을 반환했다. 실제 포털의 새로고침 없는 복귀 확인과 최종 제출은 앱 담당이 맡는다. [Web PR #239](https://github.com/chawon/ott/pull/239) · [핫픽스 운영 검증](https://github.com/chawon/ott/issues/223#issuecomment-7437115633) · [앱 담당의 포털 확인](https://github.com/chawon/ott/issues/227#issuecomment-7435508053)
+
+22:41 KST 앱 담당이 Web `bf35c34` · API `6c174df` 운영판을 기준으로 실제 `chatgpt.com` 대화 캡처·시연 영상(`Video walkthrough URL`), v2 `Release notes`, 포털 메타데이터(`"감상 메모"` 제거), 비공개 리뷰 로그인과 긍정·부정 테스트 사례를 등록해 OpenAI 재심사 접수를 완료했다. 현재 상태는 심사 대기(`Submitted / In review`)이며 디렉터리는 미게시(`Not published`) 상태다. 승인일과 실제 디렉터리 게시 주소가 확인되면 본부와 마케팅 담당에 연결해 공개 안내를 진행한다. [재심사 접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128) · [재심사 준비 상세](chatgpt-resubmission-prep-2026-12-04.md)
 
 | 한국시간 목표일 | 본부 인수 기준 |
 | --- | --- |
 | 12월 5일(토) | API·Web은 기본 읽기 범위와 안내를 점검한 후보를 본부에 인계한다. ChatGPT 앱 담당은 데모 계정으로 실제 ChatGPT 연결·조회·위젯·해제를 검증하고 캡처, 시연 영상과 포털 자료를 준비한다. 요건을 충족하면 이날 접수한다. |
 | 12월 6일(일) | OpenAI 재심사 접수 목표일이다. 제출한 버전·시각과 포털의 접수 상태를 기록한다. 차단 사항이 있으면 사유·담당·다음 확인 시각을 같은 이슈에 남긴다. [ChatGPT #227](https://github.com/chawon/ott/issues/227) · [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) |
-| 12월 11일 | API가 기본·선택 동의와 해제 응답 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
-| 12월 18일 | API·Web 통합 후보의 CI, 이전 연결 호환, 기본·선택 동의, 연결 해제와 도서 표지를 확인한다. |
-| 12월 23일 | 동일한 검증 `main` 전체 SHA로 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서로 운영에 반영한다. 공개 Web/PWA 복사와 Claude 커스텀 커넥터 실연결을 확인한다. [배포 절차](../../AGENTS.md) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
-| 12월 31일 | 본부가 Web/PWA·Claude 운영 결과와 주말에 접수한 건의 심사 상태를 점검한다. OpenAI 승인 뒤 실제 디렉터리 게시를 확인하면 공식 안내를 공개한다. |
+| 12월 7일(월) | API와 Web이 공용 주소, 같은 브라우저·새 타임라인·다른 기기 코드의 계약과 동의·해제 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
+| 12월 9일(수) | 격리 통합 후보에서 세 연결 경로, 기존 기록·이력·대기열, 실제 첫 저장과 재조회, 토큰 갱신·해제와 도서 표지를 확인한다. 현재 ChatGPT 제출판의 동작도 대조한다. |
+| 12월 10일(목) | 본부가 후보 SHA와 CI, 모바일 귀환 뒤 첫 저장·원래 AI에서 재조회, 실연결·해제, 제출판 회귀와 한·영 안내를 대조한다. 미검증 항목은 담당과 다음 확인 시점을 #223에 기록한다. |
+| **12월 11일(금) 본부 인수** | 동일한 검증 `main` 전체 SHA의 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서다. Web/PWA 복사, 공용 연결과 첫 기록 귀환, Claude 실연결을 확인한다. 디렉터리 접수·게시 일정은 각 채널에서 추적한다. [배포 절차](../../AGENTS.md) · [12월 6일 확장안](ai-directory-discovery-and-onboarding-2026-12-06.md#5-출시와-복구) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+| 공개 후 | 마케팅은 채널별 완료 28일의 이용을 집계한다. 앱 담당은 OpenAI 심사 결과와 실제 게시 주소를 확인하면 본부에 전달한다. [측정 #226](https://github.com/chawon/ott/issues/226) · [심사 #227](https://github.com/chawon/ott/issues/227) |
 
 - **기존 데이터 보존 및 되돌림**:
   - 모든 경로가 읽기 전용이므로 사용자의 원본 기록(`watch_logs`), 수정 이력(`watch_log_history`), 기존 기기 페어링에는 영향이 없다.

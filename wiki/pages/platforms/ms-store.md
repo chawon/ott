@@ -9,13 +9,13 @@
 | Package Family Name | `ChawonLee.ottline_ry7416pek43sa` |
 | 현재 공개 버전 | `2.0.4.0`, x64·arm64 MSIXBundle. 12월 2일 한국·미국 카탈로그에서 확인했다. |
 | 공개판 빌드와 제출 | `main` `e333197`([PR #186](https://github.com/chawon/ott/pull/186)), Submission ID `1152921505702533827`. [병합본 CI](https://github.com/chawon/ott/actions/runs/46150384221) |
-| 스토어 제목 | 한국어 `ottline - 영화·드라마·책·독서 기록`, 영어 `ottline: Movie, TV & Book Log` |
+| 스토어 제목 | 현재 공개: 한국어 `ottline - 영화·드라마·책·독서 기록`, 영어 `ottline: Movie, TV & Book Log` *(12월 1일 심사 리포트 정책 `10.1.1.1` `Pass with required fix`에 따라 차기 제출 시 한·영 모두 `ottline`으로 정리 예정)* |
 
 Windows에서는 [Microsoft Store 제품 페이지](https://apps.microsoft.com/detail/9nsvnzgdmgf5?hl=ko-KR&gl=KR)에서 설치하거나 `winget install --id 9NSVNZGDMGF5 --source msstore`를 사용한다.
 
 12월 2일 20:03 KST 한국·미국 카탈로그에서 `ChawonLee.ottline_2.0.4.0_neutral_~_ry7416pek43sa`와 한국어 `ottline(오티티라인)` 짧은·상세 설명을 확인했다. 12월 3일 같은 버전과 설명을 재확인했다. [한국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR) · [미국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=ko-KR) · [최초 공개 확인](https://github.com/chawon/ott/issues/187#issuecomment-7343474251)
 
-11월 28일 본부 기기에서 기존 Store 설치판을 `2.0.3.0`(`Arm64`, Store 서명)으로 업데이트한 상태를 확인했다. `2.0.4.0`으로 업데이트한 기존 설치판에서 기록·수정 이력 보존과 Windows↔모바일·웹 자동 동기화 검증이 남아 있다. [이전 설치판 검증](https://github.com/chawon/ott/issues/161#issuecomment-7238963242) · [실기기 인수 #161](https://github.com/chawon/ott/issues/161)
+12월 6일 ARM64 기기의 Store 정식 설치판(`ChawonLee.ottline` `2.0.4.0`, `Arm64`, `SignatureKind: Store`, `Status: Ok`)에서 `2.0.3.0 → 2.0.4.0` 업데이트 후 기존 기록·수정 이력 보존, Windows↔Android 양방향 자동 교차 동기화(타임라인·창 활성화 자동 pull), 빠른 기록 UX 및 함께 2단·큐레이터 미노출 실기기 검증을 완료해 `#161`을 종결했다. [실기기 검증 완료 #161](https://github.com/chawon/ott/issues/161#issuecomment-7453770405) · [후속 재설치 복구 #238](https://github.com/chawon/ott/issues/238)
 
 11월 25일 `2.0.2.0`(제출 `1152921505702478292`)이 공개됐다. 11월 26일 Windows 담당이 PR #172 병합본 `7154328`을 `2.0.3.0`(제출 `1152921505702511198`)으로 제출해 11월 28일 공개됐다. 11월 28일에는 PR #186 병합본 `e333197`(타임라인·창 활성화 자동 동기화, 빠른 기록 UX 통일, `오티티라인` 키워드 7/7 및 한·영 v2 등록정보)을 `2.0.4.0`(제출 `1152921505702533827`)으로 제출했다. 11월 29일 카탈로그는 `2.0.3.0`을 제공했다. [패키지 해시와 제출 이력](../../../docs/changes/v2-follow-up.md#windows-후속-기능-통합-반영-2026-11-22-차기-v2020-후보) · [2.0.4.0 main CI](https://github.com/chawon/ott/actions/runs/46150384221)
 

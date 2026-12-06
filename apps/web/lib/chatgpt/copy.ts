@@ -25,12 +25,12 @@ export function resolveChatGptLocale(
 const sharedAccess = {
   ko: [
     "최근 기록의 작품명·연도·매체·표지, 상태·느낌·플랫폼·감상일을 읽어요.",
-    "메모·장소·상황은 연결할 때 직접 허용한 경우에만 공유해요.",
+    "메모·장소·상황은 ottline에 남아요.",
     "읽기 전용 연결이라 연결한 앱에서 기록을 추가하거나 바꿀 수 없어요.",
   ],
   en: [
     "The app can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
-    "You can choose whether to share notes, places, and occasions when you connect.",
+    "Notes, places, and occasions stay in ottline.",
     "The connection is read-only. Your records stay as they are.",
   ],
 } as const;
@@ -46,9 +46,7 @@ const chatGptCopy = {
       resourceDescription: "ChatGPT 안에서 ottline 최근 기록을 보여줘요.",
       recentLogsTitle: "최근 기록 가져오기",
       recentLogsDescription:
-        "ottline에 동기화한 최근 영화·시리즈·책 기록을 조회합니다. 매체, 상태, 플랫폼으로 걸러 볼 수 있고, 선택 동의를 한 연결은 장소·상황으로도 검색할 수 있습니다.",
-      placeFilter: "연결할 때 장소·상황 공유를 허용한 경우에만 적용합니다.",
-      occasionFilter: "연결할 때 장소·상황 공유를 허용한 경우에만 적용합니다.",
+        "사용자가 ottline에 동기화한 최근 영화·시리즈·책 기록을 조회합니다. 매체, 상태, 플랫폼으로 걸러 볼 수 있습니다.",
     },
     widget: {
       metaTitle: "ottline ChatGPT 위젯",
@@ -60,7 +58,6 @@ const chatGptCopy = {
       status: {
         signedOut: "최근 기록을 불러오면 연결 화면이 열려요.",
         authRequired: "ottline을 연결한 뒤 최근 기록을 다시 불러오세요.",
-        contextConsentRequired: "장소·상황으로 찾으려면 선택 항목을 허용해 다시 연결해 주세요.",
         loading: "최근 기록을 불러오고 있어요.",
         loaded: "최근 기록을 불러왔어요.",
         unavailable: "최근 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
@@ -74,11 +71,6 @@ const chatGptCopy = {
       },
       timeline: {
         empty: "아직 보여 드릴 최근 기록이 없어요. ottline에 기록을 남긴 뒤 다시 열어 보세요.",
-        noMatches: "이 장소·상황 조건에 맞는 최근 기록이 없어요.",
-      },
-      record: {
-        season: "시즌 {number}", episode: "{number}화",
-        note: "메모", place: "장소", occasion: "상황",
       },
       enums: {
         type: { movie: "영화", series: "시리즈", book: "책" },
@@ -115,8 +107,6 @@ const chatGptCopy = {
       lead: "ottline에 남긴 영화·시리즈·책의 최근 기록을 대화에서 읽어올 수 있어요.",
       codeLabel: "기록 연결 코드",
       codeHint: "코드는 내 공간이나 보관해 둔 복구 카드에서 확인할 수 있어요.",
-      contextLabel: "메모·장소·상황도 공유하기 (선택)",
-      contextHelp: "켜면 이 앱이 메모를 읽고 장소·상황으로 기록을 찾을 수 있어요.",
       connect: "타임라인 연결하기",
       deny: "지금은 안 할래요",
       reviewLabel: "앱 심사자 전용 로그인",
@@ -132,7 +122,6 @@ const chatGptCopy = {
     },
     tools: {
       authRequired: "최근 기록을 보려면 ottline을 연결해 주세요.",
-      contextConsentRequired: "장소·상황으로 찾으려면 선택 항목을 허용해 ottline을 다시 연결해 주세요.",
       recentLogsLoaded: "최근 기록을 불러왔어요.",
       recentLogsEmpty: "표시할 최근 기록이 없어요.",
       recentLogsUnavailable: "최근 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
@@ -143,9 +132,7 @@ const chatGptCopy = {
       resourceDescription: "Shows recent ottline records in ChatGPT.",
       recentLogsTitle: "List recent records",
       recentLogsDescription:
-        "Retrieve recent movie, series, and book records the user synced to ottline. Filter by media type, status, or platform. Place and occasion filters require the user’s optional permission.",
-      placeFilter: "Available after the user allows sharing places and occasions when connecting.",
-      occasionFilter: "Available after the user allows sharing places and occasions when connecting.",
+        "Retrieve recent movie, series, and book records the user synced to ottline. Filter by media type, status, or platform.",
     },
     widget: {
       metaTitle: "ottline ChatGPT widget",
@@ -157,7 +144,6 @@ const chatGptCopy = {
       status: {
         signedOut: "Load your recent records to connect ottline.",
         authRequired: "Connect ottline and load your recent records again.",
-        contextConsentRequired: "To filter by place or occasion, reconnect and allow optional sharing.",
         loading: "Loading your recent records…",
         loaded: "Recent records loaded.",
         unavailable: "Could not load recent records. Try again in a moment.",
@@ -171,11 +157,6 @@ const chatGptCopy = {
       },
       timeline: {
         empty: "No recent records yet. Add a record in ottline and try again.",
-        noMatches: "No recent records match the place or occasion filters.",
-      },
-      record: {
-        season: "Season {number}", episode: "Episode {number}",
-        note: "Note", place: "Place", occasion: "Occasion",
       },
       enums: {
         type: { movie: "Movie", series: "Series", book: "Book" },
@@ -212,8 +193,6 @@ const chatGptCopy = {
       lead: "See the movies, series, and books you recently logged in ottline right in the chat.",
       codeLabel: "Record connection code",
       codeHint: "Find the code in My space or on your saved recovery card.",
-      contextLabel: "Share notes, places, and occasions (optional)",
-      contextHelp: "This lets the app read notes and filter records by place or occasion.",
       connect: "Connect timeline",
       deny: "Not now",
       reviewLabel: "Reviewer sign-in (app review only)",
@@ -229,7 +208,6 @@ const chatGptCopy = {
     },
     tools: {
       authRequired: "Connect ottline to view your recent records.",
-      contextConsentRequired: "To filter by place or occasion, reconnect ottline and allow optional sharing.",
       recentLogsLoaded: "Loaded your recent records.",
       recentLogsEmpty: "No recent records found.",
       recentLogsUnavailable: "Could not load recent records. Try again in a moment.",

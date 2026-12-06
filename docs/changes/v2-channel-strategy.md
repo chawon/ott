@@ -26,9 +26,9 @@ Chrome·Edge·Whale에서 사용자가 OTT 작품 상세의 확장 버튼을 누
 
 ## ChatGPT 앱
 
-공개 서비스는 현재 미운영이다. 2026-05-06 OpenAI 반려 통지에 기재된 사유는 제출 스크린샷 요건 미충족이다. 당시 [이미지 생성 기록](../archive/chatgpt/chatgpt-directory-screenshots-2026-04-22.md)은 위젯 단독 렌더링을 사용했다. 당시 파일은 참고 자료로 두고, 현재 제출 화면에 맞춰 실제 ChatGPT에서 샘플 계정의 연결 → 기록 요청 → 결과 위젯이 보이는 자료를 다시 만든다. 기존 제출 건이 현재 Plugins 콘솔에서 이어지는지 확인하고, 현재 제출 경로에서 요구하는 시연 영상과 긍정·부정 테스트 케이스를 준비한다. [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) · [MCP 심사 요건](https://developers.openai.com/plugins/deploy/app-review)
+2026년 12월 5일 22:41 KST에 기존 읽기 전용 앱의 OpenAI 재심사를 접수했다. 포털 상태는 `Submitted / In review`, 디렉터리 상태는 `Not published`다. 5월 6일에는 위젯만 담은 스크린샷이 요건을 충족하지 못해 반려됐다. 이번에는 실제 ChatGPT 대화에서 기록 요청과 결과 위젯이 함께 보이는 캡처, 시연 영상과 긍정·부정 테스트 사례를 제출했다. [재심사 접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128) · [5월 이미지 생성 기록](../archive/chatgpt/chatgpt-directory-screenshots-2026-04-22.md) · [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) · [MCP 심사 요건](https://developers.openai.com/plugins/deploy/app-review)
 
 - 첫 사용 사례는 “최근 다 본 시리즈를 내 기록에서 보여줘” 또는 “최근 다 읽은 책을 정리해줘”다. `timeline.list_recent_logs`와 OAuth의 읽기 전용 흐름을 재사용한다. 기록 작성·수정·삭제와 범용 콘텐츠 추천은 이 제출 범위에서 제외한다. [현재 연결 계약](../product-contracts.md#chatgpt-app) · [OpenAI 앱 설계 가이드](https://developers.openai.com/blog/what-makes-a-great-chatgpt-app)
-- 기존 응답에는 메모·장소·상황도 포함된다. 조회의 기본 결과는 요청에 필요한 항목만 반환하는 방향으로 정리하고, 결과에 포함되는 데이터와 한·영 연결 안내·개인정보 고지를 일치시킨다. 기록 연결 코드는 ottline OAuth 화면에서 다룬다. 심사에는 샘플 데이터가 있는 전용 계정을 사용한다. [현재 도구 코드](../../apps/web/lib/chatgpt/mcpServer.ts) · [OpenAI 플러그인 가이드라인](https://developers.openai.com/plugins/plugin-guidelines)
-- 실제 ChatGPT에서 한·영 연결과 조회, 기록이 없는 계정, 인증 만료·연결 해제, 다른 계정의 기록 격리를 검증한다. 사용자에게 지원한다고 안내하는 환경에서 화면과 모델 답변을 실제 기록과 대조한다. 이 검증과 현재 제출 자료 확인을 마친 뒤 재제출 판단을 한다.
-- 기존 읽기 전용 앱의 재심사 접수 목표는 2026년 12월 5~6일(한국시간)이다. Claude 원격 MCP 호환과 Gemini 등에서 사용할 `내 공간` 기록 복사는 12월 23일 공개를 목표로 개발한다. [재심사 #227](https://github.com/chawon/ott/issues/227) · [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md)
+- 제출판은 작품 정보, 상태·느낌·플랫폼·감상일을 반환한다. 개인 메모·장소·상황은 ottline에 남는다. 한·영 동의 화면에서 이 범위를 안내하며 기록 연결 코드는 ottline OAuth 화면에서 입력한다. [현재 도구 코드](../../apps/web/lib/chatgpt/mcpServer.ts) · [OpenAI 플러그인 가이드라인](https://developers.openai.com/plugins/plugin-guidelines)
+- 전용 합성 계정으로 한·영 조회와 위젯, 빈 결과, 인증 만료·기기 해제, 계정 간 기록 격리를 검증했다. 승인일과 실제 디렉터리 게시일·공개 주소는 앱 담당이 확인해 본부와 마케팅에 전달한다. [주말 검증 기록](chatgpt-resubmission-prep-2026-12-04.md)
+- Claude 원격 MCP 호환과 Gemini 등에서 사용할 `내 공간` 기록 복사는 12월 11일(금) 본부 운영 인수를 목표로 개발한다. [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md)

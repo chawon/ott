@@ -81,10 +81,6 @@
         line-height: 1.25;
       }
 
-      .note {
-        margin-top: 6px;
-        white-space: pre-wrap;
-      }
       .poster {
         width: 52px;
         height: 76px;
@@ -134,8 +130,6 @@
       const CONFIG = __OTTLINE_CHATGPT_CONFIG__;
       const state = {
         recentLogs: null,
-        contextIncluded: false,
-        contextFiltered: false,
       };
 
       const pendingRequests = new Map();
@@ -155,7 +149,6 @@
         .map((language) => language?.toLowerCase().split("-")[0])
         .find((language) => language === "ko" || language === "en") ?? CONFIG.defaultLocale;
       const copy = CONFIG.i18n[locale];
-      const contextLabels = CONFIG.contextLabels?.[locale];
 
       document.documentElement.lang = locale;
       document.title = copy.metaTitle;
@@ -240,8 +233,7 @@
           return;
         }
         if (!state.recentLogs.length) {
-          const message = state.contextFiltered ? copy.timeline.noMatches : copy.timeline.empty;
-          recentLogsEl.innerHTML = `<div class="empty surface">${escapeHtml(message)}</div>`;
+          recentLogsEl.innerHTML = `<div class="empty surface">${escapeHtml(copy.timeline.empty)}</div>`;
           return;
         }
 
@@ -251,22 +243,13 @@
             const isBook = title.type === "book";
             const feeling = (isBook ? copy.enums.bookRating : copy.enums.rating)[rating];
             const icon = reactions[isBook ? "book" : "video"][rating];
-            const place = state.contextIncluded && contextLabels?.place[item.place];
-            const occasion = state.contextIncluded && contextLabels?.occasion[item.occasion];
-            const note = state.contextIncluded && item.note?.trim();
             const tags = [
               feeling && `<span class="pill"><span aria-hidden="true">${icon}</span> ${escapeHtml(feeling)}</span>`,
               ott && `<span class="pill">${escapeHtml(ott)}</span>`,
-              place && `<span class="pill">${escapeHtml(copy.record.place + " " + place)}</span>`,
-              occasion && `<span class="pill">${escapeHtml(copy.record.occasion + " " + occasion)}</span>`,
             ].filter(Boolean).join("");
             const statusLine = [
               copy.enums.type[title.type],
               title.year,
-              title.type === "series" && Number.isInteger(item.seasonNumber)
-                && copy.record.season.replace("{number}", item.seasonNumber),
-              title.type === "series" && Number.isInteger(item.episodeNumber)
-                && copy.record.episode.replace("{number}", item.episodeNumber),
               (isBook ? copy.enums.bookStatus : copy.enums.status)[status],
               formatDate(watchedAt),
             ]
@@ -283,7 +266,6 @@
                   <h2>${escapeHtml(title.name)}</h2>
                   <p class="muted">${escapeHtml(statusLine)}</p>
                   ${tags ? `<div class="tags">${tags}</div>` : ""}
-                  ${note ? `<p class="muted note">${escapeHtml(copy.record.note + " " + note)}</p>` : ""}
                 </div>
               </article>
             `;
@@ -293,21 +275,14 @@
 
       const applyToolResponse = (response) => {
         const payload = response?.structuredContent;
-        state.contextIncluded = false;
-        state.contextFiltered = false;
         if (payload?.authRequired) {
           state.recentLogs = null;
           setStatus(copy.status.authRequired);
-        } else if (payload?.contextConsentRequired) {
-          state.recentLogs = null;
-          setStatus(copy.status.contextConsentRequired);
         } else if (response?.isError || !Array.isArray(payload?.recentLogs)) {
           state.recentLogs = null;
           setStatus(copy.status.unavailable);
         } else {
           state.recentLogs = payload.recentLogs;
-          state.contextIncluded = payload.contextIncluded === true;
-          state.contextFiltered = state.contextIncluded && payload.contextFiltered === true;
           setStatus(state.recentLogs.length ? copy.status.loaded : "");
         }
         renderRecentLogs();
