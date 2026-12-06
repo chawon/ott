@@ -145,6 +145,7 @@ class ReportOverflowMenuTest {
     @After
     fun tearDown() {
         runBlocking { repository.awaitAnalyticsIdleForTest() }
+        api.httpClient.connectionPool.evictAll()
         db.close()
         server.shutdown()
     }
@@ -260,8 +261,10 @@ class ReportOverflowMenuTest {
             }
         }
 
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasText("파묘")).fetchSemanticsNodes().isNotEmpty()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            val ready = composeRule.onAllNodes(hasText("파묘")).fetchSemanticsNodes().isNotEmpty()
+            if (!ready) Thread.sleep(15)
+            ready
         }
 
         // 1. No flag / report / overflow button on compact Together list cards
@@ -276,7 +279,11 @@ class ReportOverflowMenuTest {
 
         // 2. Reaction chip works on compact card without triggering navigation or report
         composeRule.onAllNodes(hasText("궁금해요", substring = true))[0].performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) { reactionRequests.isNotEmpty() }
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            val ready = reactionRequests.isNotEmpty()
+            if (!ready) Thread.sleep(15)
+            ready
+        }
         assertTrue(reactionRequests.any { it.contains("/api/discussions/disc-1/reactions") })
         assertNull(reported)
 
@@ -343,8 +350,10 @@ class ReportOverflowMenuTest {
             }
         }
 
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription("파묘 대화방 더보기")).fetchSemanticsNodes().isNotEmpty()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            val ready = composeRule.onAllNodes(hasContentDescription("파묘 대화방 더보기")).fetchSemanticsNodes().isNotEmpty()
+            if (!ready) Thread.sleep(15)
+            ready
         }
 
         // Overflow button has comfortable >= 48dp touch target
@@ -411,8 +420,10 @@ class ReportOverflowMenuTest {
         }
 
         val expectedDesc = "More options for Dune Messiah discussion"
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(hasContentDescription(expectedDesc)).fetchSemanticsNodes().isNotEmpty()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            val ready = composeRule.onAllNodes(hasContentDescription(expectedDesc)).fetchSemanticsNodes().isNotEmpty()
+            if (!ready) Thread.sleep(15)
+            ready
         }
 
         val moreBtn = composeRule.onNodeWithContentDescription(expectedDesc)

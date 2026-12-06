@@ -47,6 +47,16 @@ data class PreferencesSnapshot(
     val lastInAppReviewPromptAtMillis: Long = 0L,
     val installReferrerChecked: Boolean = false,
     val installReferrerRaw: String? = null,
+    val boundDeviceSsaid: String? = null,
+    val pendingFullPull: Boolean = false,
+    val pendingSameDeviceRestoreUserId: String? = null,
+    val pendingSameDevicePairingCode: String? = null,
+    val pendingSameDeviceToken: String? = null,
+    val localResetSuppressed: Boolean = false,
+    val dismissedCloudUserId: String? = null,
+    val authRevokedReconnectPending: Boolean = false,
+    val revokedUserId: String? = null,
+    val boundVaultTokenSignature: String? = null,
     val apiBaseUrl: String
 ) {
     val userProfile: UserProfile?
@@ -146,6 +156,16 @@ class AppPreferences(context: Context) {
             lastInAppReviewPromptAtMillis = prefs.getLong(KEY_LAST_IN_APP_REVIEW_PROMPT_AT, 0L),
             installReferrerChecked = prefs.getBoolean(KEY_INSTALL_REFERRER_CHECKED, false),
             installReferrerRaw = prefs.getString(KEY_INSTALL_REFERRER_RAW, null)?.takeIf { it.isNotBlank() },
+            boundDeviceSsaid = prefs.getString(KEY_BOUND_DEVICE_SSAID, null)?.takeIf { it.isNotBlank() },
+            pendingFullPull = prefs.getBoolean(KEY_PENDING_FULL_PULL, false),
+            pendingSameDeviceRestoreUserId = prefs.getString(KEY_PENDING_SAME_DEVICE_USER_ID, null)?.takeIf { it.isNotBlank() },
+            pendingSameDevicePairingCode = prefs.getString(KEY_PENDING_SAME_DEVICE_PAIRING_CODE, null)?.takeIf { it.isNotBlank() },
+            pendingSameDeviceToken = prefs.getString(KEY_PENDING_SAME_DEVICE_TOKEN, null)?.takeIf { it.isNotBlank() },
+            localResetSuppressed = prefs.getBoolean(KEY_LOCAL_RESET_SUPPRESSED, false),
+            dismissedCloudUserId = prefs.getString(KEY_DISMISSED_CLOUD_USER_ID, null)?.takeIf { it.isNotBlank() },
+            authRevokedReconnectPending = prefs.getBoolean(KEY_AUTH_REVOKED_RECONNECT_PENDING, false),
+            revokedUserId = prefs.getString(KEY_REVOKED_USER_ID, null)?.takeIf { it.isNotBlank() },
+            boundVaultTokenSignature = prefs.getString(KEY_BOUND_VAULT_TOKEN_SIGNATURE, null)?.takeIf { it.isNotBlank() },
             apiBaseUrl = baseUrl
         )
     }
@@ -161,6 +181,22 @@ class AppPreferences(context: Context) {
             if (!pairingCode.isNullOrBlank()) {
                 putString(KEY_PAIRING_CODE, pairingCode)
             }
+            putBoolean(KEY_AUTH_REVOKED_RECONNECT_PENDING, false)
+            remove(KEY_REVOKED_USER_ID)
+            putBoolean(KEY_LOCAL_RESET_SUPPRESSED, false)
+        }.apply()
+        refresh()
+    }
+
+    fun clearRevokedDeviceOnly() {
+        val currentUser = current.userId
+        prefs.edit().apply {
+            remove(KEY_DEVICE_ID)
+            remove(KEY_BOUND_VAULT_TOKEN_SIGNATURE)
+            putBoolean(KEY_AUTH_REVOKED_RECONNECT_PENDING, true)
+            if (!currentUser.isNullOrBlank()) {
+                putString(KEY_REVOKED_USER_ID, currentUser)
+            }
         }.apply()
         refresh()
     }
@@ -175,7 +211,67 @@ class AppPreferences(context: Context) {
             .remove(KEY_PERSONA_KEY)
             .remove(KEY_SINGLE_DEVICE_REMINDER_SHOWN)
             .remove(KEY_DISMISSED_RECOMMENDATIONS)
+            .remove(KEY_BOUND_DEVICE_SSAID)
+            .remove(KEY_PENDING_FULL_PULL)
+            .remove(KEY_PENDING_SAME_DEVICE_USER_ID)
+            .remove(KEY_PENDING_SAME_DEVICE_PAIRING_CODE)
+            .remove(KEY_PENDING_SAME_DEVICE_TOKEN)
+            .remove(KEY_AUTH_REVOKED_RECONNECT_PENDING)
+            .remove(KEY_REVOKED_USER_ID)
+            .remove(KEY_BOUND_VAULT_TOKEN_SIGNATURE)
             .apply()
+        refresh()
+    }
+
+    fun setBoundDeviceSsaid(ssaid: String?) {
+        prefs.edit().apply {
+            val cleaned = ssaid?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleaned == null) remove(KEY_BOUND_DEVICE_SSAID) else putString(KEY_BOUND_DEVICE_SSAID, cleaned)
+        }.apply()
+        refresh()
+    }
+
+    fun setPendingFullPull(pending: Boolean) {
+        prefs.edit().putBoolean(KEY_PENDING_FULL_PULL, pending).apply()
+        refresh()
+    }
+
+    fun setPendingSameDeviceRestore(userId: String?, pairingCode: String?, token: String?) {
+        prefs.edit().apply {
+            val cleanUid = userId?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanCode = pairingCode?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanToken = token?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanUid == null || cleanCode == null || cleanToken == null) {
+                remove(KEY_PENDING_SAME_DEVICE_USER_ID)
+                remove(KEY_PENDING_SAME_DEVICE_PAIRING_CODE)
+                remove(KEY_PENDING_SAME_DEVICE_TOKEN)
+            } else {
+                putString(KEY_PENDING_SAME_DEVICE_USER_ID, cleanUid)
+                putString(KEY_PENDING_SAME_DEVICE_PAIRING_CODE, cleanCode)
+                putString(KEY_PENDING_SAME_DEVICE_TOKEN, cleanToken)
+            }
+        }.apply()
+        refresh()
+    }
+
+    fun setLocalResetSuppressed(suppressed: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCAL_RESET_SUPPRESSED, suppressed).apply()
+        refresh()
+    }
+
+    fun setDismissedCloudUserId(userId: String?) {
+        prefs.edit().apply {
+            val cleaned = userId?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleaned == null) remove(KEY_DISMISSED_CLOUD_USER_ID) else putString(KEY_DISMISSED_CLOUD_USER_ID, cleaned)
+        }.apply()
+        refresh()
+    }
+
+    fun setBoundVaultTokenSignature(signature: String?) {
+        prefs.edit().apply {
+            val cleaned = signature?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleaned == null) remove(KEY_BOUND_VAULT_TOKEN_SIGNATURE) else putString(KEY_BOUND_VAULT_TOKEN_SIGNATURE, cleaned)
+        }.apply()
         refresh()
     }
 
@@ -358,6 +454,16 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_IN_APP_REVIEW_PROMPT_AT = "watchlog.lastInAppReviewPromptAt"
         private const val KEY_INSTALL_REFERRER_CHECKED = "watchlog.installReferrerChecked"
         private const val KEY_INSTALL_REFERRER_RAW = "watchlog.installReferrerRaw"
+        private const val KEY_BOUND_DEVICE_SSAID = "watchlog.boundDeviceSsaid"
+        private const val KEY_PENDING_FULL_PULL = "watchlog.pendingFullPull"
+        private const val KEY_PENDING_SAME_DEVICE_USER_ID = "watchlog.pendingSameDeviceRestoreUserId"
+        private const val KEY_PENDING_SAME_DEVICE_PAIRING_CODE = "watchlog.pendingSameDevicePairingCode"
+        private const val KEY_PENDING_SAME_DEVICE_TOKEN = "watchlog.pendingSameDeviceToken"
+        private const val KEY_LOCAL_RESET_SUPPRESSED = "watchlog.localResetSuppressed"
+        private const val KEY_DISMISSED_CLOUD_USER_ID = "watchlog.dismissedCloudUserId"
+        private const val KEY_AUTH_REVOKED_RECONNECT_PENDING = "watchlog.authRevokedReconnectPending"
+        private const val KEY_REVOKED_USER_ID = "watchlog.revokedUserId"
+        private const val KEY_BOUND_VAULT_TOKEN_SIGNATURE = "watchlog.boundVaultTokenSignature"
         private const val KEY_DEBUG_API_BASE_URL = "watchlog.debugApiBaseUrl"
 
         val DEBUG_SERVER_PRESETS = listOf(

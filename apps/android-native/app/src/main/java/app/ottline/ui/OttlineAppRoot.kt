@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -44,6 +46,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.ottline.data.ColdStartRecoveryOutcome
 import app.ottline.data.OttlineRepository
 import app.ottline.data.local.AutoHandoffDecision
 import app.ottline.data.local.BrowserHandoffPolicy
@@ -62,6 +65,7 @@ import app.ottline.ui.components.OttlineBottomBar
 import app.ottline.ui.components.OttlineIntroSplashOverlay
 import app.ottline.ui.components.OttlineSpreadTopHeader
 import app.ottline.ui.components.OttlineTopBar
+import app.ottline.ui.components.RecoveryPromptSheet
 import app.ottline.ui.i18n.LocalAppLocale
 import app.ottline.ui.layout.AdaptiveLayoutMetrics
 import app.ottline.ui.layout.LocalAdaptiveLayoutMetrics
@@ -135,6 +139,8 @@ fun OttlineAppRoot(
     val outboxCount by repository.outboxCountFlow.collectAsState(initial = 0)
     val allLogs by repository.activeLogsFlow.collectAsState(initial = emptyList())
     val classifications by repository.bookClassificationsFlow.collectAsState(initial = emptyList())
+    val recoveryPromptState by repository.recoveryPromptState.collectAsState()
+    val rootScope = rememberCoroutineScope()
 
     val quickRecordDraft by mainViewModel.quickRecordDraft.collectAsState()
     val timelineFilter by mainViewModel.timelineFilter.collectAsState()
@@ -253,9 +259,10 @@ fun OttlineAppRoot(
         }
     }
 
-    // Track session-deduplicated `app_open` once per app session (F08) + Install Referrer + automatic TWA/Web handoff
+    // Track session-deduplicated `app_open` once per app session (F08) + Install Referrer + vault recovery + automatic TWA/Web handoff
     LaunchedEffect(Unit) {
         repository.deduplicateLocalRecordsIfNeeded()
+        val recoveryOutcome = repository.runColdStartRecovery()
         val firstInstallReferrer = if (!repository.prefs.current.installReferrerChecked) {
             PlayInstallReferrerManager.checkAndProcessOnce(context, repository)
         } else {
@@ -265,6 +272,14 @@ fun OttlineAppRoot(
             entrySource = if (pendingCommand != null) "deeplink" else "launcher",
             extraAttribution = firstInstallReferrer?.toAppOpenAttributionProps().orEmpty()
         )
+
+        if (recoveryOutcome == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE ||
+            recoveryOutcome == ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE ||
+            recoveryOutcome == ColdStartRecoveryOutcome.PROMPT_SHOWN ||
+            repository.recoveryPromptState.value != null
+        ) {
+            return@LaunchedEffect
+        }
 
         val decision = BrowserHandoffPolicy.decideAutoHandoffOnStart(
             prefs = repository.prefs.current,
@@ -845,6 +860,38 @@ fun OttlineAppRoot(
                                 }
                             }
                         )
+                    }
+
+                    if (!showIntroSplash) {
+                        recoveryPromptState?.let { promptState ->
+                            RecoveryPromptSheet(
+                                state = promptState,
+                                onConfirmRestore = {
+                                    rootScope.launch {
+                                        val ok = repository.confirmAccountRecovery()
+                                        if (ok) {
+                                            val msg = if (repository.prefs.current.locale == "en") {
+                                                "Connected your previous records."
+                                            } else {
+                                                "이전 기록을 이 기기에 연결했어요."
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                onStartFresh = {
+                                    rootScope.launch {
+                                        repository.dismissAccountRecoveryPrompt()
+                                    }
+                                },
+                                onOpenManualLink = {
+                                    rootScope.launch {
+                                        repository.dismissAccountRecoveryPrompt()
+                                        navigateTopTab(MainTab.MY_SPACE)
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     OttlineIntroSplashOverlay(

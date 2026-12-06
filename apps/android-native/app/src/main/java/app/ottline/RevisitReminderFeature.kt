@@ -166,9 +166,25 @@ object RevisitReminderApiClient {
         userId: String,
         deviceId: String,
         enabled: Boolean = RevisitReminderScheduler.isEnabled(context)
+    ): Result<Unit> = bindDeviceWithToken(
+        context = context,
+        installToken = AndroidInstallToken.getOrCreate(context),
+        userId = userId,
+        deviceId = deviceId,
+        enabled = enabled
+    )
+
+    suspend fun bindDeviceWithToken(
+        context: Context,
+        installToken: String,
+        userId: String,
+        deviceId: String,
+        enabled: Boolean = RevisitReminderScheduler.isEnabled(context)
     ): Result<Unit> = runCatching {
+        val cleanToken = installToken.trim()
+        require(cleanToken.length >= 24) { "Invalid install token length" }
         val payload = BindDevicePayload(
-            installToken = AndroidInstallToken.getOrCreate(context),
+            installToken = cleanToken,
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             notificationPermissionGranted = WatchReminderAccess.canPostNotifications(context),
@@ -232,11 +248,27 @@ object RevisitReminderApiClient {
 
     suspend fun restoreSession(context: Context): RestoreSessionResponse? {
         val existingToken = AndroidInstallToken.peekExistingToken(context) ?: return null
-        return runCatching {
-            val payload = DeliveryMarkPayload(existingToken)
-            val raw = executeRequest(context, "POST", "/notification-devices/restore-session", json.encodeToString(payload))
-            if (raw.isBlank()) null else json.decodeFromString<RestoreSessionResponse>(raw)
-        }.getOrNull()
+        return restoreSessionWithToken(context, existingToken).getOrNull()
+    }
+
+    suspend fun restoreSessionWithToken(
+        context: Context,
+        installToken: String
+    ): Result<RestoreSessionResponse> = runCatching {
+        val cleanToken = installToken.trim()
+        require(cleanToken.length >= 24) { "Invalid install token length" }
+        val payload = DeliveryMarkPayload(cleanToken)
+        val raw = executeRequest(
+            context = context,
+            method = "POST",
+            suffix = "/notification-devices/restore-session",
+            bodyJson = json.encodeToString(payload)
+        )
+        if (raw.isBlank()) {
+            RestoreSessionResponse(found = false)
+        } else {
+            json.decodeFromString<RestoreSessionResponse>(raw)
+        }
     }
 }
 

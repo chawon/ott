@@ -197,15 +197,31 @@ class OttlineApiClient(
         method: String = "GET",
         bodyJson: String? = null,
         includeAuth: Boolean = false,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
     ): T = withContext(Dispatchers.IO) {
-        val hadAuth = includeAuth && !prefs.current.userId.isNullOrBlank() && !prefs.current.deviceId.isNullOrBlank()
-        val request = buildRequest(path, method, bodyJson, includeAuth, extraHeaders)
+        val snapBefore = prefs.current
+        val reqUserId = if (includeAuth) (userIdOverride ?: snapBefore.userId)?.takeIf { it.isNotBlank() } else null
+        val reqDeviceId = if (includeAuth) (deviceIdOverride ?: snapBefore.deviceId)?.takeIf { it.isNotBlank() } else null
+        val hadAuth = includeAuth && reqUserId != null && reqDeviceId != null
+        val request = buildRequest(
+            path = path,
+            method = method,
+            bodyJson = bodyJson,
+            includeAuth = includeAuth,
+            extraHeaders = extraHeaders,
+            userIdOverride = reqUserId,
+            deviceIdOverride = reqDeviceId
+        )
         httpClient.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 if (hadAuth && response.code == 401) {
-                    onAuthRevoked?.invoke()
+                    val current = prefs.current
+                    if (current.userId == reqUserId && current.deviceId == reqDeviceId) {
+                        onAuthRevoked?.invoke()
+                    }
                 }
                 val parsedMessage = runCatching {
                     val obj = json.parseToJsonElement(raw).jsonObject
