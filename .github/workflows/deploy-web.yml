@@ -89,6 +89,9 @@ jobs:
       - name: Install browser for locale verification
         run: npx playwright install --with-deps chromium
 
+      - name: Verify public AI approval, widget and first-record return
+        run: node apps/web/scripts/test-ai-connector.mjs
+
       - name: Verify together navigation and curator retirement with an isolated API
         run: npm run test:together-runtime --workspace ott
 

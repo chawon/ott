@@ -711,6 +711,14 @@ export default function AccountPage() {
           )}
         </div>
       </div>
+      <section className={styles.panel} aria-labelledby="ai-connection-title">
+        <h2 id="ai-connection-title">{copy("AI와 내 타임라인 연결하기", "Use your timeline with AI")}</h2>
+        <p>{copy("사용 중인 AI에서 ottline에 남긴 영화·시리즈·독서 기록을 불러올 수 있어요.", "Read the movies, series, and books you logged in ottline from your AI.")}</p>
+        <IntlLink className={styles.button} href="/ai/connect">
+          {copy("연결 안내 보기", "View connection instructions")}
+          <ArrowRight aria-hidden="true" size={17} />
+        </IntlLink>
+      </section>
       <AiTimelineCopySection
         logs={logs}
         state={localRecords}
