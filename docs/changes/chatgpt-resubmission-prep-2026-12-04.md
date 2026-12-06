@@ -4,6 +4,8 @@
 >
 > **접수 목표일**: **2026년 12월 5일(토) 준비 완료 즉시 접수 ~ 늦어도 12월 6일(일, KST)** ([주말 마일스톤 #2](https://github.com/chawon/ott/milestone/2))
 >
+> 12월 5일 22:41 KST에 Web `bf35c34`와 API `6c174df`로 접수했다. OpenAI 심사 상태는 `Submitted / In review`, 디렉터리 상태는 `Not published`다. [접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
+>
 > 기준 문서: [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md) · [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [DESIGN.md](../../DESIGN.md) · [UX 문구](../../wiki/pages/processes/ux-copy.md)
 >
 > 연결 이슈: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 #226](https://github.com/chawon/ott/issues/226)
