@@ -117,7 +117,7 @@ Phase 1 착수 전에는 Android에만 Google Play 전환 장치가 있었다. W
 - **동작 및 Web 검증 조건**:
   - 스토어 링크는 방문자가 직접 선택했을 때만 열며 기존 `about_platform_card` 캠페인 규격(개인·계정 식별자 배제)을 유지한다. `웹에서 계속하기` / `Continue on the web`은 같은 언어의 홈(`/` 또는 `/en`)으로 이동한다.
   - iPad의 데스크톱 Safari(`Macintosh` UA + `maxTouchPoints > 1`)는 Mac이 아닌 `iPhone·iPad 앱`으로 구분하고, 초기 렌더링에서 레이아웃 흔들림(CLS)이 없도록 고정 높이 영역을 유지한다.
-  - 공개 시각과 전환 관찰은 [기존 스토어 이동 관찰 #175](https://github.com/chawon/ott/issues/175)에 기록한다.
+  - 공개 시각과 전환 관찰은 [기존 스토어 이동 관찰 #175](https://github.com/chawon/ott/issues/175)에 기록하고, 실제 화면 구현·검증은 [Web/PWA 실행 #261](https://github.com/chawon/ott/issues/261)에서 추적한다.
 
 ---
 
