@@ -814,11 +814,16 @@ public partial class MainWindow : Window
         try
         {
             System.Windows.Clipboard.SetText(_vm.DisplayRecoveryCode);
-            _vm.ShowToast($"연결 코드가 클립보드에 복사되었습니다: {_vm.DisplayRecoveryCode}");
+            _vm.MarkRecoveryCardSaved();
+            _vm.ShowToast(_vm.IsEnglishLocale
+                ? "Connection code copied to clipboard."
+                : "기록 연결 코드가 클립보드에 복사되었어요.");
         }
         catch
         {
-            _vm.ShowToast($"연결 코드: {_vm.DisplayRecoveryCode}");
+            _vm.ShowToast(_vm.IsEnglishLocale
+                ? "Could not copy the connection code."
+                : "기록 연결 코드를 복사하지 못했어요.");
         }
     }
 
@@ -834,7 +839,37 @@ public partial class MainWindow : Window
         if (sfd.ShowDialog(this) == true)
         {
             CardImageExporter.ExportRecoveryCardPng(_vm.Settings, sfd.FileName);
-            _vm.ShowToast($"복구 카드 PNG가 저장되었습니다: {Path.GetFileName(sfd.FileName)}");
+            _vm.MarkRecoveryCardSaved();
+            _vm.ShowToast(_vm.IsEnglishLocale
+                ? $"Saved recovery card PNG: {Path.GetFileName(sfd.FileName)}"
+                : $"보관 카드 PNG가 저장되었어요: {Path.GetFileName(sfd.FileName)}");
+        }
+    }
+
+    private void DismissSingleDeviceHint_Click(object sender, RoutedEventArgs e) =>
+        _vm.DismissSingleDeviceRecoveryHint();
+
+    private void OpenReconnectModal_Click(object sender, RoutedEventArgs e) =>
+        _vm.OpenReconnectModal();
+
+    private void CloseReconnectModal_Click(object sender, RoutedEventArgs e) =>
+        _vm.CloseReconnectModalForNow();
+
+    private async void ConfirmReconnect_Click(object sender, RoutedEventArgs e) =>
+        await _vm.ConfirmRevokedReconnectAsync();
+
+    private void StartFreshReconnect_Click(object sender, RoutedEventArgs e)
+    {
+        var res = System.Windows.MessageBox.Show(
+            this,
+            _vm.Strings.ReconnectStartFreshConfirmBody,
+            _vm.Strings.ReconnectStartFreshConfirmTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning
+        );
+        if (res == MessageBoxResult.Yes)
+        {
+            _vm.StartFreshFromReconnectPrompt();
         }
     }
 

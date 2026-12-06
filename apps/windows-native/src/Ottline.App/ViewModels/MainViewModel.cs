@@ -291,6 +291,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _newFeedbackBody = string.Empty;
     private FeedbackThread? _selectedFeedbackThread;
     private bool _isDeletingServerAccount;
+    private bool _isReconnectModalOpen;
+    private bool _hasAutoPromptedReconnectThisSession;
+    private bool _isReconnectingDevice;
+    private string _reconnectManualCodeInput = string.Empty;
+    private string _reconnectErrorNotice = string.Empty;
     private readonly int _splashMessageIndex = DateTime.Now.DayOfYear % 3;
 
     public MainViewModel(OttlineRepository? repository = null, bool skipStartupNetwork = false)
@@ -1973,8 +1978,80 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool IsFeedbackThreadsEmpty => FeedbackThreads.Count == 0;
 
     public bool HasConnectedServerAccount =>
-        Guid.TryParse(_settings.UserId, out _)
+        !_repo.IsRevokedReconnectPending
+        && Guid.TryParse(_settings.UserId, out _)
         && (Guid.TryParse(_settings.DeviceId, out _) || Guid.TryParse(_settings.AuthToken, out _));
+
+    public bool IsRevokedReconnectPending => _repo.IsRevokedReconnectPending;
+
+    public bool IsReconnectModalOpen
+    {
+        get => _isReconnectModalOpen;
+        private set
+        {
+            if (_isReconnectModalOpen == value) return;
+            _isReconnectModalOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool NeedsReconnectManualCodeInput
+    {
+        get
+        {
+            var revoked = _repo.GetRevokedReconnectState();
+            if (revoked == null) return false;
+            return revoked.CodeRejected || string.IsNullOrWhiteSpace(_repo.GetSavedReconnectPairingCode());
+        }
+    }
+
+    public bool ShowStandardReconnectBody => !NeedsReconnectManualCodeInput;
+
+    public string ReconnectManualCodeInput
+    {
+        get => _reconnectManualCodeInput;
+        set
+        {
+            if (_reconnectManualCodeInput == value) return;
+            _reconnectManualCodeInput = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string ReconnectErrorNotice
+    {
+        get => _reconnectErrorNotice;
+        private set
+        {
+            if (_reconnectErrorNotice == value) return;
+            _reconnectErrorNotice = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasReconnectErrorNotice));
+        }
+    }
+
+    public bool HasReconnectErrorNotice => !string.IsNullOrWhiteSpace(_reconnectErrorNotice);
+
+    public bool IsReconnectingDevice
+    {
+        get => _isReconnectingDevice;
+        private set
+        {
+            if (_isReconnectingDevice == value) return;
+            _isReconnectingDevice = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanSubmitReconnect));
+            OnPropertyChanged(nameof(ReconnectPrimaryButtonLabel));
+        }
+    }
+
+    public bool CanSubmitReconnect => !_isReconnectingDevice;
+
+    public string ReconnectPrimaryButtonLabel => _isReconnectingDevice
+        ? _strings.ReconnectBusyButton
+        : _strings.ReconnectContinueButton;
+
+    public bool ShowSingleDeviceRecoveryHint => _repo.ShouldShowSingleDeviceRecoveryHint();
 
     public bool IsDeletingServerAccount
     {
@@ -2254,8 +2331,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(FeedbackCategoryComboIndex));
         OnPropertyChanged(nameof(DisplayRecoveryCode));
         OnPropertyChanged(nameof(HasConnectedServerAccount));
+        OnPropertyChanged(nameof(IsRevokedReconnectPending));
+        OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+        OnPropertyChanged(nameof(ShowStandardReconnectBody));
+        OnPropertyChanged(nameof(ReconnectPrimaryButtonLabel));
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
         OnPropertyChanged(nameof(CanDeleteServerAccount));
         OnPropertyChanged(nameof(DeleteAccountButtonLabel));
+
+        if (_repo.IsRevokedReconnectPending && !_hasAutoPromptedReconnectThisSession)
+        {
+            _hasAutoPromptedReconnectThisSession = true;
+            IsReconnectModalOpen = true;
+        }
+        else if (!_repo.IsRevokedReconnectPending && _isReconnectModalOpen)
+        {
+            IsReconnectModalOpen = false;
+            ReconnectErrorNotice = string.Empty;
+        }
         OnPropertyChanged(nameof(CurrentAvatarImageUri));
         OnPropertyChanged(nameof(CurrentAvatarPersonaLabel));
         OnPropertyChanged(nameof(EditDisplayName));
@@ -2290,6 +2383,38 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             KdcShelves.Add(shelf);
         }
         OnPropertyChanged(nameof(PersonalReport));
+        if (HasConnectedServerAccount)
+        {
+            _ = LoadLinkedDevicesAsync();
+        }
+    }
+
+    public async Task LoadLinkedDevicesAsync()
+    {
+        try
+        {
+            var devices = await _repo.RefreshLinkedDevicesAsync();
+            await RunOnUiThreadAsync(() =>
+            {
+                LinkedDevices.Clear();
+                foreach (var d in devices)
+                {
+                    LinkedDevices.Add(d);
+                }
+                OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
+                OnPropertyChanged(nameof(IsRevokedReconnectPending));
+                OnPropertyChanged(nameof(HasConnectedServerAccount));
+                if (_repo.IsRevokedReconnectPending && !_hasAutoPromptedReconnectThisSession)
+                {
+                    _hasAutoPromptedReconnectThisSession = true;
+                    IsReconnectModalOpen = true;
+                }
+            });
+        }
+        catch
+        {
+            // Non-fatal background device list refresh
+        }
     }
 
     public void RefreshTimelineItems()
@@ -2598,6 +2723,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task RequestAutoSyncAsync(AutoSyncTrigger trigger)
     {
+        if (_repo.IsRevokedReconnectPending)
+        {
+            return;
+        }
+
         var inFlight = _activeSyncTask;
         if (inFlight is { IsCompleted: false })
         {
@@ -3600,6 +3730,32 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task IssueOrRefreshRecoveryCodeAsync()
     {
+        if (_repo.IsRevokedReconnectPending)
+        {
+            return;
+        }
+
+        _settings = _repo.GetSettings();
+        if (HasConnectedServerAccount)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
+            {
+                var (profile, _, _) = await _repo.Api.FetchProfileWithStatusAsync();
+                if (profile != null && !string.IsNullOrWhiteSpace(profile.RecoveryCode))
+                {
+                    _repo.UpdateSettings(s => s with
+                    {
+                        RecoveryCode = profile.RecoveryCode.Trim(),
+                        RecoveryCodeIssuedAt = profile.RecoveryCodeIssuedAt ?? s.RecoveryCodeIssuedAt
+                    });
+                }
+            }
+            _repo.SyncVaultFromCurrentSettings();
+            RefreshLocalState();
+            ShowToast(IsEnglishLocale ? "Connection code is ready." : "연결 코드가 준비되었습니다.");
+            return;
+        }
+
         var registered = await _repo.Api.RegisterDeviceAsync();
         if (registered.HasValue)
         {
@@ -3611,6 +3767,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 RecoveryCode = registered.Value.Code,
                 RecoveryCodeIssuedAt = registered.Value.IssuedAt
             });
+            _repo.SyncVaultFromCurrentSettings();
         }
         else if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
         {
@@ -3661,16 +3818,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             ShowToast(IsEnglishLocale ? "Please check your connection code." : "연결 코드를 확인해주세요.");
             return;
         }
-        _repo.UpdateSettings(s => s with
-        {
-            UserId = commit.UserId,
-            DeviceId = !string.IsNullOrWhiteSpace(commit.SessionToken) ? commit.SessionToken : s.DeviceId,
-            AuthToken = null,
-            RecoveryCode = commit.RecoveryCode,
-            LastSyncCursor = null,
-            HasCompletedBrowserHandoff = true,
-            HasDismissedMigrationBanner = true
-        });
+        _repo.CommitManualPairSession(
+            userId: commit.UserId,
+            deviceId: !string.IsNullOrWhiteSpace(commit.SessionToken) ? commit.SessionToken : _settings.DeviceId,
+            recoveryCode: commit.RecoveryCode
+        );
         PairPreview = null;
         PairCodeInput = string.Empty;
         await SyncNowAsync(silent: true);
@@ -3678,6 +3830,102 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ShowToast(IsEnglishLocale
             ? "Devices connected and records merged."
             : "기기 연결 및 기록 병합이 완료되었습니다.");
+    }
+
+    public void OpenReconnectModal()
+    {
+        ReconnectErrorNotice = string.Empty;
+        OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+        OnPropertyChanged(nameof(ShowStandardReconnectBody));
+        IsReconnectModalOpen = true;
+    }
+
+    public void CloseReconnectModalForNow()
+    {
+        IsReconnectModalOpen = false;
+    }
+
+    public async Task<PairReconnectResult> ConfirmRevokedReconnectAsync()
+    {
+        if (_isReconnectingDevice)
+        {
+            return new PairReconnectResult(PairReconnectOutcome.NetworkError, ErrorMessage: "Already reconnecting");
+        }
+
+        IsReconnectingDevice = true;
+        ReconnectErrorNotice = string.Empty;
+        try
+        {
+            var manualOverride = NeedsReconnectManualCodeInput ? ReconnectManualCodeInput : null;
+            var res = await _repo.ConfirmRevokedDeviceReconnectAsync(manualOverride);
+
+            await RunOnUiThreadAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    ReconnectManualCodeInput = string.Empty;
+                    ReconnectErrorNotice = string.Empty;
+                    IsReconnectModalOpen = false;
+                    _hasAutoPromptedReconnectThisSession = false;
+                    RefreshLocalState();
+                    RefreshTimelineItems();
+                    ShowToast(IsEnglishLocale
+                        ? "Reconnected this PC and restored your timeline."
+                        : "이 기기를 다시 연결해 타임라인을 이어왔어요.");
+                }
+                else
+                {
+                    ReconnectErrorNotice = res.Outcome switch
+                    {
+                        PairReconnectOutcome.InvalidOrExpiredCode => _strings.ReconnectManualCodeBody,
+                        PairReconnectOutcome.AccountMismatch => _strings.ReconnectAccountMismatchNotice,
+                        _ => _strings.ReconnectOfflineNotice
+                    };
+                    OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+                    OnPropertyChanged(nameof(ShowStandardReconnectBody));
+                }
+            });
+
+            return res;
+        }
+        finally
+        {
+            await RunOnUiThreadAsync(() => IsReconnectingDevice = false);
+        }
+    }
+
+    public void StartFreshFromReconnectPrompt()
+    {
+        _repo.StartFreshOnThisDevice();
+        IsReconnectModalOpen = false;
+        _hasAutoPromptedReconnectThisSession = false;
+        ReconnectManualCodeInput = string.Empty;
+        ReconnectErrorNotice = string.Empty;
+        IsTitleDetailOpen = false;
+        SelectedDetailLog = null;
+        SelectedTitleHistory.Clear();
+        LinkedDevices.Clear();
+        FeedbackThreads.Clear();
+        SelectedFeedbackThread = null;
+        PairPreview = null;
+        PairCodeInput = string.Empty;
+        ResetRecommendationsForScopeChange();
+        OnPropertyChanged(nameof(IsFeedbackThreadsEmpty));
+        RefreshLocalState();
+        RefreshTimelineItems();
+        ShowToast(_strings.LocalResetSuccessNotice);
+    }
+
+    public void DismissSingleDeviceRecoveryHint()
+    {
+        _repo.MarkSingleDeviceRecoveryHintHandled();
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
+    }
+
+    public void MarkRecoveryCardSaved()
+    {
+        _repo.MarkSingleDeviceRecoveryHintHandled();
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
     }
 
     public async Task LoadFeedbackThreadsAsync(string? selectThreadId = null)
@@ -3741,10 +3989,22 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void ResetLocalCacheOnly()
     {
-        _repo.Database.ResetLocalData(preserveSettings: true);
+        _repo.ResetLocalDeviceSession();
+        IsReconnectModalOpen = false;
+        _hasAutoPromptedReconnectThisSession = false;
+        ReconnectManualCodeInput = string.Empty;
+        ReconnectErrorNotice = string.Empty;
         IsTitleDetailOpen = false;
         SelectedDetailLog = null;
         SelectedTitleHistory.Clear();
+        IsProfileEditorOpen = false;
+        PairPreview = null;
+        PairCodeInput = string.Empty;
+        LinkedDevices.Clear();
+        FeedbackThreads.Clear();
+        SelectedFeedbackThread = null;
+        ResetRecommendationsForScopeChange();
+        OnPropertyChanged(nameof(IsFeedbackThreadsEmpty));
         RefreshLocalState();
         RefreshTimelineItems();
         ShowToast(_strings.LocalResetSuccessNotice);

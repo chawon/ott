@@ -798,7 +798,8 @@ public sealed record SyncPullResult(
     string ServerCursor,
     bool HasMore,
     IReadOnlyList<TitleSummary>? UpsertedTitles = null,
-    IReadOnlyList<SyncDeletedLog>? DeletedLogs = null
+    IReadOnlyList<SyncDeletedLog>? DeletedLogs = null,
+    bool HasServerTime = true
 )
 {
     public IReadOnlyList<TitleSummary> SafeUpsertedTitles => UpsertedTitles ?? Array.Empty<TitleSummary>();
@@ -926,4 +927,32 @@ public sealed record PendingRecommendationAttempt(
     string RequestId,
     string? BaselineGenerationId = null,
     string? CreatedAt = null
+);
+
+public enum PairReconnectOutcome
+{
+    Paired,
+    InvalidOrExpiredCode,
+    AccountMismatch,
+    HttpError,
+    NetworkError
+}
+
+public sealed record PairReconnectResult(
+    PairReconnectOutcome Outcome,
+    string? UserId = null,
+    string? DeviceId = null,
+    string? PairingCode = null,
+    int? StatusCode = null,
+    string? ErrorMessage = null
+)
+{
+    public bool IsSuccess => Outcome == PairReconnectOutcome.Paired;
+}
+
+public sealed record RevokedReconnectState(
+    string UserId,
+    string RevokedDeviceId,
+    string DetectedAt,
+    bool CodeRejected = false
 );
