@@ -18,17 +18,28 @@ const layoutSource = readFileSync(
   "utf8",
 );
 
-function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
+function createWorkerHarness({ cacheKeys = [], offline = false, stalled = false, cached = true } = {}) {
   const listeners = new Map();
   const deletedCacheKeys = [];
   const precacheRequests = [];
   const matchedPaths = [];
   const storedPaths = [];
+  const pendingTimers = new Map();
+  let nextTimer = 0;
+  let fetchCount = 0;
 
   const context = {
     URL,
     Promise,
     Request,
+    AbortController,
+    setTimeout(callback, delay) {
+      pendingTimers.set(++nextTimer, { callback, delay });
+      return nextTimer;
+    },
+    clearTimeout(id) {
+      pendingTimers.delete(id);
+    },
     self: {
       location: { origin: "https://ottline.app" },
       addEventListener(type, listener) {
@@ -52,7 +63,7 @@ function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
           },
           async match(pathname) {
             matchedPaths.push(pathname);
-            return new Response(`offline notice: ${pathname}`);
+            return cached ? new Response(`offline notice: ${pathname}`) : undefined;
           },
           async put(request) {
             storedPaths.push(new URL(request.url).pathname);
@@ -67,14 +78,37 @@ function createWorkerHarness({ cacheKeys = [], offline = false } = {}) {
         return true;
       },
     },
-    async fetch() {
+    async fetch(_request, options) {
+      fetchCount++;
       if (offline) throw new TypeError("Network unavailable");
+      if (stalled && options?.signal) {
+        return new Promise((_, reject) => {
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+        });
+      }
       return new Response("current-network-entry");
     },
   };
 
   vm.runInNewContext(workerSource, context, { filename: "sw.js" });
-  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths, storedPaths };
+  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths, storedPaths, pendingTimers, get fetchCount() { return fetchCount; } };
+}
+
+function navigate(listeners, pathname) {
+  let response;
+  listeners.get("fetch")({
+    request: {
+      url: `https://ottline.app${pathname}`,
+      method: "GET",
+      mode: "navigate",
+      headers: new Headers(),
+      signal: new AbortController().signal,
+    },
+    respondWith(promise) {
+      response = promise;
+    },
+  });
+  return response;
 }
 
 test("precaches only public assets without cookies, redirects, or stale HTTP assets", async () => {
@@ -120,19 +154,7 @@ test("offline account and general navigations receive their localized documents"
     ["/en/account", "account-en"],
     ["/en/accounting", "en"],
   ]) {
-    let responsePromise;
-    listeners.get("fetch")({
-      request: {
-        url: `https://ottline.app${pathname}`,
-        method: "GET",
-        mode: "navigate",
-        headers: new Headers(),
-      },
-      respondWith: (promise) => {
-        responsePromise = promise;
-      },
-    });
-    const response = await responsePromise;
+    const response = await navigate(listeners, pathname);
     assert.equal(
       await response.text(),
       `offline notice: /offline/${document}.html`,
@@ -142,22 +164,34 @@ test("offline account and general navigations receive their localized documents"
 });
 
 test("successful account navigations return the network response without storing it", async () => {
-  const { listeners, matchedPaths, storedPaths } = createWorkerHarness();
-  let responsePromise;
-  listeners.get("fetch")({
-    request: {
-      url: "https://ottline.app/en/account",
-      method: "GET",
-      mode: "navigate",
-      headers: new Headers(),
-    },
-    respondWith: (promise) => {
-      responsePromise = promise;
-    },
-  });
-  assert.equal(await (await responsePromise).text(), "current-network-entry");
+  const { listeners, matchedPaths, storedPaths, pendingTimers } = createWorkerHarness();
+  assert.equal(await (await navigate(listeners, "/en/account")).text(), "current-network-entry");
   assert.deepEqual(matchedPaths, []);
   assert.deepEqual(storedPaths, []);
+  assert.equal(pendingTimers.size, 0);
+});
+
+test("app start and direct account entry fall back when a connection stalls", async () => {
+  const { listeners, pendingTimers } = createWorkerHarness({ stalled: true });
+  for (const [url, offlineName] of [["/", "ko"], ["/en", "en"], ["/account", "account-ko"], ["/en/account", "account-en"]]) {
+    const response = navigate(listeners, url);
+    const [timer] = pendingTimers.values();
+    assert.equal(timer.delay, 6000);
+    timer.callback();
+    assert.equal(await (await response).text(), `offline notice: /offline/${offlineName}.html`);
+    assert.equal(pendingTimers.size, 0);
+  }
+  assert.equal(await (await navigate(listeners, "/ai/oauth/authorize")).text(), "current-network-entry");
+  assert.equal(pendingTimers.size, 0);
+});
+
+test("waits for the network if the fallback document is missing", async () => {
+  const worker = createWorkerHarness({ stalled: true, cached: false });
+  const response = navigate(worker.listeners, "/account");
+  const [timer] = worker.pendingTimers.values();
+  timer.callback();
+  assert.equal(await (await response).text(), "current-network-entry");
+  assert.equal(worker.fetchCount, 2);
 });
 
 test("subresources are served from Cache Storage only when on the public allowlist", async () => {

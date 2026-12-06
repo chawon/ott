@@ -2,6 +2,7 @@ importScripts("/offline/revision.js");
 
 const CACHE_PREFIXES = ["ottline-cache-", "ott-pwa-"];
 const CACHE_NAME = `ottline-cache-v8-${self.ottlineOfflineRevision}`;
+const APP_ENTRY_TIMEOUT_MS = 6000;
 const PRECACHE_URLS = [
   // Only public assets are stored. Record data remains in the app's IndexedDB.
   "/offline/ko.html",
@@ -66,6 +67,37 @@ function isNextRscRequest(request, url) {
   );
 }
 
+async function fetchNavigation(request, pathname) {
+  const locale = /^\/en(?:\/|$)/.test(pathname) ? "en" : "ko";
+  const isAccount = /^\/(?:(?:ko|en)\/)?account\/?$/.test(pathname);
+  const isAppStart = /^\/(?:(?:ko|en)\/?)?$/.test(pathname);
+  const offlinePath = `/offline/${isAccount ? "account-" : ""}${locale}.html`;
+  const controller = isAccount || isAppStart ? new AbortController() : null;
+  const onAbort = () => controller?.abort(request.signal.reason);
+  let timeout;
+
+  if (controller) {
+    if (request.signal.aborted) onAbort();
+    else request.signal.addEventListener("abort", onAbort, { once: true });
+    // An unreachable connection might stay pending instead of rejecting.
+    timeout = setTimeout(() => controller.abort(), APP_ENTRY_TIMEOUT_MS);
+  }
+  try {
+    return await fetch(request, controller ? { signal: controller.signal } : undefined);
+  } catch (error) {
+    const cache = await caches.open(CACHE_NAME);
+    const offlineDocument = await cache.match(offlinePath);
+    if (offlineDocument) return offlineDocument;
+    if (controller?.signal.aborted && !request.signal.aborted) return fetch(request);
+    throw error;
+  } finally {
+    if (controller) {
+      clearTimeout(timeout);
+      request.signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") {
     return;
@@ -86,16 +118,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (event.request.mode === "navigate") {
-    event.respondWith(
-      fetch(event.request).catch(async () => {
-        const locale = /^\/en(?:\/|$)/.test(url.pathname) ? "en" : "ko";
-        const section = /^\/(?:(?:ko|en)\/)?account\/?$/.test(url.pathname)
-          ? "account-"
-          : "";
-        const cache = await caches.open(CACHE_NAME);
-        return cache.match(`/offline/${section}${locale}.html`);
-      }),
-    );
+    event.respondWith(fetchNavigation(event.request, url.pathname));
     return;
   }
 
