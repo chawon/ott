@@ -3,6 +3,8 @@
 > 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. Web/PWA의 기록 복사와 Claude 연결 공개 목표는 12월 23일이다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
 >
 > 기획 검토 기준은 `main` [`ca23658`](https://github.com/chawon/ott/commit/ca23658)이다. [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [내보내기](../timeline-export.md)
+>
+> 2026-12-06 다채널 디렉터리 노출(Claude 공식 디렉터리·오픈 카탈로그·Gemini)과 외부 유입 첫 방문자 무코드 연결·귀환 퍼널 확장안을 추가했다(심사 중인 `#227` 스냅샷 보호 전제). [다채널 발견·무코드 온보딩 확장안 (#240)](ai-directory-discovery-and-onboarding-2026-12-06.md)
 
 ---
 
@@ -126,9 +128,9 @@
 | --- | --- |
 | 12월 5일(토) | API·Web은 기본 읽기 범위와 안내를 점검한 후보를 본부에 인계한다. ChatGPT 앱 담당은 데모 계정으로 실제 ChatGPT 연결·조회·위젯·해제를 검증하고 캡처, 시연 영상과 포털 자료를 준비한다. 요건을 충족하면 이날 접수한다. |
 | 12월 6일(일) | OpenAI 재심사 접수 목표일이다. 제출한 버전·시각과 포털의 접수 상태를 기록한다. 차단 사항이 있으면 사유·담당·다음 확인 시각을 같은 이슈에 남긴다. [ChatGPT #227](https://github.com/chawon/ott/issues/227) · [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) |
-| 12월 11일 | API가 기본·선택 동의와 해제 응답 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
-| 12월 18일 | API·Web 통합 후보의 CI, 이전 연결 호환, 기본·선택 동의, 연결 해제와 도서 표지를 확인한다. |
-| 12월 23일 | 동일한 검증 `main` 전체 SHA로 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서로 운영에 반영한다. 공개 Web/PWA 복사와 Claude 커스텀 커넥터 실연결을 확인한다. [배포 절차](../../AGENTS.md) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+| 12월 11일 | API와 Web이 공용 주소, 같은 브라우저·새 타임라인·다른 기기 코드의 계약과 동의·해제 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
+| 12월 18일 | 격리 통합 후보에서 세 연결 경로, 기존 기록·이력·대기열, 실제 첫 저장과 재조회, 토큰 갱신·해제와 도서 표지를 확인한다. 현재 ChatGPT 제출판의 동작도 대조한다. |
+| 12월 23일 | 동일한 검증 `main` 전체 SHA의 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서다. Web/PWA 복사, 공용 연결과 첫 기록 귀환, Claude 실연결을 확인한다. 디렉터리 접수·게시 일정은 각 채널에서 추적한다. [배포 절차](../../AGENTS.md) · [12월 6일 확장안](ai-directory-discovery-and-onboarding-2026-12-06.md#5-출시와-복구) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
 | 12월 31일 | 본부가 Web/PWA·Claude 운영 결과와 주말에 접수한 건의 심사 상태를 점검한다. OpenAI 승인 뒤 실제 디렉터리 게시를 확인하면 공식 안내를 공개한다. |
 
 - **기존 데이터 보존 및 되돌림**:
