@@ -133,8 +133,7 @@ public class ChatGptOAuthController {
                     pairingCode,
                     reviewUsername,
                     reviewPassword,
-                    request.getHeader(HttpHeaders.USER_AGENT),
-                    false
+                    request.getHeader(HttpHeaders.USER_AGENT)
             );
 
             String redirectLocation = UriComponentsBuilder.fromUriString(redirectUri)

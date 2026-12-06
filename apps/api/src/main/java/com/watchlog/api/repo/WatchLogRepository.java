@@ -166,6 +166,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
 
     List<WatchLogEntity> findByUserId(UUID userId);
 
+    long countByUserIdAndDeletedAtIsNull(UUID userId);
+
     @Query(value = """
             select distinct on (w.title_id) w.title_id, w.season_poster_url, w.season_year
             from watch_logs w

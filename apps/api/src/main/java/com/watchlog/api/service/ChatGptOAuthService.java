@@ -13,9 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 @Service
@@ -45,16 +47,22 @@ public class ChatGptOAuthService {
     }
 
     public ChatGptClientRegistrationResponse registerClient(ChatGptClientRegistrationRequest request) {
+        return registerClient(request, null);
+    }
+
+    ChatGptClientRegistrationResponse registerClient(ChatGptClientRegistrationRequest request, String registrationId) {
         List<String> redirectUris = sanitizeRedirectUris(request.redirect_uris());
         long issuedAt = System.currentTimeMillis() / 1000;
 
-        String clientId = tokenService.sign(new LinkedHashMap<>(Map.of(
+        Map<String, Object> client = new LinkedHashMap<>(Map.of(
                 "type", "client",
                 "redirect_uris", redirectUris,
                 "client_name", request.client_name() == null ? "ottline ChatGPT client" : request.client_name(),
                 "iat", issuedAt,
                 "exp", issuedAt + (60L * 60 * 24 * 365 * 5)
-        )));
+        ));
+        if (registrationId != null) client.put("jti", registrationId);
+        String clientId = tokenService.sign(client);
 
         return new ChatGptClientRegistrationResponse(
                 redirectUris,
@@ -133,15 +141,21 @@ public class ChatGptOAuthService {
             String pairingCode,
             String reviewUsername,
             String reviewPassword,
-            String userAgent,
-            boolean contextAllowed
+            String userAgent
+    ) {
+        return storeAuthorizationCode(clientId, redirectUri, codeChallenge, scopes, resource,
+                () -> authService.pair(resolvePairingCode(pairingCode, reviewUsername, reviewPassword), null, userAgent),
+                false);
+    }
+
+    String storeAuthorizationCode(
+            String clientId, String redirectUri, String codeChallenge, List<String> scopes, String resource,
+            Supplier<AuthPairResponse> authorizeDevice, boolean contextAllowed
     ) {
         verifyCodeChallenge(codeChallenge);
         String audience = verifyResource(resource);
         List<String> grantedScopes = normalizeScopes(scopes);
-
-        String resolvedPairingCode = resolvePairingCode(pairingCode, reviewUsername, reviewPassword);
-        AuthPairResponse auth = authService.pairChatGpt(resolvedPairingCode, clientId, userAgent);
+        AuthPairResponse auth = authorizeDevice.get();
 
         String code = randomToken();
         authorizationCodeRepository.save(
@@ -169,6 +183,14 @@ public class ChatGptOAuthService {
             String codeVerifier,
             String redirectUri,
             String resource
+    ) {
+        var grant = consumeAuthorizationCode(clientId, code, codeVerifier, redirectUri, resource);
+        return issueAccessToken(clientId, grant.audience(), grant.userId(), grant.deviceId(), grant.scopes(),
+                grant.contextAllowed(), null);
+    }
+
+    AuthorizationGrant consumeAuthorizationCode(
+            String clientId, String code, String codeVerifier, String redirectUri, String resource
     ) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("code is required");
@@ -204,23 +226,33 @@ public class ChatGptOAuthService {
         }
         entity.markUsed();
 
+        return new AuthorizationGrant(audience, entity.getUserId(), entity.getDeviceId(),
+                splitScopes(entity.getScopes()), entity.isContextAllowed());
+    }
+
+    ChatGptTokenResponse issueAccessToken(
+            String clientId, String audience, UUID userId, UUID deviceId, List<String> scopes,
+            boolean contextAllowed, String tokenId
+    ) {
         long issuedAt = System.currentTimeMillis() / 1000;
         long expiresAt = issuedAt + properties.getAccessTokenTtlSeconds();
-        List<String> scopes = splitScopes(entity.getScopes());
         Map<String, Object> access = new LinkedHashMap<>(Map.of(
                 "type", "access",
                 "iss", properties.getOauthIssuer(),
                 "aud", audience,
                 "cid", clientId,
-                "uid", entity.getUserId().toString(),
-                "did", entity.getDeviceId().toString(),
+                "uid", userId.toString(),
+                "did", deviceId.toString(),
                 "scp", scopes,
-                "sub", entity.getUserId().toString(),
+                "sub", userId.toString(),
                 "iat", issuedAt,
                 "exp", expiresAt
         ));
-        if (entity.isContextAllowed()) {
+        if (contextAllowed) {
             access.put("ctx", true);
+        }
+        if (tokenId != null) {
+            access.put("jti", tokenId);
         }
         String accessToken = tokenService.sign(access);
 
@@ -323,18 +355,21 @@ public class ChatGptOAuthService {
                 .toList();
     }
 
-    private String randomToken() {
+    static String randomToken() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private String toCodeChallenge(String verifier) {
+    static String toCodeChallenge(String verifier) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(verifier));
+    }
+
+    static byte[] sha256(String value) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to compute code challenge", e);
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
 
@@ -343,4 +378,7 @@ public class ChatGptOAuthService {
             List<String> redirectUris,
             String clientName
     ) {}
+
+    record AuthorizationGrant(String audience, UUID userId, UUID deviceId, List<String> scopes,
+                              boolean contextAllowed) {}
 }

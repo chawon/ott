@@ -58,7 +58,7 @@ public class SyncService {
             var changes = req.changes();
             if (changes.titles() != null) {
                 for (var c : changes.titles()) {
-                    applyTitleChange(databaseTime(c), accepted, rejected, titleIdMap, language);
+                    applyTitleChange(databaseTime(c), accepted, rejected, titleIdMap, language, false);
                 }
             }
             if (changes.logs() != null) {
@@ -69,6 +69,23 @@ public class SyncService {
         }
 
         return new SyncPushResponse(accepted, rejected);
+    }
+
+    Map<UUID, UUID> resolveOnboardingTitles(List<SyncChange<SyncTitlePayload>> changes, String language) {
+        List<UUID> accepted = new ArrayList<>();
+        List<SyncReject> rejected = new ArrayList<>();
+        Map<UUID, UUID> canonicalIds = new HashMap<>();
+        for (var change : changes) {
+            if (change == null || change.id() == null || change.updatedAt() == null || change.payload() == null
+                    || change.payload().type() == null || (change.op() != null && !"upsert".equals(change.op()))) {
+                throw new IllegalArgumentException("Invalid snapshot title");
+            }
+            applyTitleChange(databaseTime(change), accepted, rejected, canonicalIds, language, true);
+        }
+        if (!rejected.isEmpty() || accepted.size() != changes.size()) {
+            throw new IllegalArgumentException("Invalid snapshot title");
+        }
+        return canonicalIds;
     }
 
     @Transactional
@@ -98,7 +115,7 @@ public class SyncService {
                                   List<UUID> accepted,
                                   List<SyncReject> rejected,
                                   Map<UUID, UUID> titleIdMap,
-                                  String language) {
+                                  String language, boolean preserveExisting) {
         if (change == null || change.id() == null || change.updatedAt() == null) return;
         String op = change.op() == null ? "upsert" : change.op();
         var payload = change.payload();
@@ -111,6 +128,10 @@ public class SyncService {
             if (byProvider.isPresent()) {
                 var existing = byProvider.get();
                 titleIdMap.put(change.id(), existing.getId());
+                if (preserveExisting) {
+                    accepted.add(change.id());
+                    return;
+                }
                 if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                     rejected.add(new SyncReject(change.id(), "stale"));
                     return;
@@ -152,6 +173,10 @@ public class SyncService {
         var existingOpt = titleRepository.findById(change.id());
         if (existingOpt.isPresent()) {
             var existing = existingOpt.get();
+            if (preserveExisting) {
+                accepted.add(change.id());
+                return;
+            }
             if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                 rejected.add(new SyncReject(change.id(), "stale"));
                 return;
@@ -280,6 +305,10 @@ public class SyncService {
         var existingOpt = watchLogRepository.findById(change.id());
         if (existingOpt.isPresent()) {
             var existing = existingOpt.get();
+            if (!Objects.equals(existing.getUserId(), reqUserId)) {
+                rejected.add(new SyncReject(change.id(), "not_found"));
+                return;
+            }
             if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                 rejected.add(new SyncReject(change.id(), "stale"));
                 return;

@@ -26,7 +26,6 @@ import org.springframework.web.util.HtmlUtils;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -71,7 +70,7 @@ class ChatGptTimelineControllerTest {
     }
 
     @Test
-    void existingGrantWithoutContextFiltersReturnsOnlyBasicFields() throws Exception {
+    void existingGrantReturnsOnlyBasicFieldsAndDoesNotSearchPrivateContext() throws Exception {
         var title = new TitleEntity(UUID.randomUUID(), TitleType.movie, "Sample film");
         title.setYear(2025);
         title.setPosterUrl("https://image.tmdb.org/t/p/w342/sample.jpg");
@@ -93,7 +92,9 @@ class ChatGptTimelineControllerTest {
                         .queryParam("titleType", "movie")
                         .queryParam("status", "DONE")
                         .queryParam("ott", "Netflix")
-                        .queryParam("q", SAMPLE_NOTE))
+                        .queryParam("q", SAMPLE_NOTE)
+                        .queryParam("place", "THEATER")
+                        .queryParam("occasion", "FAMILY"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(content().json("""
@@ -113,77 +114,12 @@ class ChatGptTimelineControllerTest {
     }
 
     @Test
-    void requestedContextFiltersRequireExplicitConsentBeforeQueryingTimeline() throws Exception {
-        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
-        String token = legacyToken(List.of("timeline.read"));
-        for (var filter : Map.of("place", "HOME", "occasion", "ALONE").entrySet()) {
-            http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                            .queryParam(filter.getKey(), filter.getValue()))
-                    .andExpect(status().isForbidden())
-                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
-                    .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE))
-                    .andExpect(content().json("{\"error\":\"context_consent_required\"}", JsonCompareMode.STRICT));
-        }
-        verifyNoInteractions(logs);
-    }
-
-    @Test
-    void onlyAnOptedInGrantCanUseAndReadPrivateContextOnTheSameDevice() throws Exception {
-        var title = new TitleEntity(UUID.randomUUID(), TitleType.series, "Example series");
-        var log = new WatchLogEntity(UUID.randomUUID(), title, Status.IN_PROGRESS);
-        log.setWatchedAt(OffsetDateTime.parse("2026-12-03T15:00:00Z"));
-        log.setSeasonNumber(2);
-        log.setEpisodeNumber(4);
-        log.setNote(SAMPLE_NOTE);
-        log.setPlace(Place.HOME);
-        log.setOccasion(Occasion.ALONE);
-        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
-        when(logs.findFiltered(USER, null, null, null, "series", null, null,
-                "HOME", "ALONE", null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
-        when(logs.findFiltered(USER, null, null, null, "series", null, null,
-                null, null, null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
-
-        http.perform(get(API).header(HttpHeaders.AUTHORIZATION,
-                                "Bearer " + token(RESOURCE, List.of("timeline.read"), currentExpiry(), true))
-                        .queryParam("titleType", "series").queryParam("place", "HOME").queryParam("occasion", "ALONE"))
-                .andExpect(status().isOk())
-                .andExpect(content().json("""
-                        [{
-                          "title":{"name":"Example series","type":"series","year":null,"posterUrl":null},
-                          "status":"IN_PROGRESS","rating":null,"ott":null,"watchedAt":"2026-12-04",
-                          "seasonNumber":2,"episodeNumber":4,"note":"private note fixture","place":"HOME","occasion":"ALONE"
-                        }]
-                        """, JsonCompareMode.STRICT));
-
-        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read")))
-                        .queryParam("titleType", "series").queryParam("place", "").queryParam("occasion", " "))
-                .andExpect(status().isOk())
-                .andExpect(content().json("""
-                        [{
-                          "title":{"name":"Example series","type":"series","year":null,"posterUrl":null},
-                          "status":"IN_PROGRESS","rating":null,"ott":null,"watchedAt":"2026-12-04",
-                          "seasonNumber":2,"episodeNumber":4
-                        }]
-                        """, JsonCompareMode.STRICT));
-    }
-
-    @Test
-    void optedInGrantWithAnInvalidFilterReceivesBadRequest() throws Exception {
-        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
-        String token = token(RESOURCE, List.of("timeline.read"), currentExpiry(), true);
-        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + token).queryParam("place", "unlisted"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().json("{\"error\":\"invalid_request\"}", JsonCompareMode.STRICT));
-        verifyNoInteractions(logs);
-    }
-
-    @Test
     void missingExpiredWrongAudienceAndUnlinkedGrantsReturnTheSame401() throws Exception {
         String expired = token(RESOURCE, List.of("timeline.read"), Instant.now().minusSeconds(1).getEpochSecond());
         String wrongAudience = token("https://other.example/mcp", List.of("timeline.read"), currentExpiry());
         String linkedToken = legacyToken(List.of("timeline.read"));
         for (String value : List.of("", "Bearer " + expired, "Bearer " + wrongAudience, "Bearer " + linkedToken)) {
-            http.perform(get(API).header(HttpHeaders.AUTHORIZATION, value).queryParam("place", "HOME"))
+            http.perform(get(API).header(HttpHeaders.AUTHORIZATION, value))
                     .andExpect(status().isUnauthorized())
                     .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\""))
                     .andExpect(content().json("{\"error\":\"invalid_token\"}", JsonCompareMode.STRICT));
@@ -194,8 +130,7 @@ class ChatGptTimelineControllerTest {
     @Test
     void tokenWithNoReadGrantDoesNotQueryTimeline() throws Exception {
         when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
-        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of()))
-                        .queryParam("place", "HOME"))
+        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of())))
                 .andExpect(status().isForbidden())
                 .andExpect(content().json("{\"error\":\"insufficient_scope\"}", JsonCompareMode.STRICT));
         verifyNoInteractions(logs);
@@ -236,17 +171,11 @@ class ChatGptTimelineControllerTest {
     }
 
     private String token(String audience, List<String> scopes, long expiry) {
-        return token(audience, scopes, expiry, false);
-    }
-
-    private String token(String audience, List<String> scopes, long expiry, boolean contextAllowed) {
-        Map<String, Object> payload = new LinkedHashMap<>(Map.of(
+        return tokens.sign(Map.of(
                 "type", "access", "iss", ISSUER, "aud", audience, "cid", "legacy-client-id",
                 "uid", USER.toString(), "did", DEVICE.toString(), "scp", scopes,
                 "sub", USER.toString(), "iat", expiry - 3600, "exp", expiry
         ));
-        if (contextAllowed) payload.put("ctx", true);
-        return tokens.sign(payload);
     }
 
     private static long currentExpiry() {

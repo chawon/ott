@@ -81,6 +81,13 @@ public class AuthService {
 
     @Transactional
     public AuthRegisterResponse register(String userAgent, String clientPlatform) {
+        var registered = registerEmpty(userAgent, clientPlatform);
+        watchLogRepository.assignUserToOrphanLogs(registered.userId());
+        return registered;
+    }
+
+    @Transactional
+    public AuthRegisterResponse registerEmpty(String userAgent, String clientPlatform) {
         String code = generateCode();
         while (userRepository.findByPairingCode(code).isPresent()) {
             code = generateCode();
@@ -92,7 +99,6 @@ public class AuthService {
         var device = new UserDeviceEntity(UUID.randomUUID(), user);
         applyAgentInfo(device, userAgent, clientPlatform);
         userDeviceRepository.save(device);
-        watchLogRepository.assignUserToOrphanLogs(user.getId());
 
         return new AuthRegisterResponse(user.getId(), device.getId(), code);
     }
@@ -118,15 +124,28 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthPairResponse pairChatGpt(String code, String clientId, String userAgent) {
+    public AuthPairResponse pairAiWithCode(String code, String clientId, String userAgent) {
         UUID userId = findPairingUser(code).getId();
         writeLock.acquire(userId);
         var user = findPairingUser(code);
         if (!userId.equals(user.getId())) {
             throw new IllegalArgumentException("Invalid pairing code");
         }
+        return connectAiDevice(user, clientId, userAgent);
+    }
 
-        var active = userDeviceRepository.findChatGptDevices(userId, clientId);
+    @Transactional
+    public AuthPairResponse connectAiFromBrowser(UUID userId, UUID deviceId, String clientId, String userAgent) {
+        requireActiveDevice(userId, deviceId);
+        writeLock.acquire(userId);
+        requireActiveDevice(userId, deviceId);
+        var user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Active device is required"));
+        return connectAiDevice(user, clientId, userAgent);
+    }
+
+    private AuthPairResponse connectAiDevice(UserEntity user, String clientId, String userAgent) {
+        var active = userDeviceRepository.findChatGptDevices(user.getId(), clientId);
         var device = active.stream().findFirst().orElseGet(() -> new UserDeviceEntity(UUID.randomUUID(), user));
         active.stream().skip(1).forEach(this::unlinkDevice);
         device.setUserAgent(userAgent);
@@ -134,7 +153,7 @@ public class AuthService {
         device.setBrowser("AI chat");
         device.touch();
         userDeviceRepository.save(device);
-        return new AuthPairResponse(userId, device.getId(), user.getPairingCode());
+        return new AuthPairResponse(user.getId(), device.getId(), user.getPairingCode());
     }
 
     private UserEntity findPairingUser(String code) {

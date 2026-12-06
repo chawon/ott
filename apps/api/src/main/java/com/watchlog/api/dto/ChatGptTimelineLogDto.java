@@ -22,9 +22,9 @@ public record ChatGptTimelineLogDto(
 ) {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-    public static ChatGptTimelineLogDto from(WatchLogEntity log, boolean contextAllowed) {
+    public static ChatGptTimelineLogDto from(WatchLogEntity log, boolean contextAllowed, boolean includeSeriesPosition) {
         var title = log.getTitle();
-        boolean series = title.getType() == TitleType.series;
+        boolean series = includeSeriesPosition && title.getType() == TitleType.series;
         return new ChatGptTimelineLogDto(
                 new Title(title.getName(), title.getType(), title.getYear(), httpsPoster(title.getPosterUrl())),
                 log.getStatus(),
