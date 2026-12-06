@@ -407,6 +407,8 @@ public sealed class DeviceReinstallRecoveryTests
             Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00Z"));
             Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00.123456789Z"));
             Assert.True(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T18:00:00+09:00"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00.1234567890Z"));
+            Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06T09:00:00.Z"));
             Assert.False(SyncIdNormalizer.IsValidServerTimestamp("not-a-timestamp"));
             Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-12-06"));
             Assert.False(SyncIdNormalizer.IsValidServerTimestamp("2026-13-45T00:00:00Z"));
@@ -1384,6 +1386,97 @@ public sealed class DeviceReinstallRecoveryTests
                 Assert.All(pullPaths, p => Assert.Equal("/api/sync/pull", p));
                 Assert.All(pushDevices, d => Assert.Equal(newDeviceId, d));
             }
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task ServerTimeWith10FractionalDigits_PreservesPendingFullPullAndExistingCursorUntilValidTimestamp()
+    {
+        var userId = "bbbbbbbb-3333-4444-8555-666666666666";
+        var deviceId = "33333333-4444-4555-8666-000000000003";
+        var pairingCode = "NANO2026";
+        var serverTitleId = "55555555-6666-4777-8888-000000000005";
+        var serverLogId = "66666666-7777-4888-8999-000000000006";
+
+        var vault = new InMemoryDeviceVaultStore();
+        Assert.True(vault.WriteLocalDeviceCredential(userId, deviceId, pairingCode));
+
+        var pullAttempt = 0;
+        var pullPaths = new List<string>();
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                pullAttempt++;
+                pullPaths.Add(path);
+
+                var serverTime = pullAttempt switch
+                {
+                    1 => "2026-12-06T09:00:00.1234567890Z", // 10 fractional digits -> invalid for Java OffsetDateTime
+                    2 => "2026-12-06T09:00:00.123456789Z",  // 9 fractional digits -> valid
+                    _ => "2026-12-06T09:05:00.1234567890Z"  // 10 fractional digits on incremental sync -> must preserve existing cursor
+                };
+
+                return Task.FromResult(JsonResponse(new
+                {
+                    serverTime,
+                    changes = new
+                    {
+                        titles = new[] { new { id = serverTitleId, type = "movie", name = "Nano Precision Film", year = 2025, provider = "tmdb", providerId = "888" } },
+                        logs = new[]
+                        {
+                            new
+                            {
+                                id = serverLogId,
+                                titleId = serverTitleId,
+                                status = "DONE",
+                                note = "10자리 소수초 회귀 테스트",
+                                watchedAt = "2026-12-06T12:00:00.000Z",
+                                createdAt = "2026-12-06T12:00:00.000Z",
+                                updatedAt = "2026-12-06T12:00:00.000Z",
+                                revision = 1,
+                                origin = "LOG"
+                            }
+                        }
+                    }
+                }));
+            }
+
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        var dbPath = NewTempDbPath("nano_10_digits");
+        try
+        {
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with { BaseUrl = "https://mock.ottline.test" });
+
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+
+            // Attempt 1 (empty-DB reinstall restore): 10-digit fractional serverTime MUST keep pendingFullPull="1" and null cursor
+            var (ok1, _) = await repo.SyncAllAsync();
+            Assert.False(ok1);
+            Assert.Null(repo.GetSettings().LastSyncCursor);
+            Assert.Equal("1", db.GetAppSetting($"sync_force_full_pull:{userId}"));
+
+            // Attempt 2: next request is still full pull (no ?since=), valid 9-digit nanosecond serverTime commits cleanly
+            var (ok2, _) = await repo.SyncAllAsync();
+            Assert.True(ok2);
+            Assert.Equal("2026-12-06T09:00:00.123456789Z", repo.GetSettings().LastSyncCursor);
+            Assert.Null(db.GetAppSetting($"sync_force_full_pull:{userId}"));
+            Assert.Equal("/api/sync/pull", pullPaths[0]);
+            Assert.Equal("/api/sync/pull", pullPaths[1]);
+
+            // Attempt 3 (incremental sync): 10-digit fractional serverTime MUST preserve the existing valid cursor
+            var (ok3, _) = await repo.SyncAllAsync();
+            Assert.False(ok3);
+            Assert.StartsWith("/api/sync/pull?since=", pullPaths[2], StringComparison.Ordinal);
+            Assert.Equal("2026-12-06T09:00:00.123456789Z", repo.GetSettings().LastSyncCursor);
         }
         finally
         {

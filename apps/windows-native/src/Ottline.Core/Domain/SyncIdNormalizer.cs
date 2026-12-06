@@ -183,7 +183,7 @@ public static class SyncIdNormalizer
     }
 
     private static readonly Regex StrictIsoServerTimestampRegex = new(
-        @"^(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})$",
+        @"^(\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
