@@ -18,6 +18,7 @@ import app.ottline.model.YearEndShareMoment
 import app.ottline.model.YearEndSharePosterItem
 import java.net.URI
 import java.net.URLDecoder
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -668,6 +669,65 @@ object YearEndRecapBuilder {
         )
     }
 
+    /**
+     * Returns the next KST calendar boundary relevant to the 2026 Year-End Recap window:
+     * - Before campaign start -> `VISIBLE_FROM` (`2026-12-01T00:00:00+09:00`)
+     * - During campaign -> next KST midnight (`00:00:00+09:00`), capped at `VISIBLE_UNTIL`
+     *   (`2027-01-11T00:00:00+09:00`)
+     * - At or after `VISIBLE_UNTIL` -> `null`
+     */
+    fun nextBoundaryInstant(now: Instant = Instant.now()): Instant? {
+        if (now.isBefore(VISIBLE_FROM)) return VISIBLE_FROM
+        if (!now.isBefore(VISIBLE_UNTIL)) return null
+        val nextKstMidnight = now.atZone(KST_ZONE)
+            .toLocalDate()
+            .plusDays(1)
+            .atStartOfDay(KST_ZONE)
+            .toInstant()
+        return if (nextKstMidnight.isBefore(VISIBLE_UNTIL)) nextKstMidnight else VISIBLE_UNTIL
+    }
+
+    fun millisUntilNextCheck(now: Instant = Instant.now(), maxSliceMs: Long = 60_000L): Long? {
+        val boundary = nextBoundaryInstant(now) ?: return null
+        val remaining = Duration.between(now, boundary).toMillis()
+        val withBuffer = (remaining + 50L).coerceAtLeast(100L)
+        return withBuffer.coerceAtMost(maxSliceMs.coerceAtLeast(100L))
+    }
+
+    /**
+     * Deterministic content signature for local logs + active period so ReportScreen re-queries
+     * `GET /api/me/report?recap=2026-YEAR` whenever status/date/rating/place/occasion/poster changes
+     * (even when `logs.size` is unchanged, e.g. `WISHLIST -> DONE`) and never reverts to a stale
+     * pre-edit server recap.
+     */
+    fun logsDigest(logs: List<WatchLog>, period: YearEndRecapPeriod?): String {
+        val sb = StringBuilder()
+        sb.append(period?.startDate ?: "none")
+        sb.append('|')
+        sb.append(period?.endDate ?: "none")
+        sb.append('|')
+        sb.append(period?.isJanuary ?: false)
+        logs.asSequence()
+            .filter { it.deletedAt == null }
+            .sortedBy { it.id }
+            .forEach { log ->
+                sb.append('\n')
+                sb.append(log.id).append('|')
+                sb.append(log.status.name).append('|')
+                sb.append(log.watchedAt).append('|')
+                sb.append(log.updatedAt.orEmpty()).append('|')
+                sb.append(log.rating?.toString().orEmpty()).append('|')
+                sb.append(log.place?.name.orEmpty()).append('|')
+                sb.append(log.occasion?.name.orEmpty()).append('|')
+                sb.append(log.seasonPosterUrl.orEmpty()).append('|')
+                sb.append(log.title.id).append('|')
+                sb.append(log.title.type.wireValue).append('|')
+                sb.append(log.title.name).append('|')
+                sb.append(log.title.posterUrl.orEmpty())
+            }
+        return sb.toString()
+    }
+
     fun recordIssue(log: WatchLog, period: YearEndRecapPeriod): YearEndRecordIssue? {
         if (log.status == LogStatus.WISHLIST) return YearEndRecordIssue.WISHLIST
         val rawIso = log.watchedAt.ifBlank { log.createdAt }
@@ -797,18 +857,23 @@ object YearEndRecapBuilder {
         period: YearEndRecapPeriod,
         localLogs: List<WatchLog>,
         hasPendingSync: Boolean,
-        serverReport: PersonalReport?
+        serverReport: PersonalReport?,
+        serverReportFresh: Boolean = true
     ): ResolvedYearEndRecap {
         val localSummary = summarizeLogs(localLogs, period)
-        val validServerRecap = serverReport?.seasonalRecap?.takeIf { candidate ->
-            candidate.key == RECAP_KEY &&
-                candidate.startDate == period.startDate &&
-                candidate.endDate == period.endDate &&
-                candidate.totalLogs > 0 &&
-                candidate.posters.isNotEmpty()
-        }?.let { normalizeTypeCounts(it) }
+        val validServerRecap = if (serverReportFresh) {
+            serverReport?.seasonalRecap?.takeIf { candidate ->
+                candidate.key == RECAP_KEY &&
+                    candidate.startDate == period.startDate &&
+                    candidate.endDate == period.endDate &&
+                    candidate.totalLogs > 0 &&
+                    candidate.posters.isNotEmpty()
+            }?.let { normalizeTypeCounts(it) }
+        } else {
+            null
+        }
 
-        if (hasPendingSync || (validServerRecap == null && localSummary.recap != null)) {
+        if (hasPendingSync || !serverReportFresh || (validServerRecap == null && localSummary.recap != null)) {
             return ResolvedYearEndRecap(
                 recap = localSummary.recap,
                 source = YearEndRecapSource.LOCAL,
@@ -824,7 +889,7 @@ object YearEndRecapBuilder {
         }
         return ResolvedYearEndRecap(
             recap = null,
-            source = if (serverReport != null) YearEndRecapSource.SERVER else YearEndRecapSource.LOCAL,
+            source = if (serverReport != null && serverReportFresh) YearEndRecapSource.SERVER else YearEndRecapSource.LOCAL,
             hasWishlist = localSummary.hasWishlist
         )
     }

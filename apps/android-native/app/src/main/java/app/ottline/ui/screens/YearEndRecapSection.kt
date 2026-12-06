@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +50,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,10 +84,57 @@ import app.ottline.ui.i18n.OttlineStrings
 import app.ottline.ui.i18n.tr
 import app.ottline.ui.theme.LocalOttlinePalette
 import app.ottline.ui.util.CardExporter
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Keeps the active KST instant fresh across screen resume (`ON_RESUME`), local log updates,
+ * KST midnight rollovers, and the `2027-01-11T00:00:00+09:00` campaign end boundary so
+ * open Home/Report screens never hold a stale recap window.
+ */
+@Composable
+internal fun rememberLiveYearEndNow(
+    triggerKey: Any? = null,
+    clock: () -> Instant = { Instant.now() },
+    checkIntervalCapMs: Long = 60_000L
+): Instant {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestClock by rememberUpdatedState(clock)
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var timerTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val sampledNow = clock()
+    val currentNow = remember(triggerKey, resumeTick, timerTick, sampledNow) {
+        latestClock()
+    }
+
+    LaunchedEffect(currentNow, checkIntervalCapMs) {
+        val waitMs = YearEndRecapBuilder.millisUntilNextCheck(
+            now = currentNow,
+            maxSliceMs = checkIntervalCapMs
+        )
+        if (waitMs != null) {
+            delay(waitMs)
+            timerTick++
+        }
+    }
+
+    return currentNow
+}
 
 internal data class YearEndRenderRequest(
     val userId: String,

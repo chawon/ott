@@ -121,7 +121,8 @@ fun HomeScreen(
     onOpenBookshelf: () -> Unit = {},
     onOpenTimelineWithMoment: (Place?, Occasion?) -> Unit,
     onOpenMySpacePairing: () -> Unit,
-    onOpenWatchReminderSettings: () -> Unit
+    onOpenWatchReminderSettings: () -> Unit,
+    nowProvider: () -> java.time.Instant = { java.time.Instant.now() }
 ) {
     val context = LocalContext.current
     val locale = LocalAppLocale.current
@@ -177,7 +178,8 @@ fun HomeScreen(
     }
     var shareCardLog by remember { mutableStateOf<WatchLog?>(null) }
 
-    val yearEndPeriod = remember { YearEndRecapBuilder.period() }
+    val liveYearEndNow = rememberLiveYearEndNow(triggerKey = logs, clock = nowProvider)
+    val yearEndPeriod = remember(liveYearEndNow) { YearEndRecapBuilder.period(liveYearEndNow) }
     val yearEndLocalSummary = remember(logs, yearEndPeriod) {
         if (yearEndPeriod != null) {
             YearEndRecapBuilder.summarizeLogs(logs, yearEndPeriod)
