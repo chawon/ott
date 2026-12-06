@@ -19,12 +19,12 @@ spec:
         - name: ocir-pull-vault
       containers:
         - name: api
-          image: yny.ocir.io/axvqyylkrvmi/ott-api:772634b37af2b50f372bfee842419755156e5fd1
+          image: yny.ocir.io/axvqyylkrvmi/ott-api:6c174dfa6334c2799b8d563d01796e46e48aa8ea
           ports:
             - containerPort: 8080
           env:
             - name: APP_VERSION
-              value: "772634b"
+              value: "6c174df"
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:

@@ -529,6 +529,42 @@ public sealed record OttlineStrings(
         ? "Share your saved record as a card."
         : "저장한 기록을 공유 카드로 나눠보세요.";
 
+    // Reinstall & Revoked Device Recovery (#238)
+    public string ReconnectModalEyebrow => IsEn ? "RECONNECT THIS PC" : "기기 다시 연결";
+    public string ReconnectModalTitle => IsEn ? "Found your previous timeline" : "이전에 남긴 타임라인을 찾았어요";
+    public string ReconnectModalBody => IsEn
+        ? "Continue your previous timeline using the connection info saved on this PC. Because this device was unlinked, we’ll reconnect it as a new device after you confirm."
+        : "이 PC에 보관된 연결 정보로 이전 기록을 다시 이어볼 수 있어요. 연결이 해제된 기기여서 확인 후 새 기기로 다시 연결해요.";
+    public string ReconnectManualCodeBody => IsEn
+        ? "Couldn’t reconnect with the saved code. Enter your record connection code to continue your previous timeline."
+        : "보관된 연결 코드로 바로 연결할 수 없어요. 기록 연결 코드를 입력하면 이전 기록을 이어볼 수 있어요.";
+    public string ReconnectOfflineNotice => IsEn
+        ? "Your previous records can load once you’re back online."
+        : "네트워크가 연결되면 이전 기록을 불러올 수 있어요.";
+    public string ReconnectAccountMismatchNotice => IsEn
+        ? "That code belongs to a different account than the unsynced records on this PC. Please check in My space."
+        : "입력한 코드는 이 기기에 남아 있는 미동기화 기록과 다른 계정의 코드예요. 내 공간에서 확인해 주세요.";
+    public string ReconnectContinueButton => IsEn ? "Continue my timeline" : "이전 기록 이어보기";
+    public string ReconnectBusyButton => IsEn ? "Reconnecting…" : "다시 연결하는 중…";
+    public string ReconnectStartFreshButton => IsEn ? "Start fresh on this device" : "새로 시작하기";
+    public string ReconnectStartFreshConfirmTitle => IsEn ? "Start fresh on this device?" : "이 기기에서 새로 시작할까요?";
+    public string ReconnectStartFreshConfirmBody => IsEn
+        ? "This clears the local cache and saved connection on this PC only. Your server records stay intact and can be opened anytime with your record connection code."
+        : "이 PC의 로컬 기록과 보관된 연결 정보만 정리해요. 서버 기록은 그대로 남아 있어 기록 연결 코드로 언제든 다시 이어볼 수 있어요.";
+    public string ReconnectBannerTitle => IsEn ? "Found your previous timeline" : "이전에 남긴 타임라인을 찾았어요";
+    public string ReconnectBannerBody => IsEn
+        ? "This device was unlinked. Confirm to reconnect and keep syncing your records."
+        : "이 기기의 연결이 해제되었어요. 확인 후 다시 연결하면 이전 기록을 이어서 동기화할 수 있어요.";
+    public string ReconnectBannerAction => IsEn ? "Reconnect" : "다시 연결하기";
+    public string SingleDeviceHintEyebrow => IsEn ? "KEEP A BACKUP" : "기록 보관 안내";
+    public string SingleDeviceHintTitle => IsEn
+        ? "Save a recovery card in case you switch PCs or devices"
+        : "새 PC나 다른 기기에서도 이어볼 수 있도록 보관 카드를 남겨두세요";
+    public string SingleDeviceHintBody => IsEn
+        ? "Reinstalling on this PC restores your timeline automatically, while a new PC or another OS uses your record connection code."
+        : "같은 PC에서 앱을 다시 설치할 때는 자동으로 이어지지만, 새 PC나 다른 OS에서는 기록 연결 코드가 필요해요.";
+    public string SingleDeviceHintDismissButton => IsEn ? "Not now" : "나중에";
+
     public static readonly OttlineStrings Korean = new(
         Locale: "ko",
         BrandName: "ottline",

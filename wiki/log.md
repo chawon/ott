@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-06 Windows 2.0.4.0 스토어 설치판 교차 동기화 실기기 검증 완료 (#161 종결)
+
+Microsoft Store 정식 공개판 `2.0.4.0`(`ChawonLee.ottline`, `Arm64`, `SignatureKind: Store`, 제출 `1152921505702533827` `Published`, 기준 `main` `e333197`) 실기기에서 `2.0.3.0 → 2.0.4.0` 업데이트 후 기존 기록·수정 이력 보존, Windows↔Android 양방향 자동 교차 동기화(수동 `지금 동기화` 없이 타임라인·창 활성화 자동 pull), 빠른 기록 UX 개선과 함께 2단·큐레이터 미노출을 확인하고 `#161`을 완료로 종결했다. 12월 1일 심사 리포트(`Pass with required fix` · 정책 `10.1.1.1`)에 따른 스토어 제목 `ottline` 정리는 차기 제출([#238](https://github.com/chawon/ott/issues/238) 재설치 복구 주기)에 함께 반영한다. [#161 종결](https://github.com/chawon/ott/issues/161#issuecomment-7453770405) · [Microsoft Store](pages/platforms/ms-store.md) · [Windows Wiki](pages/platforms/windows-native.md)
+
 ## 2026-12-04 Web/PWA Next.js 보안 업데이트
 
 11:44 KST에 [공개 버전](https://ottline.app/.well-known/ottline-version)에서 `783eaa9`을 확인했다. Web Pod에서 Next.js `16.5.0`을 확인했고, 한·영 홈과 소개, 개인 리포트 검색 제외, 사이트맵 19개 경로를 점검했다. [PR #216](https://github.com/chawon/ott/pull/216) · [병합본 CI](https://github.com/chawon/ott/actions/runs/47252196127) · [운영 배포](https://github.com/chawon/ott/actions/runs/47253436300)
