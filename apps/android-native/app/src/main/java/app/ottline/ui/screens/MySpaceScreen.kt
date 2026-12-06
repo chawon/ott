@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import app.ottline.BuildConfig
 import app.ottline.RevisitReminderScheduler
 import app.ottline.data.OttlineRepository
+import app.ottline.data.UnverifiedAccountDeletionException
 import app.ottline.data.local.AppPreferences
 import app.ottline.data.local.BrowserHandoffState
 import app.ottline.data.local.PreferencesSnapshot
@@ -143,6 +144,13 @@ fun MySpaceScreen(
     var pairMessage by remember { mutableStateOf<String?>(null) }
     var devices by remember { mutableStateOf<List<DeviceInfo>>(emptyList()) }
     var lostCodeExpanded by rememberSaveable { mutableStateOf(false) }
+    val vaultAvailable by repository.vaultAvailable.collectAsState()
+
+    LaunchedEffect(Unit) {
+        if (vaultAvailable == null) {
+            repository.refreshVaultAvailability()
+        }
+    }
     var devicesExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Revisit reminder live sync state (F03)
@@ -406,6 +414,61 @@ fun MySpaceScreen(
                         color = palette.mutedInk
                     )
 
+                    if (prefsSnapshot.authRevokedReconnectPending) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.card,
+                            border = BorderStroke(1.dp, palette.brandOrange),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "기기 연결이 해제되어 동기화가 멈췄어요. 이 기기의 기록은 그대로 보관 중이며, 다시 연결하면 이어서 동기화해요.",
+                                        "This device was disconnected, so sync is paused. Your local records are safe—reconnect to sync remaining changes."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.ink
+                                )
+                                if (!prefsSnapshot.pairingCode.isNullOrBlank()) {
+                                    Button(
+                                        onClick = { repository.reopenAuthRevokedPromptIfNeeded() },
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.brandOrange,
+                                            contentColor = palette.onBrandOrange
+                                        ),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text(tr("다시 연결하기", "Reconnect device"), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (vaultAvailable == false && !prefsSnapshot.pairingCode.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.card,
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = tr(
+                                    "이 기기에서는 자동 복구 저장소를 사용할 수 없어요. 기기를 바꾸거나 재설치할 때를 대비해 아래 복구 카드를 저장해 두세요.",
+                                    "Automatic device recovery storage isn’t available on this device. Save your recovery card below in case you reinstall or switch phones."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.mutedInk,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
                     if (!prefsSnapshot.pairingCode.isNullOrBlank()) {
                         val code = prefsSnapshot.pairingCode
                         Surface(
@@ -442,7 +505,7 @@ fun MySpaceScreen(
                             }
                         }
 
-                        val savedRecoveryMsg = tr("보관 카드를 갤러리에 저장했어요.", "Saved recovery card to gallery.")
+                        val savedRecoveryMsg = tr("복구 카드를 갤러리에 저장했어요.", "Saved recovery card to gallery.")
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
@@ -462,11 +525,11 @@ fun MySpaceScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp)
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(tr("보관 카드 이미지로 저장", "Save private recovery card PNG"))
+                            Text(tr("복구 카드 이미지로 저장", "Save recovery card PNG"))
                         }
                     } else {
                         OutlinedButton(
@@ -1112,7 +1175,14 @@ fun MySpaceScreen(
             },
             confirmButton = {
                 val deletedMsg = tr("서버 데이터 전체 삭제가 완료되었어요.", "All server data has been deleted.")
-                val deleteFailedMsg = tr("서버 데이터 전체 삭제에 실패했어요. 연결 상태를 확인해 주세요.", "Failed to delete all server data.")
+                val unverifiedDeleteMsg = tr(
+                    "계정 연결을 아직 확인할 수 없어 삭제하지 않았어요. 인터넷과 기기 연결을 확인한 뒤 다시 시도해 주세요.",
+                    "Couldn't verify your account connection yet, so nothing was deleted. Check your connection and try again."
+                )
+                val deleteFailedMsg = tr(
+                    "서버 데이터 전체 삭제에 실패했어요. 이 기기의 기록은 그대로 유지되며, 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+                    "Failed to delete server data. Your records on this device were kept—check your connection and try again."
+                )
                 TextButton(
                     onClick = {
                         showServerDeleteDialog = false
@@ -1126,7 +1196,12 @@ fun MySpaceScreen(
                                     Toast.makeText(context, deletedMsg, Toast.LENGTH_SHORT).show()
                                 }
                                 .onFailure { err ->
-                                    Toast.makeText(context, err.message ?: deleteFailedMsg, Toast.LENGTH_LONG).show()
+                                    val msg = if (err is UnverifiedAccountDeletionException) {
+                                        unverifiedDeleteMsg
+                                    } else {
+                                        deleteFailedMsg
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 }
                         }
                     }
