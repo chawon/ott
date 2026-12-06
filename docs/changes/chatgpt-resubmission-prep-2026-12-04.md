@@ -12,7 +12,7 @@
 
 > **주말 접수 범위와 12월 통합 출시 범위 구분**:
 > - **12월 5~6일(토·일) 주말 재심사 접수**: 기존 공개 원격 MCP(`/chatgpt/mcp`) + OAuth `timeline.read` 기반의 **최근 영화·시리즈·책 읽기 전용 조회 및 결과 위젯**. API·Web 주말 최소 후보는 기본 조회 결과·위젯·도구 조회 조건에서 **`메모(note)`·`장소(place)`·`상황(occasion)`을 완전히 제외**하고 동의 안내와 일치시킨다.
-> - **12월 18~23일 통합 출시(병행 개발)**: `내 공간` 3사 공용 오프라인 기록 복사, Claude 커스텀 MCP 텍스트 요약 연결, `메모·장소·상황` 선택 동의 확장은 12월 제품 출시 일정([본부 #223](https://github.com/chawon/ott/issues/223))에서 이어간다.
+> - **12월 9일 통합 후보·11일 본부 인수**: `내 공간` 3사 공용 오프라인 기록 복사, Claude 커스텀 MCP 텍스트 요약 연결, `메모·장소·상황` 선택 동의 확장은 12월 제품 출시 일정([본부 #223](https://github.com/chawon/ott/issues/223))에서 이어간다.
 
 ---
 
@@ -186,9 +186,9 @@ OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한
 
 ---
 
-## 3. 주말 최소 후보(12/5) vs 12월 통합판(12/18~23) 항목 구분표
+## 3. 12월 5일 제출판과 12월 11일 본부 인수판의 범위
 
-| 구분 | 12월 5일(토) 주말 재심사 필수 정합 ([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)) | 12월 18~23일 통합판 확장 항목 (주말 접수 차단 조건 아님) |
+| 구분 | 12월 5일(토) 주말 재심사 필수 정합 ([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)) | 12월 9~11일 통합판 확장 항목 (주말 접수 차단 조건 아님) |
 | --- | --- | --- |
 | **기본 조회 허용 필드** | API `#224` 확정 계약([#224 댓글](https://github.com/chawon/ott/issues/224#issuecomment-7411473108)): `GET /api/chatgpt/timeline/logs`(`Authorization: Bearer ...`)로 `title.{name, type, year, posterUrl}`, `status`, `rating`(`1\|3\|5\|null`), `ott`, `watchedAt`(KST `YYYY-MM-DD`)만 반환하고 허용 조회 조건은 `limit`·`titleType`·`status`·`ott`·`sort`로 제한. **`note`·`place`·`occasion`·`q` 및 내부 ID·연결 코드는 응답·위젯·조회 조건에서 완전 제외** | OAuth 승인 화면에서 사용자가 직접 선택한 경우에만 `note`·`place`·`occasion` 허용하는 선택 동의 확장 |
 | **동의·연결 화면과 문구 (v2 톤 · Web UI 이관)** | 제품 오너 지시(2026-12-04): **`/chatgpt/oauth/authorize` 승인 화면 UI 렌더링을 API(`#224`)에서 Web/PWA(`#225`, `apps/web`)로 이관**하고, API(`#224`)는 클라이언트/PKCE 검증·인가 코드 발급 백엔드 계약만 담당(공개 OAuth URL 불변, 입력 오류 시에도 자바 인라인 HTML이 아닌 Web v2 화면 유지). Web(`#225`)이 OAuth 승인 화면·`/chatgpt` 안내([page.tsx](../../apps/web/app/chatgpt/page.tsx)·[copy.ts](../../apps/web/lib/chatgpt/copy.ts))·ChatGPT 위젯([chatgpt-widget-v2.html](../../apps/web/public/chatgpt-widget-v2.html))을 **[DESIGN.md](../../DESIGN.md) v2 톤**(`#F8F6F2`/`#FFFFFF`/`#0F0F0F`·다크 `#15120F`/`#211C18`/`#FFF8EF`·네이비 `#1E4D8C`·오렌지 `#FF9933` 주 액션·`8px` 모서리·`48px` 컨트롤)과 **친절한 해요체/sentence case 문구**로 일원화. OAuth 화면 상단의 원시 개발자 메타 박스(`Redirect URI`·`Resource server`·`Requested scopes`)를 걷어내고 `기록 연결 코드` 중심으로 배치하며, 심사자 로그인(`Review username`/`password`)은 하단 `<details>` 접기 영역으로 분리하고 `ui_locales` 우선 반영. 포털 `Metadata > About`에서도 `"감상 메모"` 제거 | `내 공간` 3사 오프라인 복사 UI, 선택 동의 체크박스(`메모·장소·상황 포함`) 화면 확장 |
@@ -207,7 +207,7 @@ OpenAI Platform Dashboard(`Plugins / Apps`)와 운영 OCI Vault 소유자 권한
 ### 4-1. 계정 A — 주 심사 데모 계정 (`Demo-Main`, 총 12건: 영화 4 · 시리즈 4 · 책 4)
 
 포털 리뷰 자격증명(`CHATGPT_REVIEW_USERNAME` / `CHATGPT_REVIEW_PASSWORD`)에 매핑되는 주 계정이다.
-DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일 주말 후보에서 외부 응답·위젯에 `0건` 노출되지 않음을 역검증(`W-C1`)하는 마커**로 사용하며, 12월 18일 선택 동의 확장 검증에도 그대로 재사용한다.
+DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일 주말 후보에서 외부 응답·위젯에 `0건` 노출되지 않음을 역검증(`W-C1`)하는 마커**로 사용하며, 12월 9일 선택 동의 확장 검증에도 그대로 재사용한다.
 
 | # | 매체(`type`) | 작품명 (KO / EN) | 연도 · 표지 출처 | 상태(`status`) | 느낌(`rating`) | 플랫폼(`ott`) | 날짜(`watchedAt`, KST) | DB 합성 장소·상황 (주말 후보 **미노출** 확인용) | DB 합성 메모 (주말 후보 **미노출** 확인용) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -272,9 +272,9 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 | **W-C3** | 기기 연결 해제 직후 접근 차단 및 타 기기 보존 | ottline `연결된 기기`에서 ChatGPT AI 기기 해제 후 기존 세션에서 `P1` 재요청 | 기존 액세스 토큰 조회 즉시 차단(`401` / 재연결 유도), 같은 계정의 웹·모바일 기기 페어링과 기존 기록·수정 이력은 무손실 보존 |
 | **W-C4** | 타 계정 데이터 격리 | `Demo-Main` 연결 세션에서 `Demo-Isolation` 마커 작품(`위플래시`, `어린 왕자`) 질의 | `Demo-Isolation` 기록 `0건` 노출, 연결된 본인 계정 기록만 반환 |
 
-### 5-4. 12월 18~23일 통합판 후속 검증 (주말 접수 이후 병행 추적)
+### 5-4. 12월 9~11일 통합판 후속 검증 (주말 접수 이후 병행 추적)
 
-12월 18일 API·Web 통합 후보 및 12월 23일 공개 판에서는 아래 항목을 추가 검증한다([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)).
+12월 9일 API·Web 통합 후보와 12월 11일 본부 인수판에서는 아래 항목을 추가 검증한다([API #224](https://github.com/chawon/ott/issues/224) · [Web #225](https://github.com/chawon/ott/issues/225)).
 - OAuth 선택 동의 `OFF`(기본) vs `ON`(`메모·장소·상황 포함` 직접 선택) 분기 및 비동의 시 `place`/`occasion` 추론 차단
 - `content` 구조화 텍스트 요약과 `structuredContent` 위젯 필드 일치 및 **Claude 커스텀 커넥터** 실연결·조회·해제
 - 재인증 시 연결 기기 1개 유지, 갱신 폐기 시 `invalid_grant`, `내 공간` 3사 오프라인 기록 복사 및 전면 v2 용어·도서 표지 CSP 검증

@@ -31,4 +31,4 @@ Chrome·Edge·Whale에서 사용자가 OTT 작품 상세의 확장 버튼을 누
 - 첫 사용 사례는 “최근 다 본 시리즈를 내 기록에서 보여줘” 또는 “최근 다 읽은 책을 정리해줘”다. `timeline.list_recent_logs`와 OAuth의 읽기 전용 흐름을 재사용한다. 기록 작성·수정·삭제와 범용 콘텐츠 추천은 이 제출 범위에서 제외한다. [현재 연결 계약](../product-contracts.md#chatgpt-app) · [OpenAI 앱 설계 가이드](https://developers.openai.com/blog/what-makes-a-great-chatgpt-app)
 - 제출판은 작품 정보, 상태·느낌·플랫폼·감상일을 반환한다. 개인 메모·장소·상황은 ottline에 남는다. 한·영 동의 화면에서 이 범위를 안내하며 기록 연결 코드는 ottline OAuth 화면에서 입력한다. [현재 도구 코드](../../apps/web/lib/chatgpt/mcpServer.ts) · [OpenAI 플러그인 가이드라인](https://developers.openai.com/plugins/plugin-guidelines)
 - 전용 합성 계정으로 한·영 조회와 위젯, 빈 결과, 인증 만료·기기 해제, 계정 간 기록 격리를 검증했다. 승인일과 실제 디렉터리 게시일·공개 주소는 앱 담당이 확인해 본부와 마케팅에 전달한다. [주말 검증 기록](chatgpt-resubmission-prep-2026-12-04.md)
-- Claude 원격 MCP 호환과 Gemini 등에서 사용할 `내 공간` 기록 복사는 12월 23일 공개를 목표로 개발한다. [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md)
+- Claude 원격 MCP 호환과 Gemini 등에서 사용할 `내 공간` 기록 복사는 12월 11일(금) 본부 운영 인수를 목표로 개발한다. [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md)

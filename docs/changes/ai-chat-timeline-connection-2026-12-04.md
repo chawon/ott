@@ -1,6 +1,6 @@
 # 외부 AI 채팅(ChatGPT · Claude · Gemini) 타임라인 연결 및 MCP 재개 변경안
 
-> 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. Web/PWA의 기록 복사와 Claude 연결 공개 목표는 12월 23일이다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
+> 2026-12-04 제품 오너가 기존 ChatGPT 읽기 전용 앱의 OpenAI 재심사를 **12월 5~6일(토·일, 한국시간)**에 먼저 접수하기로 했다. 12월 6일 제품 오너가 Web/PWA 기록 복사와 공용 연결의 본부 인수일을 **12월 11일(금)**로 확정했다. [주말 재심사 #227](https://github.com/chawon/ott/issues/227) · [기획 #221](https://github.com/chawon/ott/issues/221) · [본부 출시 #223](https://github.com/chawon/ott/issues/223)
 >
 > 기획 검토 기준은 `main` [`ca23658`](https://github.com/chawon/ott/commit/ca23658)이다. [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [내보내기](../timeline-export.md)
 >
@@ -128,10 +128,11 @@
 | --- | --- |
 | 12월 5일(토) | API·Web은 기본 읽기 범위와 안내를 점검한 후보를 본부에 인계한다. ChatGPT 앱 담당은 데모 계정으로 실제 ChatGPT 연결·조회·위젯·해제를 검증하고 캡처, 시연 영상과 포털 자료를 준비한다. 요건을 충족하면 이날 접수한다. |
 | 12월 6일(일) | OpenAI 재심사 접수 목표일이다. 제출한 버전·시각과 포털의 접수 상태를 기록한다. 차단 사항이 있으면 사유·담당·다음 확인 시각을 같은 이슈에 남긴다. [ChatGPT #227](https://github.com/chawon/ott/issues/227) · [OpenAI 제출 절차](https://developers.openai.com/plugins/deploy/submission) |
-| 12월 11일 | API와 Web이 공용 주소, 같은 브라우저·새 타임라인·다른 기기 코드의 계약과 동의·해제 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
-| 12월 18일 | 격리 통합 후보에서 세 연결 경로, 기존 기록·이력·대기열, 실제 첫 저장과 재조회, 토큰 갱신·해제와 도서 표지를 확인한다. 현재 ChatGPT 제출판의 동작도 대조한다. |
-| 12월 23일 | 동일한 검증 `main` 전체 SHA의 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서다. Web/PWA 복사, 공용 연결과 첫 기록 귀환, Claude 실연결을 확인한다. 디렉터리 접수·게시 일정은 각 채널에서 추적한다. [배포 절차](../../AGENTS.md) · [12월 6일 확장안](ai-directory-discovery-and-onboarding-2026-12-06.md#5-출시와-복구) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
-| 12월 31일 | 본부가 Web/PWA·Claude 운영 결과와 주말에 접수한 건의 심사 상태를 점검한다. OpenAI 승인 뒤 실제 디렉터리 게시를 확인하면 공식 안내를 공개한다. |
+| 12월 7일(월) | API와 Web이 공용 주소, 같은 브라우저·새 타임라인·다른 기기 코드의 계약과 동의·해제 예시를 공유한다. Web은 오프라인 한·영 복사를 시연한다. |
+| 12월 9일(수) | 격리 통합 후보에서 세 연결 경로, 기존 기록·이력·대기열, 실제 첫 저장과 재조회, 토큰 갱신·해제와 도서 표지를 확인한다. 현재 ChatGPT 제출판의 동작도 대조한다. |
+| 12월 10일(목) | 본부가 후보 SHA와 CI, 모바일 귀환 뒤 첫 저장·원래 AI에서 재조회, 실연결·해제, 제출판 회귀와 한·영 안내를 대조한다. 미검증 항목은 담당과 다음 확인 시점을 #223에 기록한다. |
+| **12월 11일(금) 본부 인수** | 동일한 검증 `main` 전체 SHA의 API 배포 → 실제 OAuth·권한별 조회 확인 → Web 배포 순서다. Web/PWA 복사, 공용 연결과 첫 기록 귀환, Claude 실연결을 확인한다. 디렉터리 접수·게시 일정은 각 채널에서 추적한다. [배포 절차](../../AGENTS.md) · [12월 6일 확장안](ai-directory-discovery-and-onboarding-2026-12-06.md#5-출시와-복구) · [Claude 연결 안내](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+| 공개 후 | 마케팅은 채널별 완료 28일의 이용을 집계한다. 앱 담당은 OpenAI 심사 결과와 실제 게시 주소를 확인하면 본부에 전달한다. [측정 #226](https://github.com/chawon/ott/issues/226) · [심사 #227](https://github.com/chawon/ott/issues/227) |
 
 - **기존 데이터 보존 및 되돌림**:
   - 모든 경로가 읽기 전용이므로 사용자의 원본 기록(`watch_logs`), 수정 이력(`watch_log_history`), 기존 기기 페어링에는 영향이 없다.
