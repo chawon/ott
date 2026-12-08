@@ -7,12 +7,13 @@
 | Product ID | `9NSVNZGDMGF5` |
 | 패키지 ID | `ChawonLee.ottline` |
 | Package Family Name | `ChawonLee.ottline_ry7416pek43sa` |
-| 현재 공개 버전 | `2.0.4.0`, x64·arm64 MSIXBundle. 12월 2일 한국·미국 카탈로그에서 확인했다. |
-| 공개판 빌드와 제출 | `main` `e333197`([PR #186](https://github.com/chawon/ott/pull/186)), Submission ID `1152921505702533827`. [병합본 CI](https://github.com/chawon/ott/actions/runs/46150384221) |
-| 심사 진행 중인 제출 | `2.0.5.0`, x64·arm64 MSIXBundle (`main` `66d9700`, [PR #252](https://github.com/chawon/ott/pull/252), [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848)), Submission ID `1152921505702614581` (`Certification`, 오류 `0`). |
-| 스토어 제목 | 현재 공개: 한국어 `ottline - 영화·드라마·책·독서 기록`, 영어 `ottline: Movie, TV & Book Log` *(12월 1일 심사 리포트 정책 `10.1.1.1` `Pass with required fix` 조치로 `2.0.5.0` 제출 `1152921505702614581`에서 한·영 모든 언어 등록정보 `BaseListing.Title`을 `ottline`으로 제출 완료)* |
+| 현재 공개 버전 | `2.0.5.0`, x64·arm64 MSIXBundle. 12월 8일 한국·미국 카탈로그에서 확인했다. |
+| 공개판 빌드와 제출 | `main` `66d9700`([PR #252](https://github.com/chawon/ott/pull/252)), Submission ID `1152921505702614581` (`Published`). [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848) |
+| 스토어 제목 | 한국어·영어 모두 `ottline`. 12월 8일 한국(`ko-KR`)·미국(`en-US`) 카탈로그에서 `ProductTitle`·`ShortTitle` 반영을 확인했다(정책 `10.1.1.1` 조치 완료). |
 
 Windows에서는 [Microsoft Store 제품 페이지](https://apps.microsoft.com/detail/9nsvnzgdmgf5?hl=ko-KR&gl=KR)에서 설치하거나 `winget install --id 9NSVNZGDMGF5 --source msstore`를 사용한다.
+
+12월 8일 20:56 KST Partner Center Submission ID `1152921505702614581`의 `Published`(오류 `0`건) 전환과 한국(`KR`/`ko-KR`)·미국(`US`/`en-US`) 카탈로그에서 `ChawonLee.ottline_2.0.5.0_neutral_~_ry7416pek43sa (x64, arm64)` 및 `ProductTitle = "ottline"`·`ShortTitle = "ottline"` 반영을 확인했다(12월 1일 정책 `10.1.1.1` 조치 완료). 같은 날 ARM64 실기기 Store 정식 설치판(`ChawonLee.ottline` `2.0.5.0`, `Arm64`, `SignatureKind: Store`, `Status: Ok`)에서 `2.0.4.0 → 2.0.5.0` 업데이트 후 로컬 DB 보존과 Windows 자격 증명 관리자(`ottline:vault.device_local`, 사용자 SID 범위·`pairingCode` 포함) 자동 백필을 비파괴로 확인했다. 같은 PC 삭제·재설치 및 브라우저 `Windows ↔ Web` 교차 동기화 실기기 검증은 [#238](https://github.com/chawon/ott/issues/238)에서 이어 진행한다. [한국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR) · [미국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US)
 
 12월 2일 20:03 KST 한국·미국 카탈로그에서 `ChawonLee.ottline_2.0.4.0_neutral_~_ry7416pek43sa`와 한국어 `ottline(오티티라인)` 짧은·상세 설명을 확인했다. 12월 3일 같은 버전과 설명을 재확인했다. [한국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR) · [미국 카탈로그](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=ko-KR) · [최초 공개 확인](https://github.com/chawon/ott/issues/187#issuecomment-7343474251)
 
