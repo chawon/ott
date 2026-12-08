@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-06 Windows 2.0.5.0 Microsoft Store 심사 제출 (#238 · 스토어 제목 ottline 정리)
+
+[PR #252](https://github.com/chawon/ott/pull/252) 병합본 `main` `66d9700`([병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848), `Ottline.Tests` `86/86` 통과)을 기준으로 `2.0.5.0` 멀티아키텍처 MSIXBundle(`x64`·`arm64`, SHA-256 `0646BBAB0B065A672715F1EB65110BD7FDE823695B3DEB56E1105FC535413BBD`, Store Publisher `CN=A486532B-583B-4088-AFDE-FC4377E51968`)을 빌드·검증해 Partner Center Submission ID `1152921505702614581`로 제출했고 오류 `0`건으로 `Certification` 단계 진입을 확인했다. 12월 1일 심사 리포트(정책 `10.1.1.1`) 조치로 제출 프리뷰의 모든 언어 등록정보(`ko`·`en`) `BaseListing.Title`·`ShortTitle`·`VoiceTitle`이 `ottline`으로 적용된 것을 확인했으며, Store 정식 공개 후 `2.0.4.0 → 2.0.5.0` 업데이트·같은 PC 재설치 복구 실기기 검증은 [#238](https://github.com/chawon/ott/issues/238)에서 계속 진행한다. [Microsoft Store](pages/platforms/ms-store.md) · [#238](https://github.com/chawon/ott/issues/238)
+
 ## 2026-12-06 Windows 2.0.4.0 스토어 설치판 교차 동기화 실기기 검증 완료 (#161 종결)
 
 Microsoft Store 정식 공개판 `2.0.4.0`(`ChawonLee.ottline`, `Arm64`, `SignatureKind: Store`, 제출 `1152921505702533827` `Published`, 기준 `main` `e333197`) 실기기에서 `2.0.3.0 → 2.0.4.0` 업데이트 후 기존 기록·수정 이력 보존, Windows↔Android 양방향 자동 교차 동기화(수동 `지금 동기화` 없이 타임라인·창 활성화 자동 pull), 빠른 기록 UX 개선과 함께 2단·큐레이터 미노출을 확인하고 `#161`을 완료로 종결했다. 12월 1일 심사 리포트(`Pass with required fix` · 정책 `10.1.1.1`)에 따른 스토어 제목 `ottline` 정리는 차기 제출([#238](https://github.com/chawon/ott/issues/238) 재설치 복구 주기)에 함께 반영한다. [#161 종결](https://github.com/chawon/ott/issues/161#issuecomment-7453770405) · [Microsoft Store](pages/platforms/ms-store.md) · [Windows Wiki](pages/platforms/windows-native.md)
