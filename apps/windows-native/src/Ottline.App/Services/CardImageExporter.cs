@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Ottline.App.Theme;
 using Ottline.Core.Domain;
+using Ottline.Core.I18n;
 using Ottline.Core.Models;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -43,6 +44,7 @@ public static class CardImageExporter
     private static readonly Guid DataTransferManagerIid = new("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
     private static WatchLog? _pendingShareLog;
     private static string? _pendingShareFilePath;
+    private static string _pendingShareLocale = "ko";
     private static IntPtr _hookedHwnd = IntPtr.Zero;
 
     public static IReadOnlyList<string> GetSharePosterCandidateUrls(string? posterUrl)
@@ -515,6 +517,7 @@ public static class CardImageExporter
 
             _pendingShareLog = log;
             _pendingShareFilePath = filePath;
+            _pendingShareLocale = locale;
 
             _ = await StorageFile.GetFileFromPathAsync(filePath);
 
@@ -551,10 +554,17 @@ public static class CardImageExporter
         try
         {
             var pkg = args.Request.Data;
-            pkg.Properties.Title = $"{log.Title.Title} — 그날의 온기 (ottline)";
-            var shareText = string.IsNullOrWhiteSpace(log.Note)
-                ? $"[{log.Title.Title}] 그날의 온기를 ottline 타임라인에 남겼어요. https://ottline.app"
-                : $"[{log.Title.Title}] “{log.Note.Trim()}” — 그날의 온기 https://ottline.app";
+            var isEn = string.Equals(_pendingShareLocale, "en", StringComparison.OrdinalIgnoreCase);
+            pkg.Properties.Title = isEn
+                ? $"{log.Title.Title} — A moment kept (ottline)"
+                : $"{log.Title.Title} — 그날의 온기 (ottline)";
+            var shareText = isEn
+                ? (string.IsNullOrWhiteSpace(log.Note)
+                    ? $"Kept [{log.Title.Title}] on my ottline timeline. https://ottline.app"
+                    : $"[{log.Title.Title}] “{log.Note.Trim()}” — ottline https://ottline.app")
+                : (string.IsNullOrWhiteSpace(log.Note)
+                    ? $"[{log.Title.Title}] 그날의 온기를 ottline 타임라인에 남겼어요. https://ottline.app"
+                    : $"[{log.Title.Title}] “{log.Note.Trim()}” — 그날의 온기 https://ottline.app");
             pkg.Properties.Description = shareText;
             pkg.SetText(shareText);
 
@@ -654,6 +664,7 @@ public static class CardImageExporter
     {
         const int width = 1080;
         const int height = 720;
+        var copy = RecoveryCardCopy.Build(settings);
 
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -662,18 +673,16 @@ public static class CardImageExporter
             var cardRect = new Rect(56, 56, width - 112, height - 112);
             dc.DrawRoundedRectangle(BrushFromHex("#FFFFFF"), new System.Windows.Media.Pen(BrushFromHex("#1E4D8C"), 3), cardRect, 16, 16);
 
-            DrawText(dc, "ottline · 연결 및 복구 카드 (Recovery Card)", BoldTypeface, 28, BrushFromHex("#1E4D8C"), new System.Windows.Point(104, 108));
-            var preset = StorybookAvatarPresetExtensions.FromKey(settings.AvatarPreset);
-            DrawText(dc, $"{settings.DisplayName}  ({preset.LabelKo()})", BoldTypeface, 42, BrushFromHex("#191919"), new System.Windows.Point(104, 172));
+            DrawText(dc, copy.Header, BoldTypeface, 28, BrushFromHex("#1E4D8C"), new System.Windows.Point(104, 108));
+            DrawText(dc, copy.ProfileLine, BoldTypeface, 42, BrushFromHex("#191919"), new System.Windows.Point(104, 172), maxWidth: width - 208);
 
             var codeRect = new Rect(104, 268, width - 208, 180);
             dc.DrawRoundedRectangle(BrushFromHex("#FEF9EE"), new System.Windows.Media.Pen(BrushFromHex("#FF9933"), 3), codeRect, 12, 12);
 
-            var code = string.IsNullOrWhiteSpace(settings.RecoveryCode) ? "OTTL-LOCAL-SYNC" : settings.RecoveryCode!;
-            DrawText(dc, "내 연결 코드 (Recovery Code)", RegularTypeface, 22, BrushFromHex("#636363"), new System.Windows.Point(144, 298));
-            DrawText(dc, code, BoldTypeface, 54, BrushFromHex("#1E4D8C"), new System.Windows.Point(144, 342));
+            DrawText(dc, copy.CodeLabel, RegularTypeface, 22, BrushFromHex("#636363"), new System.Windows.Point(144, 298));
+            DrawText(dc, copy.CodeValue, BoldTypeface, 54, BrushFromHex("#1E4D8C"), new System.Windows.Point(144, 342));
 
-            DrawText(dc, $"발급일: {RecordDate.TodayDate()} · 다른 기기나 웹에서 이 코드를 입력하면 기록이 하나로 합쳐집니다.", RegularTypeface, 22, BrushFromHex("#4A4845"), new System.Windows.Point(104, 504), maxWidth: width - 208);
+            DrawText(dc, copy.GuidanceLine, RegularTypeface, 21, BrushFromHex("#4A4845"), new System.Windows.Point(104, 488), maxWidth: width - 208, maxHeight: 160);
         }
 
         var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -685,6 +694,8 @@ public static class CardImageExporter
     {
         const int width = 1080;
         const int height = 1920;
+        var copy = RecapCardCopy.Build(report, settings, periodLabel);
+        var locale = string.Equals(settings.Locale, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ko";
 
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -694,41 +705,35 @@ public static class CardImageExporter
             dc.DrawRoundedRectangle(BrushFromHex("#FFFFFF"), new System.Windows.Media.Pen(BrushFromHex("#E4E1DC"), 3), cardRect, 20, 20);
 
             dc.DrawRoundedRectangle(BrushFromHex("#FF9933"), null, new Rect(112, 120, 96, 12), 6, 6);
-            DrawText(dc, $"ottline · {periodLabel} 리캡", BoldTypeface, 30, BrushFromHex("#1E4D8C"), new System.Windows.Point(112, 156));
-            DrawText(dc, $"{settings.DisplayName}님의 기억 아카이브", BoldTypeface, 48, BrushFromHex("#191919"), new System.Windows.Point(112, 212));
+            DrawText(dc, copy.Header, BoldTypeface, 30, BrushFromHex("#1E4D8C"), new System.Windows.Point(112, 156));
+            DrawText(dc, copy.Headline, BoldTypeface, 48, BrushFromHex("#191919"), new System.Windows.Point(112, 212), maxWidth: width - 224);
 
             var statBox1 = new Rect(112, 320, 400, 200);
             var statBox2 = new Rect(544, 320, 424, 200);
             dc.DrawRoundedRectangle(BrushFromHex("#FEF9EE"), new System.Windows.Media.Pen(BrushFromHex("#E4E1DC"), 2), statBox1, 12, 12);
             dc.DrawRoundedRectangle(BrushFromHex("#FEF9EE"), new System.Windows.Media.Pen(BrushFromHex("#E4E1DC"), 2), statBox2, 12, 12);
 
-            DrawText(dc, "함께한 전체 기록", RegularTypeface, 24, BrushFromHex("#636363"), new System.Windows.Point(144, 352));
-            DrawText(dc, $"{report.TotalLogs}편 (완주 {report.DoneCount})", BoldTypeface, 44, BrushFromHex("#1E4D8C"), new System.Windows.Point(144, 404));
+            DrawText(dc, copy.TotalLabel, RegularTypeface, 24, BrushFromHex("#636363"), new System.Windows.Point(144, 352));
+            DrawText(dc, copy.TotalValue, BoldTypeface, 38, BrushFromHex("#1E4D8C"), new System.Windows.Point(144, 404), maxWidth: 340);
 
-            DrawText(dc, "영상 · 책 비중", RegularTypeface, 24, BrushFromHex("#636363"), new System.Windows.Point(576, 352));
-            DrawText(dc, $"영상 {report.VideoCount} · 책 {report.BookCount}", BoldTypeface, 44, BrushFromHex("#FF9933"), new System.Windows.Point(576, 404));
+            DrawText(dc, copy.BreakdownLabel, RegularTypeface, 24, BrushFromHex("#636363"), new System.Windows.Point(576, 352));
+            DrawText(dc, copy.BreakdownValue, BoldTypeface, 38, BrushFromHex("#FF9933"), new System.Windows.Point(576, 404), maxWidth: 360);
 
-            var topPlatform = report.TopPlatforms.FirstOrDefault().Label ?? "다양한 곳";
-            var rawTopPlace = report.TopPlaces.FirstOrDefault().Label;
-            var topPlace = string.IsNullOrWhiteSpace(rawTopPlace) ? "나만의 공간" : OttlinePresets.FormatPlace(rawTopPlace, "ko");
-            var rawTopOccasion = report.TopOccasions.FirstOrDefault().Label;
-            var topOccasion = string.IsNullOrWhiteSpace(rawTopOccasion) ? "고요한 시간" : OttlinePresets.FormatOccasion(rawTopOccasion, "ko");
+            DrawText(dc, copy.MomentsHeading, BoldTypeface, 32, BrushFromHex("#191919"), new System.Windows.Point(112, 580));
+            DrawText(dc, copy.MomentsSummary, RegularTypeface, 28, BrushFromHex("#4A4845"), new System.Windows.Point(112, 636), maxWidth: width - 224);
 
-            DrawText(dc, "자주 머물렀던 순간", BoldTypeface, 32, BrushFromHex("#191919"), new System.Windows.Point(112, 580));
-            DrawText(dc, $"플랫폼: {topPlatform}   ·   장소: {topPlace}   ·   순간: {topOccasion}", RegularTypeface, 28, BrushFromHex("#4A4845"), new System.Windows.Point(112, 636), maxWidth: width - 224);
-
-            DrawText(dc, "이 시기를 빛낸 작품들", BoldTypeface, 32, BrushFromHex("#191919"), new System.Windows.Point(112, 740));
+            DrawText(dc, copy.HighlightsHeading, BoldTypeface, 32, BrushFromHex("#191919"), new System.Windows.Point(112, 740));
             var y = 808.0;
             foreach (var item in report.RecentHighlights.Take(6))
             {
                 dc.DrawRoundedRectangle(BrushFromHex("#F8F6F2"), null, new Rect(112, y, width - 224, 132), 10, 10);
                 DrawText(dc, item.Title.Title, BoldTypeface, 30, BrushFromHex("#191919"), new System.Windows.Point(144, y + 24), maxWidth: width - 288);
-                var sub = TimelineMoments.FormatMomentSummary(item, "ko");
+                var sub = TimelineMoments.FormatMomentSummary(item, locale);
                 DrawText(dc, sub, RegularTypeface, 22, BrushFromHex("#636363"), new System.Windows.Point(144, y + 74), maxWidth: width - 288);
                 y += 152;
             }
 
-            DrawText(dc, "보고 읽은 순간을 그날의 온기로 남기다 · ottline.app", RegularTypeface, 24, BrushFromHex("#76736E"), new System.Windows.Point(112, 1768));
+            DrawText(dc, copy.FooterLine, RegularTypeface, 24, BrushFromHex("#76736E"), new System.Windows.Point(112, 1768), maxWidth: width - 224);
         }
 
         var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);

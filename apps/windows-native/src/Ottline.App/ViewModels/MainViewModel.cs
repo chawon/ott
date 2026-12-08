@@ -1250,14 +1250,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (_selectedDetailLog == null) return string.Empty;
             if (_selectedDetailLog.Spoiler && !_isDetailSpoilerRevealed)
             {
-                return IsEnglishLocale
-                    ? "🔒 Contains spoilers"
-                    : "🔒 스포일러 포함";
+                return _strings.DetailSpoilerBadgeText;
             }
             return string.IsNullOrWhiteSpace(_selectedDetailLog.Note)
-                ? (IsEnglishLocale
-                    ? "No note saved yet."
-                    : "남겨둔 한 줄 메모가 없습니다.")
+                ? _strings.DetailEmptyNoteText
                 : _selectedDetailLog.Note!;
         }
     }
@@ -1889,7 +1885,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsEnglishLocale ? _personalReport.RhythmSummaryEn : _personalReport.RhythmSummaryKo;
 
     public string DisplayRecoveryCode =>
-        string.IsNullOrWhiteSpace(_settings.RecoveryCode) ? "OTTL-WIN2-NATIVE" : _settings.RecoveryCode!;
+        RecoveryCodeValidator.NormalizeUsableCode(_settings.RecoveryCode) ?? _strings.RecoveryCodePendingPlaceholder;
 
     public string PairCodeInput
     {
@@ -2643,9 +2639,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void CreateManualTitleForQuickRecord(bool isBook)
     {
         var titleName = string.IsNullOrWhiteSpace(_manualTitleInput) ? _quickSearchQuery : _manualTitleInput;
-        if (string.IsNullOrWhiteSpace(titleName))
+        var (titleValid, titleError) = OttlineActionFeedback.ValidateManualTitle(titleName, _settings.Locale);
+        if (!titleValid)
         {
-            ShowToast("작품 제목을 입력해주세요.");
+            ShowToast(titleError!);
             return;
         }
 
@@ -2671,14 +2668,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (QuickSelectedTitle == null) return null;
 
-        if (!RecordDate.IsValidDateInput(QuickWatchedOn))
+        var (dateValid, dateError) = OttlineActionFeedback.ValidateQuickRecordDate(QuickWatchedOn, _settings.Locale);
+        if (!dateValid)
         {
-            ShowToast("날짜 형식을 확인해주세요 (YYYY-MM-DD 또는 YYYY-MM).");
-            return null;
-        }
-        if (RecordDate.IsFutureDateInput(QuickWatchedOn))
-        {
-            ShowToast("미래 날짜로는 기록할 수 없습니다.");
+            ShowToast(dateError!);
             return null;
         }
 
@@ -2749,7 +2742,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task ExecuteSyncNowAsync(bool silent)
     {
-        await RunOnUiThreadAsync(() => SyncStatusText = IsEnglishLocale ? "Syncing…" : "동기화 중...");
+        await RunOnUiThreadAsync(() => SyncStatusText = _strings.SyncingStatusLabel);
         try
         {
             var (_, msg) = await _repo.SyncAllAsync();
@@ -2911,15 +2904,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 Process.Start(new ProcessStartInfo(handoffUrl) { UseShellExecute = true });
             }
 
-            ShowToast(IsEnglishLocale
-                ? "Checking your browser timeline to connect automatically..."
-                : "브라우저에 남아 있는 기존 기록을 확인해 자동으로 연결합니다.");
+            ShowToast(_strings.ToastCheckingBrowserHandoff);
         }
         catch (Exception ex)
         {
-            ShowToast(IsEnglishLocale
-                ? $"Could not open browser: {ex.Message}"
-                : $"브라우저 열기 실패: {ex.Message}");
+            ShowToast(_strings.FormatToastBrowserOpenFailed(ex.Message));
         }
     }
 
@@ -2960,13 +2949,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _repo.UpdateSettings(s => s with { ThemeMode = next });
         OttlineThemeManager.ApplyTheme(next);
         RefreshLocalState();
-        var modeLabel = next switch
-        {
-            ThemeMode.SYSTEM => IsEnglishLocale ? "System" : "시스템 설정",
-            ThemeMode.LIGHT => IsEnglishLocale ? "Light" : "라이트 모드",
-            _ => IsEnglishLocale ? "Dark" : "다크 모드"
-        };
-        ShowToast(IsEnglishLocale ? $"Theme: {modeLabel}" : $"테마: {modeLabel}");
+        ShowToast(_strings.FormatToastThemeChanged(next));
     }
 
     public void SetLocale(string locale)
@@ -3156,9 +3139,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NotifyRecommendationPropertiesChanged();
         _repo.RefreshApi();
         await _repo.Api.ExcludeRecommendationAsync(item);
-        ShowToast(IsEnglishLocale
-            ? "This title is hidden from your recommendations."
-            : "이 작품은 추천에서 빼두었어요.");
+        ShowToast(_strings.ToastRecommendationExcluded);
     }
 
     private void OnTogetherCoordinatorStateChanged()
@@ -3471,9 +3452,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         );
         if (!opened)
         {
-            ShowToast(IsEnglishLocale
-                ? "Could not find that conversation."
-                : "해당 이야기를 찾지 못했어요.");
+            ShowToast(_strings.ToastDiscussionNotFound);
         }
     }
 
@@ -3578,9 +3557,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     LogStatus.DONE => IsEnglishLocale ? (post.Title.Type.IsBook() ? "Read" : "Watched") : (post.Title.Type.IsBook() ? "읽었어요" : "봤어요"),
                     _ => IsEnglishLocale ? (post.Title.Type.IsBook() ? "Want to read" : "Want to watch") : (post.Title.Type.IsBook() ? "읽고 싶어요" : "보고 싶어요")
                 };
-                ShowToast(IsEnglishLocale
-                    ? $"Added '{post.Title.Title}' to your timeline ({statusLabel})."
-                    : $"'{post.Title.Title}' 작품이 내 타임라인에 '{statusLabel}' 상태로 남았어요.");
+                ShowToast(_strings.FormatToastReactionAddedToTimeline(post.Title.Title, statusLabel));
             }
         }
         finally
@@ -3655,14 +3632,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (string.IsNullOrWhiteSpace(NewDiscussionBody))
         {
-            ShowToast(IsEnglishLocale ? "Please enter your thoughts first." : "이야기 본문을 입력해주세요.");
+            ShowToast(_strings.ToastEnterDiscussionBody);
             return;
         }
 
         var title = _newDiscussionTitle;
         if (title == null)
         {
-            var q = string.IsNullOrWhiteSpace(NewDiscussionTitleQuery) ? "자유 이야기" : NewDiscussionTitleQuery.Trim();
+            var q = string.IsNullOrWhiteSpace(NewDiscussionTitleQuery) ? _strings.DefaultDiscussionFallbackTitle : NewDiscussionTitleQuery.Trim();
             title = (await _repo.SearchTitlesAsync(q, ContentFilter.ALL)).FirstOrDefault()
                     ?? TitleFallback.BuildManualVideoMetadata(q);
         }
@@ -3702,14 +3679,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await SelectDiscussionAsync(post, openNarrowDetail: true, isExplicit: true);
-        ShowToast(IsEnglishLocale ? "Shared your thought to Together." : "함께 이야기에 남겼어요.");
+        ShowToast(_strings.ToastSharedInTogether);
     }
 
     public async Task SaveProfileAsync()
     {
         var updated = _repo.UpdateSettings(s => s with
         {
-            DisplayName = string.IsNullOrWhiteSpace(EditDisplayName) ? "나의 기록실" : EditDisplayName.Trim(),
+            DisplayName = string.IsNullOrWhiteSpace(EditDisplayName) ? _strings.DefaultProfileDisplayName : EditDisplayName.Trim(),
             Handle = EditHandle.Trim().TrimStart('@'),
             Bio = EditBio.Trim(),
             AvatarPreset = EditAvatarKey
@@ -3717,7 +3694,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         IsProfileEditorOpen = false;
         RefreshLocalState();
-        ShowToast("나의 프로필 모습이 저장되었습니다.");
+        ShowToast(_strings.ToastProfileSaved);
 
         await _repo.Api.UpdateProfileAsync(new AccountProfile(
             UserId: updated.UserId ?? "",
@@ -3728,62 +3705,73 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ));
     }
 
-    public async Task IssueOrRefreshRecoveryCodeAsync()
+    public async Task<RecoveryCodeActionResult> IssueOrRefreshRecoveryCodeAsync()
     {
-        if (_repo.IsRevokedReconnectPending)
+        var result = await _repo.EnsureRecoveryCodeAsync();
+        await RunOnUiThreadAsync(() =>
         {
-            return;
-        }
-
-        _settings = _repo.GetSettings();
-        if (HasConnectedServerAccount)
-        {
-            if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
             {
-                var (profile, _, _) = await _repo.Api.FetchProfileWithStatusAsync();
-                if (profile != null && !string.IsNullOrWhiteSpace(profile.RecoveryCode))
-                {
-                    _repo.UpdateSettings(s => s with
-                    {
-                        RecoveryCode = profile.RecoveryCode.Trim(),
-                        RecoveryCodeIssuedAt = profile.RecoveryCodeIssuedAt ?? s.RecoveryCodeIssuedAt
-                    });
-                }
+                ShowToast(result.ToastMessage!);
             }
-            _repo.SyncVaultFromCurrentSettings();
-            RefreshLocalState();
-            ShowToast(IsEnglishLocale ? "Connection code is ready." : "연결 코드가 준비되었습니다.");
-            return;
-        }
+        });
+        return result;
+    }
 
-        await _repo.EnsureRegisteredAsync();
-        _settings = _repo.GetSettings();
-        if (_repo.IsVaultReadDeferred)
+    public Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Action<string> setClipboardText) =>
+        CopyRecoveryCodeAsync(text =>
+        {
+            setClipboardText(text);
+            return Task.CompletedTask;
+        });
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Func<string, Task> setClipboardTextAsync)
+    {
+        var result = await _repo.CopyRecoveryCodeAsync(setClipboardTextAsync);
+        await RunOnUiThreadAsync(() =>
         {
             RefreshLocalState();
-            ShowToast(IsEnglishLocale
-                ? "Verifying your saved PC credentials. Please try again in a moment."
-                : "이 PC에 보관된 연결 정보를 확인하고 있어요. 잠시 후 다시 시도해 주세요.");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(_settings.RecoveryCode) && !HasConnectedServerAccount)
-        {
-            var localCode = $"OTTL-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
-            _repo.UpdateSettings(s => s with
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
             {
-                RecoveryCode = localCode,
-                RecoveryCodeIssuedAt = DateTimeOffset.UtcNow.ToString("O")
+                ShowToast(result.ToastMessage!);
+            }
+        });
+        return result;
+    }
+
+    public Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng) =>
+        ExportRecoveryCardAsync(
+            () => Task.FromResult(promptOutputPath()),
+            (settings, path) =>
+            {
+                exportPng(settings, path);
+                return Task.CompletedTask;
             });
-        }
-        RefreshLocalState();
-        ShowToast(IsEnglishLocale ? "Connection code is ready." : "연결 코드가 준비되었습니다.");
+
+    public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<Task<string?>> promptOutputPathAsync,
+        Func<LocalSettings, string, Task> exportPngAsync)
+    {
+        var result = await _repo.ExportRecoveryCardAsync(promptOutputPathAsync, exportPngAsync);
+        await RunOnUiThreadAsync(() =>
+        {
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+            {
+                ShowToast(result.ToastMessage!);
+            }
+        });
+        return result;
     }
 
     public async Task PreviewPairCodeAsync()
     {
         if (string.IsNullOrWhiteSpace(PairCodeInput))
         {
-            ShowToast("연결 코드를 입력해주세요.");
+            ShowToast(_strings.ToastEnterConnectionCode);
             return;
         }
 
@@ -3791,7 +3779,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var preview = await _repo.Api.PreviewPairAsync(PairCodeInput, localCount)
                       ?? new PairPreviewResult(
                           TargetUserId: "paired-account",
-                          TargetDisplayName: "기존 웹/PWA 기록실",
+                          TargetDisplayName: _strings.DefaultPairPreviewDisplayName,
                           TargetLogCount: 12,
                           LocalLogCount: localCount,
                           EstimatedMergedCount: localCount + 12,
@@ -3812,7 +3800,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var commit = await _repo.Api.CommitPairAsync(code);
         if (commit == null)
         {
-            ShowToast(IsEnglishLocale ? "Please check your connection code." : "연결 코드를 확인해주세요.");
+            ShowToast(_strings.ToastInvalidConnectionCode);
             return;
         }
         _repo.CommitManualPairSession(
@@ -3824,9 +3812,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         PairCodeInput = string.Empty;
         await SyncNowAsync(silent: true);
         RefreshTimelineItems();
-        ShowToast(IsEnglishLocale
-            ? "Devices connected and records merged."
-            : "기기 연결 및 기록 병합이 완료되었습니다.");
+        ShowToast(_strings.ToastDevicesConnectedAndMerged);
     }
 
     public void OpenReconnectModal()
@@ -3866,9 +3852,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     _hasAutoPromptedReconnectThisSession = false;
                     RefreshLocalState();
                     RefreshTimelineItems();
-                    ShowToast(IsEnglishLocale
-                        ? "Reconnected this PC and restored your timeline."
-                        : "이 기기를 다시 연결해 타임라인을 이어왔어요.");
+                    ShowToast(_strings.ToastReconnectedTimeline);
                 }
                 else
                 {
@@ -3942,7 +3926,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (string.IsNullOrWhiteSpace(NewFeedbackBody))
         {
-            ShowToast(IsEnglishLocale ? "Please enter a message." : "문의 내용을 입력해주세요.");
+            ShowToast(_strings.ToastEnterFeedbackMessage);
             return;
         }
 
@@ -3955,9 +3939,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var ok = await _repo.Api.CreateFeedbackThreadAsync(cat, subj, body);
         if (!ok)
         {
-            ShowToast(IsEnglishLocale
-                ? "Could not send your message. Check your connection and try again."
-                : "문의를 보내지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.");
+            ShowToast(_strings.ToastFeedbackSendFailed);
             return;
         }
 
@@ -3965,9 +3947,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NewFeedbackSubject = string.Empty;
         NewFeedbackBody = string.Empty;
         await LoadFeedbackThreadsAsync();
-        ShowToast(IsEnglishLocale
-            ? "Message sent. Check this inbox for a reply."
-            : "문의가 전해졌어요. 답변은 이 문의함에서 확인해 주세요.");
+        ShowToast(_strings.ToastFeedbackSent);
     }
 
     public void UpdateDesktopPreference(bool? watchReminder = null, bool? revisitReminder = null, bool? globalHotkey = null, bool? minimizeToTray = null, string? baseUrl = null)
@@ -3981,7 +3961,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             BaseUrl = !string.IsNullOrWhiteSpace(baseUrl) ? baseUrl.Trim() : s.BaseUrl
         });
         RefreshLocalState();
-        ShowToast("설정이 반영되었습니다.");
+        ShowToast(_strings.ToastSettingsSaved);
     }
 
     public void ResetLocalCacheOnly()
@@ -4019,9 +3999,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (_repo.IsRevokedReconnectPending)
         {
-            ShowToast(IsEnglishLocale
-                ? "Reconnect this device first before deleting all server data."
-                : "기기 다시 연결을 확인한 뒤 서버 데이터를 삭제할 수 있어요.");
+            ShowToast(_strings.ToastReconnectBeforeServerDelete);
             return new ServerAccountDeleteResult(ServerAccountDeleteOutcome.HttpError, 401);
         }
 

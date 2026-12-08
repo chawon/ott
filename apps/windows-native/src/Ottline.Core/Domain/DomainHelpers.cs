@@ -1165,7 +1165,7 @@ public static class OttlineWidgetSnapshotBuilder
             body.Add(BuildSmallHeroContainer(cont, isEn));
             body.Add(BuildActionSet(new[]
             {
-                CreateExecuteAction(isEn ? "+ Quick Record" : "+ 빠른 기록", "quick_record_all", style: "positive")
+                CreateExecuteAction(isEn ? "+ Quick record" : "+ 빠른 기록", "quick_record_all", style: "positive")
             }));
         }
         else if (normSize == "medium")
@@ -1173,7 +1173,7 @@ public static class OttlineWidgetSnapshotBuilder
             body.Add(BuildHeroContainer(cont, isEn, resolvedPosterUri, includeNote: false));
             body.Add(BuildActionSet(new[]
             {
-                CreateExecuteAction(isEn ? "+ Quick Record" : "+ 빠른 기록", "quick_record_all", style: "positive"),
+                CreateExecuteAction(isEn ? "+ Quick record" : "+ 빠른 기록", "quick_record_all", style: "positive"),
                 CreateExecuteAction(isEn ? "Video" : "영상", "quick_record_video"),
                 CreateExecuteAction(isEn ? "Book" : "책", "quick_record_book")
             }));
@@ -1252,7 +1252,7 @@ public static class OttlineWidgetSnapshotBuilder
 
             body.Add(BuildActionSet(new[]
             {
-                CreateExecuteAction(isEn ? "+ Quick Record" : "+ 빠른 기록", "quick_record_all", style: "positive"),
+                CreateExecuteAction(isEn ? "+ Quick record" : "+ 빠른 기록", "quick_record_all", style: "positive"),
                 CreateExecuteAction(isEn ? "Video" : "영상", "quick_record_video"),
                 CreateExecuteAction(isEn ? "Book" : "책", "quick_record_book"),
                 CreateExecuteAction(isEn ? "Timeline" : "타임라인", "open_timeline")
@@ -1279,7 +1279,7 @@ public static class OttlineWidgetSnapshotBuilder
                 ["type"] = "Container",
                 ["style"] = "emphasis",
                 ["spacing"] = "Small",
-                ["selectAction"] = CreateExecuteAction("Open Quick Record", "quick_record_all"),
+                ["selectAction"] = CreateExecuteAction("Open quick record", "quick_record_all"),
                 ["items"] = new JsonArray
                 {
                     new JsonObject
@@ -1355,7 +1355,7 @@ public static class OttlineWidgetSnapshotBuilder
                 ["type"] = "Container",
                 ["style"] = "emphasis",
                 ["spacing"] = "Small",
-                ["selectAction"] = CreateExecuteAction("Open Quick Record", "quick_record_all"),
+                ["selectAction"] = CreateExecuteAction("Open quick record", "quick_record_all"),
                 ["items"] = new JsonArray
                 {
                     new JsonObject
