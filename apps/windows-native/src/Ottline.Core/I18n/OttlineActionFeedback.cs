@@ -4,6 +4,33 @@ using Ottline.Core.Models;
 
 namespace Ottline.Core.I18n;
 
+public sealed record RecoveryCodeActionResult(
+    bool Success,
+    string? Code,
+    string? ToastMessage,
+    bool DialogCancelled = false
+);
+
+public static class RecoveryCodeValidator
+{
+    private static readonly HashSet<string> LegacyPlaceholders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OTTL-WIN2-NATIVE",
+        "OTTL-LOCAL-SYNC",
+        "—",
+        "-"
+    };
+
+    public static string? NormalizeUsableCode(string? rawCode)
+    {
+        if (string.IsNullOrWhiteSpace(rawCode)) return null;
+        var trimmed = rawCode.Trim();
+        return LegacyPlaceholders.Contains(trimmed) ? null : trimmed;
+    }
+
+    public static bool IsUsableCode(string? rawCode) => NormalizeUsableCode(rawCode) != null;
+}
+
 public sealed record RecoveryCardCopyData(
     string Header,
     string ProfileLine,
@@ -23,9 +50,9 @@ public static class RecoveryCardCopy
         var displayName = string.IsNullOrWhiteSpace(settings.DisplayName)
             ? strings.DefaultProfileDisplayName
             : settings.DisplayName.Trim();
-        var code = string.IsNullOrWhiteSpace(settings.RecoveryCode)
-            ? "OTTL-LOCAL-SYNC"
-            : settings.RecoveryCode.Trim();
+        var code = RecoveryCodeValidator.NormalizeUsableCode(settings.RecoveryCode)
+                   ?? throw new InvalidOperationException(
+                       "A verified record connection code is required to build a recovery card.");
         var today = string.IsNullOrWhiteSpace(issuedDate) ? RecordDate.TodayDate() : issuedDate.Trim();
 
         return new RecoveryCardCopyData(
@@ -106,19 +133,20 @@ public static class RecapCardCopy
 public static class OttlineActionFeedback
 {
     public static (bool Success, string ToastMessage) TryCopyConnectionCode(
-        string code,
+        string? code,
         Action<string> setClipboardText,
         string? locale)
     {
         var strings = OttlineStrings.ForLocale(locale);
-        if (string.IsNullOrWhiteSpace(code))
+        var usableCode = RecoveryCodeValidator.NormalizeUsableCode(code);
+        if (usableCode == null)
         {
-            return (false, strings.ToastConnectionCodeCopyFailed);
+            return (false, strings.ToastConnectionCodeLoadFailed);
         }
 
         try
         {
-            setClipboardText(code);
+            setClipboardText(usableCode);
             return (true, strings.ToastConnectionCodeCopied);
         }
         catch

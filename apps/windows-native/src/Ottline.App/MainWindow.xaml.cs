@@ -812,44 +812,23 @@ public partial class MainWindow : Window
 
     private void SaveProfile_Click(object sender, RoutedEventArgs e) => _ = _vm.SaveProfileAsync();
 
-    private async void CopyRecoveryCode_Click(object sender, RoutedEventArgs e)
-    {
-        await _vm.IssueOrRefreshRecoveryCodeAsync();
-        var (ok, toast) = OttlineActionFeedback.TryCopyConnectionCode(
-            _vm.DisplayRecoveryCode,
-            System.Windows.Clipboard.SetText,
-            _vm.Settings.Locale
-        );
-        if (ok)
-        {
-            _vm.MarkRecoveryCardSaved();
-        }
-        _vm.ShowToast(toast);
-    }
+    private async void CopyRecoveryCode_Click(object sender, RoutedEventArgs e) =>
+        await _vm.CopyRecoveryCodeAsync(System.Windows.Clipboard.SetText);
 
-    private async void ExportRecoveryCard_Click(object sender, RoutedEventArgs e)
-    {
-        await _vm.IssueOrRefreshRecoveryCodeAsync();
-        var sfd = new Microsoft.Win32.SaveFileDialog
-        {
-            Title = _vm.Strings.DialogExportRecoveryCardTitle,
-            Filter = _vm.Strings.DialogPngFileFilter,
-            FileName = $"ottline-recovery-card-{RecordDate.TodayDate()}.png"
-        };
-        if (sfd.ShowDialog(this) == true)
-        {
-            var (ok, toast) = OttlineActionFeedback.TrySaveRecoveryCard(
-                sfd.FileName,
-                path => CardImageExporter.ExportRecoveryCardPng(_vm.Settings, path),
-                _vm.Settings.Locale
-            );
-            if (ok)
+    private async void ExportRecoveryCard_Click(object sender, RoutedEventArgs e) =>
+        await _vm.ExportRecoveryCardAsync(
+            promptOutputPath: () =>
             {
-                _vm.MarkRecoveryCardSaved();
-            }
-            _vm.ShowToast(toast);
-        }
-    }
+                var sfd = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = _vm.Strings.DialogExportRecoveryCardTitle,
+                    Filter = _vm.Strings.DialogPngFileFilter,
+                    FileName = $"ottline-recovery-card-{RecordDate.TodayDate()}.png"
+                };
+                return sfd.ShowDialog(this) == true ? sfd.FileName : null;
+            },
+            exportPng: (settings, path) => CardImageExporter.ExportRecoveryCardPng(settings, path)
+        );
 
     private void DismissSingleDeviceHint_Click(object sender, RoutedEventArgs e) =>
         _vm.DismissSingleDeviceRecoveryHint();

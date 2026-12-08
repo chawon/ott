@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Ottline.Core.Domain;
+using Ottline.Core.I18n;
 using Ottline.Core.Local;
 using Ottline.Core.Models;
 using Ottline.Core.Remote;
@@ -442,8 +443,7 @@ public sealed class OttlineRepository : IDisposable
         var s = _db.LoadSettings();
         var effectiveDeviceId = ResolveEffectiveDeviceId(s);
         if (!Guid.TryParse(s.UserId, out _)
-            || string.IsNullOrWhiteSpace(effectiveDeviceId)
-            || string.IsNullOrWhiteSpace(s.RecoveryCode))
+            || string.IsNullOrWhiteSpace(effectiveDeviceId))
         {
             return false;
         }
@@ -480,6 +480,146 @@ public sealed class OttlineRepository : IDisposable
         var s = _db.LoadSettings();
         if (!Guid.TryParse(s.UserId, out _)) return;
         _db.SetAppSetting(SingleDeviceRecoveryHintDismissedKey(s.UserId!.Trim()), "1");
+    }
+
+    public async Task<RecoveryCodeActionResult> EnsureRecoveryCodeAsync(CancellationToken ct = default)
+    {
+        var s = _db.LoadSettings();
+        var strings = OttlineStrings.ForLocale(s.Locale);
+
+        if (IsRevokedReconnectPending)
+        {
+            return new RecoveryCodeActionResult(false, null, strings.ToastReconnectBeforeRecoveryCode);
+        }
+
+        var effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        var isConnected = Guid.TryParse(s.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId);
+
+        if (isConnected)
+        {
+            var cachedCode = RecoveryCodeValidator.NormalizeUsableCode(s.RecoveryCode);
+            if (cachedCode != null)
+            {
+                if (!string.Equals(s.RecoveryCode, cachedCode, StringComparison.Ordinal))
+                {
+                    s = UpdateSettings(cur => cur with { RecoveryCode = cachedCode });
+                }
+                PersistVaultFromSettings(s);
+                return new RecoveryCodeActionResult(true, cachedCode, strings.ToastConnectionCodeReady);
+            }
+
+            RefreshApiConfiguration(s);
+            var (profile, statusCode, _) = await _api.FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+            if (statusCode == HttpStatusCode.Unauthorized)
+            {
+                MarkDeviceRevoked(s.UserId!.Trim(), effectiveDeviceId!);
+                return new RecoveryCodeActionResult(false, null, strings.ToastReconnectBeforeRecoveryCode);
+            }
+
+            var fetchedCode = RecoveryCodeValidator.NormalizeUsableCode(profile?.RecoveryCode);
+            if (fetchedCode == null)
+            {
+                return new RecoveryCodeActionResult(false, null, strings.ToastConnectionCodeLoadFailed);
+            }
+
+            var updated = UpdateSettings(cur => cur with
+            {
+                RecoveryCode = fetchedCode,
+                RecoveryCodeIssuedAt = profile!.RecoveryCodeIssuedAt ?? cur.RecoveryCodeIssuedAt
+            });
+            PersistVaultFromSettings(updated);
+            return new RecoveryCodeActionResult(true, fetchedCode, strings.ToastConnectionCodeReady);
+        }
+
+        await EnsureRegisteredAsync(ct).ConfigureAwait(false);
+        if (IsVaultReadDeferred)
+        {
+            return new RecoveryCodeActionResult(false, null, strings.ToastVaultVerifying);
+        }
+
+        s = _db.LoadSettings();
+        strings = OttlineStrings.ForLocale(s.Locale);
+        effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        if (!Guid.TryParse(s.UserId, out _) || string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            return new RecoveryCodeActionResult(false, null, strings.ToastConnectionCodeLoadFailed);
+        }
+
+        var registeredCode = RecoveryCodeValidator.NormalizeUsableCode(s.RecoveryCode);
+        if (registeredCode == null)
+        {
+            RefreshApiConfiguration(s);
+            var (profile, statusCode, _) = await _api.FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+            if (statusCode == HttpStatusCode.Unauthorized)
+            {
+                MarkDeviceRevoked(s.UserId!.Trim(), effectiveDeviceId!);
+                return new RecoveryCodeActionResult(false, null, strings.ToastReconnectBeforeRecoveryCode);
+            }
+
+            registeredCode = RecoveryCodeValidator.NormalizeUsableCode(profile?.RecoveryCode);
+            if (registeredCode == null)
+            {
+                return new RecoveryCodeActionResult(false, null, strings.ToastConnectionCodeLoadFailed);
+            }
+
+            s = UpdateSettings(cur => cur with
+            {
+                RecoveryCode = registeredCode,
+                RecoveryCodeIssuedAt = profile!.RecoveryCodeIssuedAt ?? cur.RecoveryCodeIssuedAt
+            });
+        }
+
+        PersistVaultFromSettings(s);
+        return new RecoveryCodeActionResult(true, registeredCode, strings.ToastConnectionCodeReady);
+    }
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(
+        Action<string> setClipboardText,
+        CancellationToken ct = default)
+    {
+        var ensured = await EnsureRecoveryCodeAsync(ct).ConfigureAwait(false);
+        if (!ensured.Success || string.IsNullOrWhiteSpace(ensured.Code))
+        {
+            return ensured;
+        }
+
+        var locale = _db.LoadSettings().Locale;
+        var (copied, copyToast) = OttlineActionFeedback.TryCopyConnectionCode(ensured.Code!, setClipboardText, locale);
+        if (copied)
+        {
+            MarkSingleDeviceRecoveryHintHandled();
+        }
+        return new RecoveryCodeActionResult(copied, copied ? ensured.Code : null, copyToast);
+    }
+
+    public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng,
+        CancellationToken ct = default)
+    {
+        var ensured = await EnsureRecoveryCodeAsync(ct).ConfigureAwait(false);
+        if (!ensured.Success || string.IsNullOrWhiteSpace(ensured.Code))
+        {
+            return ensured;
+        }
+
+        var targetPath = promptOutputPath();
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            return new RecoveryCodeActionResult(false, ensured.Code, null, DialogCancelled: true);
+        }
+
+        var verifiedSettings = _db.LoadSettings() with { RecoveryCode = ensured.Code! };
+        var (saved, saveToast) = OttlineActionFeedback.TrySaveRecoveryCard(
+            targetPath,
+            path => exportPng(verifiedSettings, path),
+            verifiedSettings.Locale
+        );
+        if (saved)
+        {
+            MarkSingleDeviceRecoveryHintHandled();
+        }
+        return new RecoveryCodeActionResult(saved, saved ? ensured.Code : null, saveToast);
     }
 
     public async Task<IReadOnlyList<LinkedDevice>> RefreshLinkedDevicesAsync(CancellationToken ct = default)

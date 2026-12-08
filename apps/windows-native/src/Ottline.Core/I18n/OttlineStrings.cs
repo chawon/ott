@@ -677,6 +677,15 @@ public sealed record OttlineStrings(
     public string ToastConnectionCodeReady => IsEn
         ? "Your record connection code is ready."
         : "기록 연결 코드가 준비되었어요.";
+    public string RecoveryCodePendingPlaceholder => IsEn
+        ? "Connect to load your code"
+        : "연결 후 코드가 표시돼요";
+    public string ToastConnectionCodeLoadFailed => IsEn
+        ? "Could not load your record connection code. Check your connection and try again."
+        : "기록 연결 코드를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.";
+    public string ToastReconnectBeforeRecoveryCode => IsEn
+        ? "This device was unlinked. Reconnect first, then check your code."
+        : "이 기기의 연결이 해제되었어요. 다시 연결한 뒤 코드를 확인해 주세요.";
     public string ToastVaultVerifying => IsEn
         ? "Verifying the connection info saved on this PC. Please try again in a moment."
         : "이 PC에 보관된 연결 정보를 확인하고 있어요. 잠시 뒤 다시 시도해 주세요.";

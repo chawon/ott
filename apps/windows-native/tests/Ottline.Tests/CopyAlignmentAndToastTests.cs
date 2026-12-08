@@ -1,9 +1,14 @@
+using System.Net;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Ottline.Core.Data;
 using Ottline.Core.Domain;
 using Ottline.Core.I18n;
+using Ottline.Core.Local;
 using Ottline.Core.Models;
+using Ottline.Core.Remote;
 using Xunit;
 
 namespace Ottline.Tests;
@@ -45,13 +50,19 @@ public sealed class CopyAlignmentAndToastTests
         Assert.Equal(expectedFailureToast, failToast);
         Assert.DoesNotContain(rawCode, failToast, StringComparison.OrdinalIgnoreCase);
 
-        var (emptyOk, emptyToast) = OttlineActionFeedback.TryCopyConnectionCode(
-            "   ",
-            _ => { },
-            locale
-        );
-        Assert.False(emptyOk);
-        Assert.Equal(expectedFailureToast, emptyToast);
+        var expectedLoadFailed = OttlineStrings.ForLocale(locale).ToastConnectionCodeLoadFailed;
+        foreach (var badCode in new[] { "   ", "OTTL-WIN2-NATIVE", "OTTL-LOCAL-SYNC" })
+        {
+            var touched = false;
+            var (badOk, badToast) = OttlineActionFeedback.TryCopyConnectionCode(
+                badCode,
+                _ => touched = true,
+                locale
+            );
+            Assert.False(badOk);
+            Assert.False(touched);
+            Assert.Equal(expectedLoadFailed, badToast);
+        }
     }
 
     [Theory]
@@ -403,6 +414,312 @@ public sealed class CopyAlignmentAndToastTests
         var csv = CsvExporter.ExportLogsToCsv(Array.Empty<WatchLog>());
         var firstLine = csv.TrimStart('\uFEFF').Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
         Assert.Equal("WatchedOn,Title,Type,Status,Feeling,Platform,Place,Occasion,Season,Episode,Note,Spoiler,Revision", firstLine);
+    }
+
+    [Theory]
+    [InlineData("ko")]
+    [InlineData("en")]
+    public async Task ConnectedAccountWithoutCode_WhenProfileFetchFails_PreservesClipboardPngAndRecoveryHint(string locale)
+    {
+        var userId = "11111111-2222-4333-8444-555555555555";
+        var deviceId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+        var dbPath = CreateTempDbPath();
+        var isEn = locale == "en";
+        var expectedRetryToast = OttlineStrings.ForLocale(locale).ToastConnectionCodeLoadFailed;
+
+        var profileCallCount = 0;
+        var profileShouldFail = true;
+        var handler = new StubHttpHandler((req, body, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Post && path == "/api/sync/push")
+            {
+                using var doc = JsonDocument.Parse(body ?? "{}");
+                var accepted = doc.RootElement.GetProperty("changes").GetProperty("logs")
+                    .EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToList();
+                return Task.FromResult(JsonResponse(new { accepted, rejected = Array.Empty<object>(), serverTime = "2026-12-08T12:00:00.000Z" }));
+            }
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                return Task.FromResult(JsonResponse(new { serverTime = "2026-12-08T12:00:01.000Z", changes = new { titles = Array.Empty<object>(), logs = Array.Empty<object>() } }));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/auth/devices")
+            {
+                return Task.FromResult(JsonResponse(new { devices = new[] { new { id = deviceId, os = "Windows", browser = "App", isCurrent = true } } }));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/auth/profile")
+            {
+                profileCallCount++;
+                if (profileShouldFail)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                }
+                return Task.FromResult(JsonResponse(new { userId, pairingCode = "REAL7788" }));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        try
+        {
+            var vault = new InMemoryDeviceVaultStore();
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with
+            {
+                BaseUrl = "https://mock.ottline.test",
+                UserId = userId,
+                DeviceId = deviceId,
+                Locale = locale,
+                RecoveryCode = null
+            });
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+
+            // Sync once as single-device account while /api/auth/profile is failing (code stays null, hint becomes visible).
+            repo.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("Connected Film", TitleType.movie, 2025), LogStatus.DONE, null, "2026-12-08");
+            var (syncOk, _) = await repo.SyncAllAsync();
+            Assert.True(syncOk);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            // 1) Copy entrypoint while profile fetch fails: must NOT touch clipboard, must NOT show success/ready toast, must keep hint visible.
+            var clipboardValue = "KEEP-EXISTING-CLIPBOARD";
+            var clipboardCalls = 0;
+            var copyRes = await repo.CopyRecoveryCodeAsync(text =>
+            {
+                clipboardCalls++;
+                clipboardValue = text;
+            });
+            Assert.False(copyRes.Success);
+            Assert.Null(copyRes.Code);
+            Assert.Equal(expectedRetryToast, copyRes.ToastMessage);
+            Assert.NotEqual(OttlineStrings.ForLocale(locale).ToastConnectionCodeReady, copyRes.ToastMessage);
+            Assert.NotEqual(OttlineStrings.ForLocale(locale).ToastConnectionCodeCopied, copyRes.ToastMessage);
+            Assert.Equal(0, clipboardCalls);
+            Assert.Equal("KEEP-EXISTING-CLIPBOARD", clipboardValue);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+            AssertLocaleClean(copyRes.ToastMessage!, isEn);
+
+            // 2) Export recovery card PNG entrypoint while profile fetch fails: must NOT open save dialog, must NOT write PNG, must keep hint visible.
+            var dialogCalls = 0;
+            var exportCalls = 0;
+            var exportPath = Path.Combine(Path.GetTempPath(), $"ottline-should-not-exist-{Guid.NewGuid():N}.png");
+            var exportRes = await repo.ExportRecoveryCardAsync(
+                promptOutputPath: () =>
+                {
+                    dialogCalls++;
+                    return exportPath;
+                },
+                exportPng: (_, p) =>
+                {
+                    exportCalls++;
+                    File.WriteAllText(p, "should-not-be-written");
+                }
+            );
+            Assert.False(exportRes.Success);
+            Assert.Null(exportRes.Code);
+            Assert.Equal(expectedRetryToast, exportRes.ToastMessage);
+            Assert.Equal(0, dialogCalls);
+            Assert.Equal(0, exportCalls);
+            Assert.False(File.Exists(exportPath));
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+            AssertLocaleClean(exportRes.ToastMessage!, isEn);
+
+            // 3) Once /api/auth/profile recovers, cancelling the SaveFileDialog must preserve the hint,
+            //    then completing ExportRecoveryCardAsync writes PNG with the real server code and marks hint handled.
+            profileShouldFail = false;
+            var cancelRes = await repo.ExportRecoveryCardAsync(
+                promptOutputPath: () => null,
+                exportPng: (_, _) => exportCalls++
+            );
+            Assert.False(cancelRes.Success);
+            Assert.True(cancelRes.DialogCancelled);
+            Assert.Null(cancelRes.ToastMessage);
+            Assert.Equal("REAL7788", cancelRes.Code);
+            Assert.Equal(0, exportCalls);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            RecoveryCardCopyData? renderedCopy = null;
+            var recoveredExport = await repo.ExportRecoveryCardAsync(
+                promptOutputPath: () =>
+                {
+                    dialogCalls++;
+                    return exportPath;
+                },
+                exportPng: (settings, _) =>
+                {
+                    exportCalls++;
+                    renderedCopy = RecoveryCardCopy.Build(settings, "2026-12-08");
+                }
+            );
+            Assert.True(recoveredExport.Success);
+            Assert.Equal("REAL7788", recoveredExport.Code);
+            Assert.Equal(OttlineStrings.ForLocale(locale).FormatToastRecoveryCardSaved(Path.GetFileName(exportPath)), recoveredExport.ToastMessage);
+            Assert.Equal(1, dialogCalls);
+            Assert.Equal(1, exportCalls);
+            Assert.NotNull(renderedCopy);
+            Assert.Equal("REAL7788", renderedCopy!.CodeValue);
+            Assert.Equal("REAL7788", repo.GetSettings().RecoveryCode);
+            Assert.Equal("REAL7788", vault.RawRecord?.PairingCode);
+            Assert.False(repo.ShouldShowSingleDeviceRecoveryHint());
+            Assert.True(profileCallCount >= 3);
+
+            // 4) Subsequent CopyRecoveryCodeAsync uses the verified code without exposing it in the toast.
+            var recoveredCopy = await repo.CopyRecoveryCodeAsync(text =>
+            {
+                clipboardCalls++;
+                clipboardValue = text;
+            });
+            Assert.True(recoveredCopy.Success);
+            Assert.Equal("REAL7788", recoveredCopy.Code);
+            Assert.Equal("REAL7788", clipboardValue);
+            Assert.Equal(1, clipboardCalls);
+            Assert.Equal(OttlineStrings.ForLocale(locale).ToastConnectionCodeCopied, recoveredCopy.ToastMessage);
+            Assert.DoesNotContain("REAL7788", recoveredCopy.ToastMessage!, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("ko")]
+    [InlineData("en")]
+    public async Task ConnectedAccountWithCachedValidCode_CopiesAndExportsOfflineWithoutProfileRequest(string locale)
+    {
+        var userId = "22222222-3333-4444-8555-666666666666";
+        var deviceId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+        var dbPath = CreateTempDbPath();
+        var profileCalls = 0;
+
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Get && path == "/api/auth/profile")
+            {
+                profileCalls++;
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        });
+
+        try
+        {
+            var vault = new InMemoryDeviceVaultStore();
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with
+            {
+                BaseUrl = "https://mock.ottline.test",
+                UserId = userId,
+                DeviceId = deviceId,
+                Locale = locale,
+                RecoveryCode = "CACH1234"
+            });
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+
+            string? copiedCode = null;
+            var copyRes = await repo.CopyRecoveryCodeAsync(c => copiedCode = c);
+            Assert.True(copyRes.Success);
+            Assert.Equal("CACH1234", copyRes.Code);
+            Assert.Equal("CACH1234", copiedCode);
+            Assert.Equal(OttlineStrings.ForLocale(locale).ToastConnectionCodeCopied, copyRes.ToastMessage);
+            Assert.DoesNotContain("CACH1234", copyRes.ToastMessage!, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, profileCalls);
+
+            RecoveryCardCopyData? exportedCopy = null;
+            var exportRes = await repo.ExportRecoveryCardAsync(
+                promptOutputPath: () => @"C:\Exports\ottline-recovery-card-2026-12-08.png",
+                exportPng: (settings, _) => exportedCopy = RecoveryCardCopy.Build(settings, "2026-12-08")
+            );
+            Assert.True(exportRes.Success);
+            Assert.Equal("CACH1234", exportRes.Code);
+            Assert.NotNull(exportedCopy);
+            Assert.Equal("CACH1234", exportedCopy!.CodeValue);
+            Assert.Equal(OttlineStrings.ForLocale(locale).FormatToastRecoveryCardSaved("ottline-recovery-card-2026-12-08.png"), exportRes.ToastMessage);
+            Assert.Equal(0, profileCalls);
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task UnconnectedOfflineAndPlaceholderRecoveryCode_NeverFabricateOrExportFakeCode()
+    {
+        var dbPath = CreateTempDbPath();
+        var handler = new StubHttpHandler((_, _, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+
+        try
+        {
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with
+            {
+                BaseUrl = "https://mock.ottline.test",
+                UserId = null,
+                DeviceId = string.Empty,
+                Locale = "en",
+                RecoveryCode = null
+            });
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), new InMemoryDeviceVaultStore());
+
+            var clipboardCalls = 0;
+            var copyRes = await repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            Assert.False(copyRes.Success);
+            Assert.Null(copyRes.Code);
+            Assert.Equal(0, clipboardCalls);
+            Assert.Equal(OttlineStrings.English.ToastConnectionCodeLoadFailed, copyRes.ToastMessage);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+
+            foreach (var bad in new string?[] { null, "", "   ", "OTTL-WIN2-NATIVE", "OTTL-LOCAL-SYNC" })
+            {
+                var badSettings = new LocalSettings(Locale: "ko", DisplayName: "Demo", RecoveryCode: bad);
+                Assert.Throws<InvalidOperationException>(() => RecoveryCardCopy.Build(badSettings, "2026-12-08"));
+            }
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    private sealed class StubHttpHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, string?, CancellationToken, Task<HttpResponseMessage>> _fn;
+
+        public StubHttpHandler(Func<HttpRequestMessage, string?, CancellationToken, Task<HttpResponseMessage>> fn) => _fn = fn;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content != null
+                ? await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
+                : null;
+            return await _fn(request, body, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static HttpResponseMessage JsonResponse(object payload, HttpStatusCode statusCode = HttpStatusCode.OK) =>
+        new(statusCode)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+
+    private static string CreateTempDbPath() =>
+        Path.Combine(Path.GetTempPath(), $"ottline-copy-test-{Guid.NewGuid():N}.db");
+
+    private static void CleanupDb(string dbPath)
+    {
+        foreach (var candidate in new[] { dbPath, $"{dbPath}-wal", $"{dbPath}-shm" })
+        {
+            try
+            {
+                if (File.Exists(candidate)) File.Delete(candidate);
+            }
+            catch
+            {
+                // Ignore temp cleanup lock
+            }
+        }
     }
 
     private static void AssertLocaleClean(string text, bool isEn)

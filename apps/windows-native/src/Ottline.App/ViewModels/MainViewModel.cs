@@ -1885,7 +1885,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsEnglishLocale ? _personalReport.RhythmSummaryEn : _personalReport.RhythmSummaryKo;
 
     public string DisplayRecoveryCode =>
-        string.IsNullOrWhiteSpace(_settings.RecoveryCode) ? "OTTL-WIN2-NATIVE" : _settings.RecoveryCode!;
+        RecoveryCodeValidator.NormalizeUsableCode(_settings.RecoveryCode) ?? _strings.RecoveryCodePendingPlaceholder;
 
     public string PairCodeInput
     {
@@ -3705,53 +3705,39 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ));
     }
 
-    public async Task IssueOrRefreshRecoveryCodeAsync()
+    public async Task<RecoveryCodeActionResult> IssueOrRefreshRecoveryCodeAsync()
     {
-        if (_repo.IsRevokedReconnectPending)
-        {
-            return;
-        }
-
-        _settings = _repo.GetSettings();
-        if (HasConnectedServerAccount)
-        {
-            if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
-            {
-                var (profile, _, _) = await _repo.Api.FetchProfileWithStatusAsync();
-                if (profile != null && !string.IsNullOrWhiteSpace(profile.RecoveryCode))
-                {
-                    _repo.UpdateSettings(s => s with
-                    {
-                        RecoveryCode = profile.RecoveryCode.Trim(),
-                        RecoveryCodeIssuedAt = profile.RecoveryCodeIssuedAt ?? s.RecoveryCodeIssuedAt
-                    });
-                }
-            }
-            _repo.SyncVaultFromCurrentSettings();
-            RefreshLocalState();
-            ShowToast(_strings.ToastConnectionCodeReady);
-            return;
-        }
-
-        await _repo.EnsureRegisteredAsync();
-        _settings = _repo.GetSettings();
-        if (_repo.IsVaultReadDeferred)
-        {
-            RefreshLocalState();
-            ShowToast(_strings.ToastVaultVerifying);
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(_settings.RecoveryCode) && !HasConnectedServerAccount)
-        {
-            var localCode = $"OTTL-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
-            _repo.UpdateSettings(s => s with
-            {
-                RecoveryCode = localCode,
-                RecoveryCodeIssuedAt = DateTimeOffset.UtcNow.ToString("O")
-            });
-        }
+        var result = await _repo.EnsureRecoveryCodeAsync();
         RefreshLocalState();
-        ShowToast(_strings.ToastConnectionCodeReady);
+        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+        {
+            ShowToast(result.ToastMessage!);
+        }
+        return result;
+    }
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Action<string> setClipboardText)
+    {
+        var result = await _repo.CopyRecoveryCodeAsync(setClipboardText);
+        RefreshLocalState();
+        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+        {
+            ShowToast(result.ToastMessage!);
+        }
+        return result;
+    }
+
+    public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng)
+    {
+        var result = await _repo.ExportRecoveryCardAsync(promptOutputPath, exportPng);
+        RefreshLocalState();
+        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+        {
+            ShowToast(result.ToastMessage!);
+        }
+        return result;
     }
 
     public async Task PreviewPairCodeAsync()
