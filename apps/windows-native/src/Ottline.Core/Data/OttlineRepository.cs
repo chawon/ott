@@ -2060,9 +2060,11 @@ public sealed class OttlineRepository : IDisposable
             {
                 if (initialPending.Count > 0)
                 {
-                    return (false, $"오프라인 보관 중 (대기 {initialPending.Count}건)");
+                    return (false, isEn
+                        ? $"Kept on this device ({initialPending.Count} pending)"
+                        : $"오프라인 보관 중 (대기 {initialPending.Count}건)");
                 }
-                return (true, "로컬 우선 모드");
+                return (true, isEn ? "Kept on this device" : "이 기기에 보관 중");
             }
 
             var userId = settings.UserId!.Trim();
@@ -2087,7 +2089,7 @@ public sealed class OttlineRepository : IDisposable
                 }
                 catch
                 {
-                    return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                    return (false, isEn ? "Kept on this device (offline)" : "이 기기에 보관 중 (오프라인)");
                 }
             }
 
@@ -2212,7 +2214,9 @@ public sealed class OttlineRepository : IDisposable
                             _db.IncrementOutboxRetry(evt.Id, ex.Message);
                             _db.UpdateLogSyncState(normalizedLog.Id, "failed");
                         }
-                        return (false, $"오프라인 보관 중 (대기 {pushPairs.Count}건)");
+                        return (false, isEn
+                            ? $"Kept on this device ({pushPairs.Count} pending)"
+                            : $"오프라인 보관 중 (대기 {pushPairs.Count}건)");
                     }
                 }
             }
@@ -2272,7 +2276,9 @@ public sealed class OttlineRepository : IDisposable
                 if (hadUnresolvedStale)
                 {
                     var unresolvedCount = _db.GetPendingOutbox().Count;
-                    return (false, $"충돌 기록 서버 확인 대기 중 (대기 {unresolvedCount}건)");
+                    return (false, isEn
+                        ? $"Waiting to confirm updated records ({unresolvedCount} pending)"
+                        : $"충돌 기록 서버 확인 대기 중 (대기 {unresolvedCount}건)");
                 }
 
                 var nonLogOk = await ReplayNonLogOutboxEventsAsync(discussionEvents, reactionEvents, ct).ConfigureAwait(false);
@@ -2347,7 +2353,9 @@ public sealed class OttlineRepository : IDisposable
                     {
                         if (!allEditsSynced)
                         {
-                            return (false, $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+                            return (false, isEn
+                                ? $"Some records are waiting to retry ({remainingCount} pending)"
+                                : $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
                         }
                         return (false, isEn ? "Waiting to confirm sync timestamp" : "동기화 기준 시각 확인 대기 중");
                     }
@@ -2357,7 +2365,10 @@ public sealed class OttlineRepository : IDisposable
                     {
                         _db.SetAppSetting(recoveryKey, nowIso);
                     }
-                    return (true, $"동기화 완료 (반영 {pushedCount + pullRes.UpsertedLogs.Count}건)");
+                    var totalApplied = pushedCount + pullRes.UpsertedLogs.Count;
+                    return (true, isEn
+                        ? $"Synced ({totalApplied} updated)"
+                        : $"동기화 완료 (반영 {totalApplied}건)");
                 }
 
                 if (hasValidServerTime && stalePendingPullPairs.Count > 0)
@@ -2393,10 +2404,15 @@ public sealed class OttlineRepository : IDisposable
                     {
                         _db.SetAppSetting(recoveryKey, nowIso);
                     }
-                    return (true, $"동기화 완료 (반영 {pushedCount + pullRes.UpsertedLogs.Count}건)");
+                    var totalApplied = pushedCount + pullRes.UpsertedLogs.Count;
+                    return (true, isEn
+                        ? $"Synced ({totalApplied} updated)"
+                        : $"동기화 완료 (반영 {totalApplied}건)");
                 }
 
-                return (false, $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+                return (false, isEn
+                    ? $"Some records are waiting to retry ({remainingCount} pending)"
+                    : $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
             }
             catch (OttlineUnauthorizedException)
             {
@@ -2407,13 +2423,18 @@ public sealed class OttlineRepository : IDisposable
             {
                 if (stalePendingPullPairs.Count > 0 || persistedForceFullPull || isReconnectPendingSync)
                 {
-                    return (false, $"충돌 해소 재시도 대기 중 (대기 {_db.GetPendingOutbox().Count}건)");
+                    var pendingNow = _db.GetPendingOutbox().Count;
+                    return (false, isEn
+                        ? $"Waiting to retry conflicted records ({pendingNow} pending)"
+                        : $"충돌 해소 재시도 대기 중 (대기 {pendingNow}건)");
                 }
                 if (pushedCount > 0 && !hadPushFailure)
                 {
-                    return (true, $"업로드 완료 ({pushedCount}건)");
+                    return (true, isEn
+                        ? $"Uploaded ({pushedCount})"
+                        : $"업로드 완료 ({pushedCount}건)");
                 }
-                return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                return (false, isEn ? "Kept on this device (offline)" : "이 기기에 보관 중 (오프라인)");
             }
         }
         finally
@@ -2492,7 +2513,7 @@ public sealed class OttlineRepository : IDisposable
 
                         return (true, mergedSyncOk
                             ? (isEn ? "Connected and merged your previous records." : "기존 기록과 현재 기기 기록을 연결했어요.")
-                            : (isEn ? $"Account connected ({mergedSyncMsg})" : $"연동 정보가 저장되었습니다 ({mergedSyncMsg})"));
+                            : (isEn ? $"Connection saved ({mergedSyncMsg})" : $"연결 정보를 저장했어요 ({mergedSyncMsg})"));
                     }
                 }
                 catch
@@ -2538,7 +2559,7 @@ public sealed class OttlineRepository : IDisposable
 
             return (true, directSyncOk
                 ? (isEn ? "Connected your previous records to Windows." : "기존 기록이 Windows 앱으로 자동 연결되었어요.")
-                : (isEn ? $"Account connected ({directSyncMsg})" : $"기존 계정이 연결되었습니다 ({directSyncMsg})"));
+                : (isEn ? $"Account connected ({directSyncMsg})" : $"기존 계정을 연결했어요 ({directSyncMsg})"));
         }
 
         if (!string.IsNullOrWhiteSpace(handoff.HandoffToken))
@@ -2599,8 +2620,8 @@ public sealed class OttlineRepository : IDisposable
         }, ct).ConfigureAwait(false);
 
         return (true, syncOk
-            ? (isEn ? "Connected your existing web/PWA account to Windows." : "기존 웹/PWA 계정이 Windows 네이티브 앱에 연동되었습니다.")
-            : (isEn ? $"Connection saved ({syncMsg})" : $"연동 정보가 저장되었습니다 ({syncMsg})"));
+            ? (isEn ? "Connected your existing web/PWA account to Windows." : "기존 웹/PWA 계정을 Windows 앱에 연결했어요.")
+            : (isEn ? $"Connection saved ({syncMsg})" : $"연결 정보를 저장했어요 ({syncMsg})"));
     }
 
     public int ImportNetflixCsv(string csvContent)

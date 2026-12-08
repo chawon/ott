@@ -10,6 +10,7 @@ using Ottline.App.Services;
 using Ottline.App.Theme;
 using Ottline.App.ViewModels;
 using Ottline.Core.Domain;
+using Ottline.Core.I18n;
 using Ottline.Core.Models;
 
 namespace Ottline.App;
@@ -464,9 +465,7 @@ public partial class MainWindow : Window
             e.Cancel = true;
             Hide();
             DesktopIntegrationService.TrimProcessMemory(emptyWorkingSet: true);
-            _vm.ShowToast(_vm.IsEnglishLocale
-                ? "ottline is still running in the system tray."
-                : "ottline이 시스템 트레이에서 계속 실행됩니다.");
+            _vm.ShowToast(_vm.Strings.ToastMinimizedToTray);
             return;
         }
 
@@ -695,15 +694,20 @@ public partial class MainWindow : Window
     {
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "타임라인 기록 CSV 내보내기",
-            Filter = "CSV 파일 (*.csv)|*.csv",
+            Title = _vm.Strings.DialogExportTimelineCsvTitle,
+            Filter = _vm.Strings.DialogCsvFileFilter,
             FileName = $"ottline-timeline-{RecordDate.TodayDate()}.csv"
         };
         if (sfd.ShowDialog(this) == true)
         {
             var csv = CsvExporter.ExportLogsToCsv(_vm.Repository.GetAllLogs());
-            File.WriteAllText(sfd.FileName, csv);
-            _vm.ShowToast($"CSV 파일이 저장되었습니다: {Path.GetFileName(sfd.FileName)}");
+            var (_, toast) = OttlineActionFeedback.TrySaveCsv(
+                sfd.FileName,
+                csv,
+                (path, content) => File.WriteAllText(path, content),
+                _vm.Settings.Locale
+            );
+            _vm.ShowToast(toast);
         }
     }
 
@@ -811,20 +815,16 @@ public partial class MainWindow : Window
     private async void CopyRecoveryCode_Click(object sender, RoutedEventArgs e)
     {
         await _vm.IssueOrRefreshRecoveryCodeAsync();
-        try
+        var (ok, toast) = OttlineActionFeedback.TryCopyConnectionCode(
+            _vm.DisplayRecoveryCode,
+            System.Windows.Clipboard.SetText,
+            _vm.Settings.Locale
+        );
+        if (ok)
         {
-            System.Windows.Clipboard.SetText(_vm.DisplayRecoveryCode);
             _vm.MarkRecoveryCardSaved();
-            _vm.ShowToast(_vm.IsEnglishLocale
-                ? "Connection code copied to clipboard."
-                : "기록 연결 코드가 클립보드에 복사되었어요.");
         }
-        catch
-        {
-            _vm.ShowToast(_vm.IsEnglishLocale
-                ? "Could not copy the connection code."
-                : "기록 연결 코드를 복사하지 못했어요.");
-        }
+        _vm.ShowToast(toast);
     }
 
     private async void ExportRecoveryCard_Click(object sender, RoutedEventArgs e)
@@ -832,17 +832,22 @@ public partial class MainWindow : Window
         await _vm.IssueOrRefreshRecoveryCodeAsync();
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "ottline 복구 카드 PNG 저장",
-            Filter = "PNG 이미지 (*.png)|*.png",
+            Title = _vm.Strings.DialogExportRecoveryCardTitle,
+            Filter = _vm.Strings.DialogPngFileFilter,
             FileName = $"ottline-recovery-card-{RecordDate.TodayDate()}.png"
         };
         if (sfd.ShowDialog(this) == true)
         {
-            CardImageExporter.ExportRecoveryCardPng(_vm.Settings, sfd.FileName);
-            _vm.MarkRecoveryCardSaved();
-            _vm.ShowToast(_vm.IsEnglishLocale
-                ? $"Saved recovery card PNG: {Path.GetFileName(sfd.FileName)}"
-                : $"보관 카드 PNG가 저장되었어요: {Path.GetFileName(sfd.FileName)}");
+            var (ok, toast) = OttlineActionFeedback.TrySaveRecoveryCard(
+                sfd.FileName,
+                path => CardImageExporter.ExportRecoveryCardPng(_vm.Settings, path),
+                _vm.Settings.Locale
+            );
+            if (ok)
+            {
+                _vm.MarkRecoveryCardSaved();
+            }
+            _vm.ShowToast(toast);
         }
     }
 
@@ -880,14 +885,23 @@ public partial class MainWindow : Window
     {
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "ottline 9:16 리캡 카드 PNG 저장",
-            Filter = "PNG 이미지 (*.png)|*.png",
+            Title = _vm.Strings.DialogExportRecapCardTitle,
+            Filter = _vm.Strings.DialogPngFileFilter,
             FileName = $"ottline-recap-9x16-{RecordDate.TodayDate()}.png"
         };
         if (sfd.ShowDialog(this) == true)
         {
-            CardImageExporter.ExportRecapCardPng(_vm.PersonalReport, _vm.Settings, "올해의 온기", sfd.FileName);
-            _vm.ShowToast($"9:16 리캡 카드 PNG가 저장되었습니다: {Path.GetFileName(sfd.FileName)}");
+            var (_, toast) = OttlineActionFeedback.TrySaveRecapCard(
+                sfd.FileName,
+                path => CardImageExporter.ExportRecapCardPng(
+                    _vm.PersonalReport,
+                    _vm.Settings,
+                    _vm.Strings.RecapCardDefaultPeriodLabel,
+                    path
+                ),
+                _vm.Settings.Locale
+            );
+            _vm.ShowToast(toast);
         }
     }
 
@@ -906,7 +920,7 @@ public partial class MainWindow : Window
     private void TestWatchReminder_Click(object sender, RoutedEventArgs e)
     {
         _desktop.ShowWatchReminderNotification("Netflix", _vm.Settings.Locale, 25);
-        _vm.ShowToast("Windows 데스크톱 OTT 시청 종료 알림 테스트를 발송했습니다.");
+        _vm.ShowToast(_vm.Strings.ToastWatchReminderTestSent);
     }
 
     private void WidgetPreviewHero_Click(object sender, MouseButtonEventArgs e)
@@ -944,15 +958,21 @@ public partial class MainWindow : Window
     {
         var ofd = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Netflix ViewingActivity.csv 선택",
-            Filter = "CSV 파일 (*.csv)|*.csv|모든 파일 (*.*)|*.*"
+            Title = _vm.Strings.DialogImportNetflixCsvTitle,
+            Filter = _vm.Strings.DialogAllFilesFilter
         };
         if (ofd.ShowDialog(this) == true)
         {
-            var content = File.ReadAllText(ofd.FileName);
-            var count = _vm.Repository.ImportNetflixCsv(content);
-            _vm.RefreshLocalState();
-            _vm.ShowToast($"넷플릭스 시청 기록 {count}건을 타임라인으로 가져왔습니다.");
+            var (ok, _, toast) = OttlineActionFeedback.TryImportNetflixCsv(
+                ofd.FileName,
+                path => _vm.Repository.ImportNetflixCsv(File.ReadAllText(path)),
+                _vm.Settings.Locale
+            );
+            if (ok)
+            {
+                _vm.RefreshLocalState();
+            }
+            _vm.ShowToast(toast);
         }
     }
 
@@ -1144,7 +1164,7 @@ public partial class MainWindow : Window
         );
         if (!opened)
         {
-            _vm.ShowToast("클립보드에 공유 카드가 복사되었습니다. 원하는 곳에 붙여넣기(Ctrl+V) 해보세요.");
+            _vm.ShowToast(_vm.Strings.ToastShareCardCopiedWithPasteHint);
         }
     }
 
@@ -1153,16 +1173,15 @@ public partial class MainWindow : Window
         var log = _vm.ShareSheetLog;
         if (log == null) return;
 
-        try
-        {
-            var bmp = CardImageExporter.RenderShareCardBitmap(log, _vm.Settings, _vm.CurrentShareCardOptions, _vm.Settings.Locale);
-            System.Windows.Clipboard.SetImage(bmp);
-            _vm.ShowToast("클립보드에 공유 카드 이미지가 복사되었습니다 (Ctrl+V).");
-        }
-        catch
-        {
-            _vm.ShowToast("클립보드 복사에 실패했습니다.");
-        }
+        var (_, toast) = OttlineActionFeedback.TryCopyShareCard(
+            () =>
+            {
+                var bmp = CardImageExporter.RenderShareCardBitmap(log, _vm.Settings, _vm.CurrentShareCardOptions, _vm.Settings.Locale);
+                System.Windows.Clipboard.SetImage(bmp);
+            },
+            _vm.Settings.Locale
+        );
+        _vm.ShowToast(toast);
     }
 
     private void ShareSheetSavePng_Click(object sender, RoutedEventArgs e)
@@ -1174,14 +1193,18 @@ public partial class MainWindow : Window
         var suffix = string.Equals(_vm.ShareFormat, "feed", StringComparison.OrdinalIgnoreCase) ? "feed" : "story";
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "그날의 온기 공유 카드 PNG 저장",
-            Filter = "PNG 이미지 (*.png)|*.png",
+            Title = _vm.Strings.DialogExportShareCardTitle,
+            Filter = _vm.Strings.DialogPngFileFilter,
             FileName = $"ott-{safeTitle}-{suffix}.png"
         };
         if (sfd.ShowDialog(this) == true)
         {
-            CardImageExporter.ExportShareCardPng(log, sfd.FileName, _vm.Settings.Locale, _vm.Settings, _vm.CurrentShareCardOptions);
-            _vm.ShowToast($"공유 카드 PNG가 저장되었습니다: {Path.GetFileName(sfd.FileName)}");
+            var (_, toast) = OttlineActionFeedback.TrySaveShareCard(
+                sfd.FileName,
+                path => CardImageExporter.ExportShareCardPng(log, path, _vm.Settings.Locale, _vm.Settings, _vm.CurrentShareCardOptions),
+                _vm.Settings.Locale
+            );
+            _vm.ShowToast(toast);
         }
     }
 }

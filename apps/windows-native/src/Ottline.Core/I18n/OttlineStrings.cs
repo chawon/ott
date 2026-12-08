@@ -1,3 +1,5 @@
+using Ottline.Core.Models;
+
 namespace Ottline.Core.I18n;
 
 public sealed record OttlineStrings(
@@ -171,7 +173,7 @@ public sealed record OttlineStrings(
         : "서두르지 않아도 괜찮아요. 남기고 싶은 순간에 다시 만나요.";
     public string HomePublicEyebrow => IsEn ? "TOGETHER" : "함께";
     public string HomePublicTitle => IsEn ? "Stories to share" : "함께 만나는 이야기";
-    public string HomePublicViewAllLink => IsEn ? "View All →" : "전체 보기 →";
+    public string HomePublicViewAllLink => IsEn ? "View all →" : "전체 보기 →";
     public string HomePublicItemAction => IsEn ? "Open →" : "이야기 →";
     public string WatchBannerRecordNow => IsEn ? "Leave a record" : "기록 남기기";
     public string CommonClose => IsEn ? "Close" : "닫기";
@@ -182,11 +184,11 @@ public sealed record OttlineStrings(
         ? "What you watch and read, kept on your timeline."
         : "보고 읽은 순간을 나의 타임라인에.";
     public string FooterGuidesLink => IsEn ? "Recording guides" : "기록 가이드";
-    public string FooterAboutLink => IsEn ? "About Service" : "서비스 소개";
+    public string FooterAboutLink => IsEn ? "About ottline" : "서비스 소개";
     public string FooterFaqLink => IsEn ? "FAQ" : "자주 묻는 질문";
-    public string FooterPrivacyLink => IsEn ? "Privacy Policy" : "개인정보처리방침";
+    public string FooterPrivacyLink => IsEn ? "Privacy policy" : "개인정보처리방침";
     public string FooterFeedbackLink => IsEn ? "Contact" : "문의하기";
-    public string FooterReportLink => IsEn ? "My Usage Report" : "내 이용 리포트";
+    public string FooterReportLink => IsEn ? "My usage report" : "내 이용 리포트";
     public string FooterBookshelfLink => IsEn ? "Open my bookshelf" : "서가 보기";
     public string InfoBackButton => IsEn ? "← Back" : "← 돌아가기";
     public string InfoCurrentPlatformBadge => IsEn ? "Current app" : "현재 앱";
@@ -194,10 +196,10 @@ public sealed record OttlineStrings(
     // Timeline View (app/[locale]/timeline/page.tsx + FiltersBar.tsx + LogCard.tsx)
     public string TimelineEyebrow => IsEn ? "THE STORIES YOU KEPT" : "남겨둔 이야기";
     public string TimelinePageSubtitle => IsEn
-        ? "Everything you’ve watched, in chronological order"
-        : "내가 본 것들이 시간 순서로 모여요";
+        ? "What you watched and read, in chronological order"
+        : "보고 읽은 기록이 시간 순서로 모여요";
     public string TimelineExportCsvAction => IsEn ? "⬇ Export CSV" : "⬇ CSV 다운로드";
-    public string TimelineShortcutReport => IsEn ? "📊 My Usage Report →" : "📊 내 이용 리포트 →";
+    public string TimelineShortcutReport => IsEn ? "📊 My usage report →" : "📊 내 이용 리포트 →";
     public string TimelineShortcutBookshelf => IsEn ? "📖 Open my bookshelf →" : "📖 서가 보기 →";
     public string TimelineRecsTitle => IsEn
         ? "Future timeline"
@@ -256,13 +258,13 @@ public sealed record OttlineStrings(
     public string TimelineFilterOriginSatisfied => IsEn ? "Excellent / Life-changing" : "최고예요 / 인생책";
     public string TimelineFilterOriginNeutral => IsEn ? "Worth watching / Not bad" : "볼만해요 / 무난해요";
     public string TimelineFilterOriginDisappointed => IsEn ? "Disappointing" : "아쉬워요";
-    public string TimelineFilterOriginLog => IsEn ? "My Record" : "내 기록";
+    public string TimelineFilterOriginLog => IsEn ? "My record" : "내 기록";
     public string TimelineFilterOriginReaction => IsEn ? "From Together" : "함께 남긴 기록";
     public string TimelineMonthSortCaption => IsEn ? "By last recorded or updated" : "최근 기록·수정한 날 기준";
     public string TimelineRowOpenAction => IsEn ? "Open record →" : "기록 펼치기 →";
     public string TimelineRowPolishAction => IsEn ? "Edit this record" : "기록 수정하기";
     public string TimelineRowShareCardAction => IsEn ? "Create a share card" : "공유 카드 만들기";
-    public string TimelineRowShareTogetherAction => IsEn ? "Share to Together" : "함께 나누기";
+    public string TimelineRowShareTogetherAction => IsEn ? "Share in Together" : "함께 나누기";
     public string TimelineEmptyTitle => IsEn
         ? "No records yet. Start with one title you just watched or read."
         : "남겨둔 기록이 아직 없어요. 방금 본 작품 하나부터 차근차근 쌓아보세요.";
@@ -308,18 +310,18 @@ public sealed record OttlineStrings(
     public string TogetherSyncLogCheckbox => IsEn ? "Also keep on my timeline" : "내 타임라인에도 함께 남기기";
 
     // My Space View (app/[locale]/account/page.tsx + ProfileEditor.tsx)
-    public string MySpaceEyebrow => IsEn ? "MY SPACE" : "나의 공간";
+    public string MySpaceEyebrow => IsEn ? "MY SPACE" : "내 공간";
     public string MySpaceHeadingTitle => IsEn ? "Your records, wherever you are" : "어디서든, 나의 기록";
     public string MySpaceHeadingSubtitle => IsEn
         ? "A simple way to carry your records with you."
         : "계정을 외우는 대신, 내 기록을 이어가는 방법.";
     public string MySpaceTabProfileSync => IsEn ? "My space · Device connection" : "내 공간 · 기기 연결";
-    public string MySpaceTabReport => IsEn ? "📊 My Usage Report" : "📊 내 이용 리포트";
+    public string MySpaceTabReport => IsEn ? "📊 My usage report" : "📊 내 이용 리포트";
     public string MySpaceTabBookshelf => IsEn ? "📖 My bookshelf" : "📖 내 서가";
     public string MySpaceTabWatchReminder => IsEn ? "🖥 Watch reminder settings" : "🖥 시청 기록 알림 설정";
     public string MySpaceTabFeedback => IsEn ? "💬 My inbox" : "💬 내 문의함";
     public string MySpaceTabGuides => IsEn ? "📘 Recording guides" : "📘 기록 가이드";
-    public string MySpaceProfileLabel => IsEn ? "My profile" : "나의 프로필";
+    public string MySpaceProfileLabel => IsEn ? "My profile" : "내 프로필";
     public string MySpaceProfilePrivacyHint => IsEn
         ? "Your nickname and avatar appear only on your own screens."
         : "닉네임과 아바타는 내 화면에서만 보여요.";
@@ -332,8 +334,8 @@ public sealed record OttlineStrings(
     public string MySpaceContinueBody => IsEn
         ? "Enter this code in My space on another device to open the same records."
         : "다른 기기의 내 공간에서 이 코드를 입력하면 같은 기록을 열 수 있어요.";
-    public string MySpaceMyCodeLabel => IsEn ? "My record connection code" : "나의 기록 연결 코드";
-    public string MySpaceSaveRecoveryPngButton => IsEn ? "Save recovery card" : "보관 카드 저장";
+    public string MySpaceMyCodeLabel => IsEn ? "My record connection code" : "내 기록 연결 코드";
+    public string MySpaceSaveRecoveryPngButton => IsEn ? "Save recovery card" : "복구 카드 저장";
     public string MySpaceOtherDeviceTitle => IsEn ? "Have records on another device?" : "다른 기기에 기록이 있나요?";
     public string MySpaceOtherDeviceBody => IsEn
         ? "Find the code in My space on that device to bring your records here."
@@ -381,7 +383,7 @@ public sealed record OttlineStrings(
     public string DeleteAccountConfirmTitle => IsEn ? "Delete all server data" : "서버 데이터 전체 삭제";
     public string DeleteAccountConfirmBody => IsEn
         ? "This will permanently delete synced records, comments, inbox messages, analytics data, and all linked devices for this account. Local data on this device will also be cleared and cannot be undone. Continue?"
-        : "서버에 저장된 기록, 댓글, 문의, 분석 데이터와 연결된 모든 기기가 삭제됩니다. 이 기기의 로컬 데이터도 함께 초기화되며 되돌릴 수 없어요. 계속할까요?";
+        : "서버에 저장된 기록, 댓글, 문의, 분석 데이터와 연결된 모든 기기를 삭제해요. 이 기기의 로컬 데이터도 함께 초기화되며 되돌릴 수 없어요. 계속할까요?";
     public string DeleteAccountSuccessNotice => IsEn
         ? "Deleted your server account and cleared local data on this device."
         : "서버 계정과 이 기기의 로컬 데이터를 모두 삭제했어요.";
@@ -396,9 +398,9 @@ public sealed record OttlineStrings(
         : "서버에 연결된 계정이 없어요. 이 기기의 기록만 비우려면 로컬 데이터 초기화를 사용해 주세요.";
 
     // My Space Sub-views (Report, Bookshelf, Watch Reminder, Feedback, Guides)
-    public string ReportHeadingTitle => IsEn ? "My Usage Report" : "내 이용 리포트";
-    public string ReportTotalLabel => IsEn ? "Total Records" : "총 기록";
-    public string ReportVideoLabel => IsEn ? "Video (Movies/Series)" : "영상(영화/시리즈)";
+    public string ReportHeadingTitle => IsEn ? "My usage report" : "내 이용 리포트";
+    public string ReportTotalLabel => IsEn ? "Total records" : "총 기록";
+    public string ReportVideoLabel => IsEn ? "Video (movies/series)" : "영상(영화/시리즈)";
     public string ReportBookLabel => IsEn ? "Books" : "책";
     public string ReportSatisfiedLabel => IsEn ? "Excellent · Life-changing" : "최고예요 · 인생책";
     public string BookshelfHeadingTitle => IsEn
@@ -427,13 +429,13 @@ public sealed record OttlineStrings(
         : "창 닫기(X) 클릭 시 시스템 트레이에 보관";
     public string WatchPrefTestButton => IsEn ? "Test watch reminder" : "시청 기록 알림 테스트";
     public string WidgetSectionTitle => IsEn
-        ? "Windows 11 Official Widget (Win + W)"
+        ? "Windows 11 official widget (Win + W)"
         : "Windows 11 공식 위젯 (Win + W)";
     public string WidgetSectionSubtitle => IsEn
-        ? "Press Win + W to open the Widgets Board, click '+' at the top right, and pin ottline. Supports Small, Medium, and Large sizes."
-        : "키보드에서 Win + W를 눌러 위젯 보드를 열고 우측 상단 '+' 버튼에서 ottline을 고정해보세요. 소형·중형·대형 3가지 크기를 지원합니다.";
+        ? "Press Win + W to open the Widgets board, click '+' at the top right, and pin ottline. Supports small, medium, and large sizes."
+        : "키보드에서 Win + W를 눌러 위젯 보드를 열고 오른쪽 위 '+' 버튼에서 ottline을 고정해 보세요. 소형·중형·대형 3가지 크기를 지원해요.";
     public string WidgetPreviewLabel => IsEn ? "Live widget preview" : "실시간 위젯 미리보기";
-    public string WidgetBtnQuickRecord => IsEn ? "+ Quick Record" : "+ 빠른 기록";
+    public string WidgetBtnQuickRecord => IsEn ? "+ Quick record" : "+ 빠른 기록";
     public string WidgetBtnVideo => IsEn ? "Video" : "영상";
     public string WidgetBtnBook => IsEn ? "Book" : "책";
     public string WidgetBtnTimeline => IsEn ? "Timeline" : "타임라인";
@@ -467,7 +469,9 @@ public sealed record OttlineStrings(
     public string DetailWhenLabel => IsEn ? "When" : "언제";
     public string DetailPolishAction => IsEn ? "Edit this record" : "기록 수정하기";
     public string DetailShareCardAction => IsEn ? "Create a share card" : "공유 카드 만들기";
-    public string DetailToggleSpoilerAction => IsEn ? "Show / Hide spoiler" : "스포일러 보기/숨기기";
+    public string DetailToggleSpoilerAction => IsEn ? "Show or hide spoiler" : "스포일러 보기/숨기기";
+    public string DetailSpoilerBadgeText => IsEn ? "🔒 Contains spoilers" : "🔒 스포일러 포함";
+    public string DetailEmptyNoteText => IsEn ? "No note saved yet." : "아직 남겨둔 한 줄 메모가 없어요.";
     public string DetailHistoryHeading => IsEn
         ? "Record history"
         : "남겨온 기록";
@@ -477,8 +481,8 @@ public sealed record OttlineStrings(
     public string QuickFilterVideoLabel => IsEn ? "Video" : "영상";
     public string QuickFilterBookLabel => IsEn ? "Book" : "책";
     public string QuickSelectAction => IsEn ? "Select →" : "선택 →";
-    public string QuickManualAddVideo => IsEn ? "+ New Video" : "+ 새로운 비디오";
-    public string QuickManualAddBook => IsEn ? "+ New Book" : "+ 새로운 책";
+    public string QuickManualAddVideo => IsEn ? "+ New video" : "+ 새로운 영상";
+    public string QuickManualAddBook => IsEn ? "+ New book" : "+ 새로운 책";
     public string QuickChangeTitleButton => IsEn ? "Choose another title" : "다른 작품 찾기";
     public string QuickWarmthLabel => IsEn ? "How did it feel? (optional)" : "어떤 느낌으로 남았나요? (선택)";
     public string QuickStatusDoneBtn => IsEn ? "Watched / Read" : "봤어요 / 읽었어요";
@@ -559,11 +563,153 @@ public sealed record OttlineStrings(
     public string SingleDeviceHintEyebrow => IsEn ? "KEEP A BACKUP" : "기록 보관 안내";
     public string SingleDeviceHintTitle => IsEn
         ? "Save a recovery card in case you switch PCs or devices"
-        : "새 PC나 다른 기기에서도 이어볼 수 있도록 보관 카드를 남겨두세요";
+        : "새 PC나 다른 기기에서도 이어볼 수 있도록 복구 카드를 남겨두세요";
     public string SingleDeviceHintBody => IsEn
         ? "Reinstalling on this PC restores your timeline automatically, while a new PC or another OS uses your record connection code."
         : "같은 PC에서 앱을 다시 설치할 때는 자동으로 이어지지만, 새 PC나 다른 OS에서는 기록 연결 코드가 필요해요.";
     public string SingleDeviceHintDismissButton => IsEn ? "Not now" : "나중에";
+
+    // Localized Toasts, File Dialogs, Validation & Sync Feedback (#267)
+    public string SyncingStatusLabel => IsEn ? "Syncing…" : "동기화 중…";
+    public string ToastMinimizedToTray => IsEn
+        ? "ottline is still running in the system tray."
+        : "ottline이 시스템 트레이에서 계속 실행되고 있어요.";
+    public string DialogExportTimelineCsvTitle => IsEn ? "Export timeline CSV" : "타임라인 기록 CSV 내보내기";
+    public string DialogCsvFileFilter => IsEn ? "CSV files (*.csv)|*.csv" : "CSV 파일 (*.csv)|*.csv";
+    public string DialogAllFilesFilter => IsEn ? "CSV files (*.csv)|*.csv|All files (*.*)|*.*" : "CSV 파일 (*.csv)|*.csv|모든 파일 (*.*)|*.*";
+    public string FormatToastCsvSaved(string fileName) => IsEn
+        ? $"Saved CSV file: {fileName}"
+        : $"CSV 파일을 저장했어요: {fileName}";
+    public string ToastCsvSaveFailed => IsEn
+        ? "Could not save the CSV file. Please try again."
+        : "CSV 파일을 저장하지 못했어요. 다시 시도해 주세요.";
+    public string ToastConnectionCodeCopied => IsEn
+        ? "Copied connection code."
+        : "연결 코드를 복사했어요.";
+    public string ToastConnectionCodeCopyFailed => IsEn
+        ? "Could not copy the connection code. Please try again."
+        : "연결 코드를 복사하지 못했어요. 다시 시도해 주세요.";
+    public string DialogExportRecoveryCardTitle => IsEn ? "Save ottline recovery card PNG" : "ottline 복구 카드 PNG 저장";
+    public string DialogPngFileFilter => IsEn ? "PNG images (*.png)|*.png" : "PNG 이미지 (*.png)|*.png";
+    public string FormatToastRecoveryCardSaved(string fileName) => IsEn
+        ? $"Saved recovery card: {fileName}"
+        : $"복구 카드를 저장했어요: {fileName}";
+    public string ToastRecoveryCardSaveFailed => IsEn
+        ? "Could not save the recovery card. Please try again."
+        : "복구 카드를 저장하지 못했어요. 다시 시도해 주세요.";
+    public string DialogExportRecapCardTitle => IsEn ? "Save ottline 9:16 recap card PNG" : "ottline 9:16 리캡 카드 PNG 저장";
+    public string RecapCardDefaultPeriodLabel => IsEn ? "This year’s moments" : "올해의 온기";
+    public string FormatToastRecapCardSaved(string fileName) => IsEn
+        ? $"Saved 9:16 recap card: {fileName}"
+        : $"9:16 리캡 카드를 저장했어요: {fileName}";
+    public string ToastRecapCardSaveFailed => IsEn
+        ? "Could not save the recap card. Please try again."
+        : "리캡 카드를 저장하지 못했어요. 다시 시도해 주세요.";
+    public string ToastWatchReminderTestSent => IsEn
+        ? "Sent a test watch reminder notification."
+        : "시청 기록 알림 테스트를 보냈어요.";
+    public string DialogImportNetflixCsvTitle => IsEn ? "Choose Netflix ViewingActivity.csv" : "넷플릭스 ViewingActivity.csv 선택";
+    public string FormatToastNetflixImported(int count) => IsEn
+        ? $"Imported {count} Netflix {(count == 1 ? "record" : "records")} to your timeline."
+        : $"넷플릭스 시청 기록 {count}건을 타임라인으로 가져왔어요.";
+    public string ToastNetflixImportFailed => IsEn
+        ? "Could not import the Netflix CSV file. Check the file and try again."
+        : "넷플릭스 CSV 파일을 가져오지 못했어요. 파일을 확인한 뒤 다시 시도해 주세요.";
+    public string ToastShareCardCopiedWithPasteHint => IsEn
+        ? "Copied share card to clipboard. Paste it anywhere with Ctrl+V."
+        : "공유 카드를 클립보드에 복사했어요. 원하는 곳에 붙여넣기(Ctrl+V) 해보세요.";
+    public string ToastShareCardCopied => IsEn
+        ? "Copied share card image to clipboard (Ctrl+V)."
+        : "공유 카드 이미지를 클립보드에 복사했어요 (Ctrl+V).";
+    public string ToastClipboardCopyFailed => IsEn
+        ? "Could not copy to clipboard. Please try again."
+        : "클립보드에 복사하지 못했어요. 다시 시도해 주세요.";
+    public string DialogExportShareCardTitle => IsEn ? "Save share card PNG" : "공유 카드 PNG 저장";
+    public string FormatToastShareCardSaved(string fileName) => IsEn
+        ? $"Saved share card: {fileName}"
+        : $"공유 카드를 저장했어요: {fileName}";
+    public string ToastShareCardSaveFailed => IsEn
+        ? "Could not save the share card. Please try again."
+        : "공유 카드를 저장하지 못했어요. 다시 시도해 주세요.";
+    public string ToastEnterTitleName => IsEn
+        ? "Enter a title first."
+        : "작품 제목을 입력해 주세요.";
+    public string ToastInvalidDateFormat => IsEn
+        ? "Check the date format (YYYY-MM-DD or YYYY-MM)."
+        : "날짜 형식을 확인해 주세요 (YYYY-MM-DD 또는 YYYY-MM).";
+    public string ToastFutureDateNotAllowed => IsEn
+        ? "You can’t choose a future date. Pick today or an earlier date."
+        : "미래 날짜로는 기록할 수 없어요. 오늘이나 이전 날짜를 골라 주세요.";
+    public string ToastCheckingBrowserHandoff => IsEn
+        ? "Checking your browser timeline to connect automatically…"
+        : "브라우저에 남아 있는 기존 기록을 확인해 자동으로 연결할게요.";
+    public string FormatToastBrowserOpenFailed(string detail) => IsEn
+        ? $"Could not open your browser. Try entering your record connection code instead ({detail})."
+        : $"브라우저를 열지 못했어요. 기록 연결 코드로 이어받아 보세요 ({detail}).";
+    public string FormatToastThemeChanged(ThemeMode mode)
+    {
+        var label = mode switch
+        {
+            ThemeMode.SYSTEM => IsEn ? "System" : "시스템 설정",
+            ThemeMode.LIGHT => IsEn ? "Light" : "라이트 모드",
+            _ => IsEn ? "Dark" : "다크 모드"
+        };
+        return IsEn ? $"Theme: {label}" : $"테마: {label}";
+    }
+    public string ToastRecommendationExcluded => IsEn
+        ? "Hidden from your recommendations."
+        : "이 작품은 추천에서 빼두었어요.";
+    public string ToastDiscussionNotFound => IsEn
+        ? "Could not find that conversation. Refresh Together and try again."
+        : "해당 이야기를 찾지 못했어요. 목록을 새로고침한 뒤 다시 확인해 주세요.";
+    public string FormatToastReactionAddedToTimeline(string title, string statusLabel) => IsEn
+        ? $"Added '{title}' to your timeline ({statusLabel})."
+        : $"'{title}' 작품을 내 타임라인에 '{statusLabel}' 상태로 남겼어요.";
+    public string ToastEnterDiscussionBody => IsEn
+        ? "Write a line to share first."
+        : "함께 나눌 이야기를 먼저 입력해 주세요.";
+    public string ToastSharedInTogether => IsEn
+        ? "Shared in Together."
+        : "함께 나눴어요.";
+    public string ToastProfileSaved => IsEn
+        ? "Saved your profile."
+        : "내 프로필을 저장했어요.";
+    public string ToastConnectionCodeReady => IsEn
+        ? "Your record connection code is ready."
+        : "기록 연결 코드가 준비되었어요.";
+    public string ToastVaultVerifying => IsEn
+        ? "Verifying the connection info saved on this PC. Please try again in a moment."
+        : "이 PC에 보관된 연결 정보를 확인하고 있어요. 잠시 뒤 다시 시도해 주세요.";
+    public string ToastEnterConnectionCode => IsEn
+        ? "Enter a record connection code first."
+        : "기록 연결 코드를 입력해 주세요.";
+    public string ToastInvalidConnectionCode => IsEn
+        ? "Could not verify that connection code. Check the code and try again."
+        : "기록 연결 코드를 확인하지 못했어요. 코드를 다시 확인해 주세요.";
+    public string ToastDevicesConnectedAndMerged => IsEn
+        ? "Connected your device and merged your records."
+        : "기기를 연결하고 기록을 하나로 합쳤어요.";
+    public string ToastReconnectedTimeline => IsEn
+        ? "Reconnected this PC and restored your timeline."
+        : "이 기기를 다시 연결해 타임라인을 이어왔어요.";
+    public string ToastEnterFeedbackMessage => IsEn
+        ? "Enter a message before sending."
+        : "문의 내용을 입력해 주세요.";
+    public string ToastFeedbackSendFailed => IsEn
+        ? "Could not send your message. Check your connection and try again."
+        : "문의를 보내지 못했어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.";
+    public string ToastFeedbackSent => IsEn
+        ? "Message sent. Replies will appear in this inbox."
+        : "문의가 전해졌어요. 답변은 이 문의함에서 확인할 수 있어요.";
+    public string ToastSettingsSaved => IsEn
+        ? "Saved your settings."
+        : "설정을 저장했어요.";
+    public string ToastReconnectBeforeServerDelete => IsEn
+        ? "Confirm device reconnection first before deleting all server data."
+        : "기기 다시 연결을 확인한 뒤 서버 데이터를 삭제해 주세요.";
+    public string DefaultProfileDisplayName => IsEn ? "My timeline" : "내 기록실";
+    public string DefaultPairPreviewDisplayName => IsEn ? "Linked timeline" : "연결할 기록";
+    public string DefaultDiscussionFallbackTitle => IsEn ? "Open thoughts" : "자유 이야기";
 
     public static readonly OttlineStrings Korean = new(
         Locale: "ko",
@@ -612,11 +758,11 @@ public sealed record OttlineStrings(
         DetailHistoryTitle: "남겨온 기록",
         DetailHistorySubtitle: "기록을 고칠 때마다 그때의 모습이 차곡차곡 남아요.",
         DetailNoDeletePolicyNotice: "내 기록은 직접 공개하기 전까지 나에게만 보여요.",
-        SpoilerHiddenNotice: "스포일러가 포함된 기록입니다.",
+        SpoilerHiddenNotice: "스포일러가 포함된 기록이에요.",
         SpoilerRevealButton: "내용 보기",
         QuickRecordModalTitle: "오늘은 어떤 이야기를 남길까요?",
         QuickRecordSearchPlaceholder: "작품 검색 (예: 듄, 더 베어)",
-        QuickRecordManualVideoButton: "새로운 비디오",
+        QuickRecordManualVideoButton: "새로운 영상",
         QuickRecordManualBookButton: "새로운 책",
         StatusDoneLabel: "봤어요",
         StatusInProgressLabel: "보는 중",
@@ -635,7 +781,7 @@ public sealed record OttlineStrings(
         SaveRecordButton: "기록 남기기",
         SavedCelebrationTitle: "타임라인에 남겨두었어요.",
         SavedCelebrationSubtitle: "더 남기고 싶을 때 그날의 순간과 메모를 더해요.",
-        TogetherTitle: "함께 하는 발자취",
+        TogetherTitle: "함께 나누는 이야기",
         TogetherSubtitle: "다른 사람들은 요즘 무엇을 보고 읽을까요?",
         WriteTogetherButton: "의견 남기기",
         ReactionDoneLabel: "나도 봤어요",
@@ -644,11 +790,11 @@ public sealed record OttlineStrings(
         CommentPlaceholder: "이 작품에 대한 한 줄을 남겨주세요.",
         MentionHint: "@로 추가할 작품을 검색",
         MySpaceTitle: "내 공간",
-        ProfileSectionTitle: "나의 프로필",
+        ProfileSectionTitle: "내 프로필",
         SyncSectionTitle: "내 기록 이어보기",
-        RecoveryCodeLabel: "나의 기록 연결 코드",
+        RecoveryCodeLabel: "내 기록 연결 코드",
         CopyCodeButton: "코드 복사",
-        ExportRecoveryCardButton: "보관 카드 저장",
+        ExportRecoveryCardButton: "복구 카드 저장",
         PairDeviceTitle: "다른 기기에 기록이 있나요?",
         PairCodePlaceholder: "기록 연결 코드 입력",
         PreviewPairButton: "연결하기",
@@ -698,7 +844,7 @@ public sealed record OttlineStrings(
         HomeHandoffBannerBody: "Enter this code in My space on another device to open the same records.",
         HomeHandoffWebButton: "Bring my existing records",
         HomeHandoffCodeButton: "Enter connection code",
-        TimelineTitle: "My Timeline",
+        TimelineTitle: "My timeline",
         TimelineSearchPlaceholder: "Title, note, platform",
         FilterAll: "All",
         FilterVideo: "Video",
@@ -719,8 +865,8 @@ public sealed record OttlineStrings(
         SpoilerRevealButton: "Show note",
         QuickRecordModalTitle: "What story will you keep today?",
         QuickRecordSearchPlaceholder: "Search titles (e.g., Dune, The Bear)",
-        QuickRecordManualVideoButton: "New Video",
-        QuickRecordManualBookButton: "New Book",
+        QuickRecordManualVideoButton: "New video",
+        QuickRecordManualBookButton: "New book",
         StatusDoneLabel: "Watched",
         StatusInProgressLabel: "Watching",
         StatusWishlistLabel: "Want to watch",
@@ -734,11 +880,11 @@ public sealed record OttlineStrings(
         NoteLabel: "Note",
         NotePlaceholder: "Jot down a scene or feeling you want to remember later.",
         SpoilerCheckLabel: "Spoiler",
-        ShareTogetherCheckLabel: "Share to Together",
+        ShareTogetherCheckLabel: "Share in Together",
         SaveRecordButton: "Keep this record",
         SavedCelebrationTitle: "Kept on your timeline.",
         SavedCelebrationSubtitle: "Add the moment and a note whenever you want.",
-        TogetherTitle: "Shared Footprints",
+        TogetherTitle: "Shared stories",
         TogetherSubtitle: "What are others watching and reading lately?",
         WriteTogetherButton: "Leave a thought",
         ReactionDoneLabel: "Watched it too",
@@ -757,7 +903,7 @@ public sealed record OttlineStrings(
         PreviewPairButton: "Connect",
         ConfirmMergeButton: "Connect",
         LinkedDevicesTitle: "Connected devices",
-        PersonalReportTitle: "My Usage Report",
+        PersonalReportTitle: "My usage report",
         ExportRecapCardButton: "Share weekly card",
         BookshelfTitle: "My bookshelf",
         WatchReminderTitle: "Watch reminder settings",
