@@ -155,6 +155,29 @@ public static class OttlineActionFeedback
         }
     }
 
+    public static async Task<(bool Success, string ToastMessage)> TryCopyConnectionCodeAsync(
+        string? code,
+        Func<string, Task> setClipboardTextAsync,
+        string? locale)
+    {
+        var strings = OttlineStrings.ForLocale(locale);
+        var usableCode = RecoveryCodeValidator.NormalizeUsableCode(code);
+        if (usableCode == null)
+        {
+            return (false, strings.ToastConnectionCodeLoadFailed);
+        }
+
+        try
+        {
+            await setClipboardTextAsync(usableCode);
+            return (true, strings.ToastConnectionCodeCopied);
+        }
+        catch
+        {
+            return (false, strings.ToastConnectionCodeCopyFailed);
+        }
+    }
+
     public static (bool Success, string ToastMessage) TrySaveCsv(
         string filePath,
         string csvContent,
@@ -182,6 +205,23 @@ public static class OttlineActionFeedback
         try
         {
             exportPng(filePath);
+            return (true, strings.FormatToastRecoveryCardSaved(Path.GetFileName(filePath)));
+        }
+        catch
+        {
+            return (false, strings.ToastRecoveryCardSaveFailed);
+        }
+    }
+
+    public static async Task<(bool Success, string ToastMessage)> TrySaveRecoveryCardAsync(
+        string filePath,
+        Func<string, Task> exportPngAsync,
+        string? locale)
+    {
+        var strings = OttlineStrings.ForLocale(locale);
+        try
+        {
+            await exportPngAsync(filePath);
             return (true, strings.FormatToastRecoveryCardSaved(Path.GetFileName(filePath)));
         }
         catch

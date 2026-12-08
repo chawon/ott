@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Ottline.App;
+using Ottline.App.ViewModels;
 using Ottline.Core.Data;
 using Ottline.Core.Domain;
 using Ottline.Core.I18n;
@@ -450,11 +452,14 @@ public sealed class CopyAlignmentAndToastTests
             if (req.Method == HttpMethod.Get && path == "/api/auth/profile")
             {
                 profileCallCount++;
-                if (profileShouldFail)
+                var failNow = profileShouldFail;
+                return Task.Run(async () =>
                 {
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
-                }
-                return Task.FromResult(JsonResponse(new { userId, pairingCode = "REAL7788" }));
+                    await Task.Delay(15).ConfigureAwait(false);
+                    return failNow
+                        ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                        : JsonResponse(new { userId, pairingCode = "REAL7788" });
+                });
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
@@ -681,6 +686,493 @@ public sealed class CopyAlignmentAndToastTests
         {
             CleanupDb(dbPath);
         }
+    }
+
+    [Theory]
+    [InlineData("ko")]
+    [InlineData("en")]
+    public async Task MainWindow_WhenProfileCompletesAsynchronouslyOffUiThread_RunsCopyDialogAndExportOnWpfDispatcherAndPreservesHintOnCancelOrFailure(
+        string locale)
+    {
+        var dbPath = CreateTempDbPath();
+        var pngPath = Path.Combine(Path.GetTempPath(), $"ottline-wpf-recovery-{Guid.NewGuid():N}.png");
+        var userId = Guid.NewGuid().ToString("D");
+        var deviceId = Guid.NewGuid().ToString("D");
+        var strings = OttlineStrings.ForLocale(locale);
+
+        var profileShouldFail = true;
+        var profileCodeToReturn = "ASYNC778";
+        ApartmentState? lastProfileCompletionApartment = null;
+        bool? lastProfileCompletionOnWindowDispatcher = null;
+        MainWindow? windowRef = null;
+
+        var handler = new StubHttpHandler((req, body, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Post && path == "/api/sync/push")
+            {
+                using var doc = JsonDocument.Parse(body ?? "{}");
+                var accepted = doc.RootElement.GetProperty("changes").GetProperty("logs")
+                    .EnumerateArray().Select(e => e.GetProperty("id").GetString()!).ToList();
+                return Task.FromResult(JsonResponse(new { accepted, rejected = Array.Empty<object>(), serverTime = "2026-12-08T12:00:00.000Z" }));
+            }
+            if (req.Method == HttpMethod.Get && path.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                return Task.FromResult(JsonResponse(new { serverTime = "2026-12-08T12:00:01.000Z", changes = new { titles = Array.Empty<object>(), logs = Array.Empty<object>() } }));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/auth/devices")
+            {
+                return Task.FromResult(JsonResponse(new { devices = new[] { new { id = deviceId, os = "Windows", browser = "App", isCurrent = true } } }));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/auth/profile")
+            {
+                var failNow = profileShouldFail;
+                var codeNow = profileCodeToReturn;
+                return Task.Run(async () =>
+                {
+                    await Task.Delay(25).ConfigureAwait(false);
+                    lastProfileCompletionApartment = Thread.CurrentThread.GetApartmentState();
+                    lastProfileCompletionOnWindowDispatcher = windowRef?.Dispatcher.CheckAccess();
+                    return failNow
+                        ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                        : JsonResponse(new { userId, pairingCode = codeNow, profileUpdatedAt = "2026-12-08T12:30:00Z" });
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        MainViewModel? vm = null;
+        MainWindow? win = null;
+        try
+        {
+            var vault = new InMemoryDeviceVaultStore();
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with
+            {
+                BaseUrl = "https://mock.ottline.test",
+                UserId = userId,
+                DeviceId = deviceId,
+                Locale = locale,
+                RecoveryCode = null
+            });
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+
+            repo.SaveLogLocalFirst(TitleFallback.BuildManualVideoMetadata("WPF Film", TitleType.movie, 2025), LogStatus.DONE, null, "2026-12-08");
+            var (syncOk, _) = await repo.SyncAllAsync();
+            Assert.True(syncOk);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            (vm, win) = await WpfDispatcherTestHost.InvokeOnDispatcherAsync(() =>
+            {
+                var createdVm = new MainViewModel(repo, skipStartupNetwork: true);
+                var createdWin = new MainWindow(new[] { "--headless-capture" }, createdVm);
+                return (createdVm, createdWin);
+            });
+            windowRef = win;
+
+            var clipboardCalls = 0;
+            string? copiedText = null;
+            bool? copyRanOnDispatcher = null;
+            ApartmentState? copyApartment = null;
+            win.ClipboardTextSetter = text =>
+            {
+                win.VerifyAccess();
+                clipboardCalls++;
+                copiedText = text;
+                copyRanOnDispatcher = win.Dispatcher.CheckAccess();
+                copyApartment = Thread.CurrentThread.GetApartmentState();
+            };
+
+            var dialogCalls = 0;
+            string? dialogReturnPath = null;
+            bool? dialogRanOnDispatcher = null;
+            ApartmentState? dialogApartment = null;
+            win.SaveRecoveryCardDialogOverride = owner =>
+            {
+                owner.VerifyAccess();
+                dialogCalls++;
+                dialogRanOnDispatcher = owner.Dispatcher.CheckAccess();
+                dialogApartment = Thread.CurrentThread.GetApartmentState();
+                return dialogReturnPath;
+            };
+
+            // 1) Async profile failure off UI thread: preserves clipboard, SaveFileDialog, PNG, and recovery hint
+            var failCopy = await await WpfDispatcherTestHost.InvokeOnDispatcherAsync(() => win.CopyRecoveryCodeFromUiAsync());
+            Assert.False(failCopy.Success);
+            Assert.Equal(ApartmentState.MTA, lastProfileCompletionApartment);
+            Assert.False(lastProfileCompletionOnWindowDispatcher);
+            Assert.Equal(0, clipboardCalls);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, vm.ToastMessage);
+            Assert.True(vm.ShowSingleDeviceRecoveryHint);
+
+            var failExport = await await WpfDispatcherTestHost.InvokeOnDispatcherAsync(() => win.ExportRecoveryCardFromUiAsync());
+            Assert.False(failExport.Success);
+            Assert.Equal(0, dialogCalls);
+            Assert.False(File.Exists(pngPath));
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, vm.ToastMessage);
+            Assert.True(vm.ShowSingleDeviceRecoveryHint);
+
+            // 2) Forced async MTA profile success + SaveFileDialog cancel: runs dialog on WPF Dispatcher and preserves hint
+            profileShouldFail = false;
+            dialogReturnPath = null;
+            var cancelExport = await Task.Run(() => win.ExportRecoveryCardFromUiAsync());
+            Assert.False(cancelExport.Success);
+            Assert.True(cancelExport.DialogCancelled);
+            Assert.Null(cancelExport.ToastMessage);
+            Assert.Equal(ApartmentState.MTA, lastProfileCompletionApartment);
+            Assert.False(lastProfileCompletionOnWindowDispatcher);
+            Assert.Equal(1, dialogCalls);
+            Assert.True(dialogRanOnDispatcher);
+            Assert.Equal(ApartmentState.STA, dialogApartment);
+            Assert.False(File.Exists(pngPath));
+            Assert.True(vm.ShowSingleDeviceRecoveryHint);
+
+            // 3) Clear cached code -> forced async MTA profile success + real CardImageExporter PNG on WPF Dispatcher
+            repo.UpdateSettings(s => s with { RecoveryCode = null });
+            dialogReturnPath = pngPath;
+            var okExport = await Task.Run(() => win.ExportRecoveryCardFromUiAsync());
+            Assert.True(okExport.Success);
+            Assert.Equal("ASYNC778", okExport.Code);
+            Assert.Equal(ApartmentState.MTA, lastProfileCompletionApartment);
+            Assert.False(lastProfileCompletionOnWindowDispatcher);
+            Assert.Equal(2, dialogCalls);
+            Assert.True(dialogRanOnDispatcher);
+            Assert.Equal(ApartmentState.STA, dialogApartment);
+            Assert.True(File.Exists(pngPath));
+            var pngBytes = await File.ReadAllBytesAsync(pngPath);
+            Assert.True(pngBytes.Length > 5000);
+            Assert.Equal(0x89, pngBytes[0]);
+            Assert.Equal(0x50, pngBytes[1]);
+            Assert.Equal(0x4E, pngBytes[2]);
+            Assert.Equal(0x47, pngBytes[3]);
+            Assert.Equal(strings.FormatToastRecoveryCardSaved(Path.GetFileName(pngPath)), vm.ToastMessage);
+            Assert.False(vm.ShowSingleDeviceRecoveryHint);
+
+            // 4) Clear cached code & reset hint -> forced async MTA profile success + clipboard setter on WPF Dispatcher
+            repo.UpdateSettings(s => s with { RecoveryCode = null });
+            db.SetAppSetting($"single_device_recovery_hint_dismissed:{userId.ToLowerInvariant()}", null);
+            profileCodeToReturn = "ASYNC990";
+            var okCopy = await Task.Run(() => win.CopyRecoveryCodeFromUiAsync());
+            Assert.True(okCopy.Success);
+            Assert.Equal("ASYNC990", okCopy.Code);
+            Assert.Equal(ApartmentState.MTA, lastProfileCompletionApartment);
+            Assert.False(lastProfileCompletionOnWindowDispatcher);
+            Assert.Equal(1, clipboardCalls);
+            Assert.Equal("ASYNC990", copiedText);
+            Assert.True(copyRanOnDispatcher);
+            Assert.Equal(ApartmentState.STA, copyApartment);
+            Assert.Equal(strings.ToastConnectionCodeCopied, vm.ToastMessage);
+            Assert.DoesNotContain("ASYNC990", vm.ToastMessage);
+            Assert.False(vm.ShowSingleDeviceRecoveryHint);
+        }
+        finally
+        {
+            if (win != null || vm != null)
+            {
+                await WpfDispatcherTestHost.InvokeOnDispatcherAsync(() =>
+                {
+                    try { win?.Close(); } catch { }
+                    try { vm?.Dispose(); } catch { }
+                });
+            }
+            try { if (File.Exists(pngPath)) File.Delete(pngPath); } catch { }
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("ko")]
+    [InlineData("en")]
+    public async Task DelayedProfileResponse_WhenAccountSwitchesOrResetsInFlight_NeverAppliesCopiesExportsOrDismissesNewSession(
+        string locale)
+    {
+        var dbPath = CreateTempDbPath();
+        var userIdA = Guid.NewGuid().ToString("D");
+        var deviceIdA = Guid.NewGuid().ToString("D");
+        var deviceIdA2 = Guid.NewGuid().ToString("D");
+        var userIdB = Guid.NewGuid().ToString("D");
+        var deviceIdB = Guid.NewGuid().ToString("D");
+        var regUserId = Guid.NewGuid().ToString("D");
+        var regDeviceId = Guid.NewGuid().ToString("D");
+        var strings = OttlineStrings.ForLocale(locale);
+
+        var gateLock = new object();
+        var profileGateQueue = new Queue<(TaskCompletionSource<bool> Started, TaskCompletionSource<HttpResponseMessage> Release)>();
+        var registerProfileFirstCallFail = false;
+
+        (TaskCompletionSource<bool> Started, TaskCompletionSource<HttpResponseMessage> Release) EnqueueProfileGate()
+        {
+            var pair = (
+                new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+                new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously)
+            );
+            lock (gateLock)
+            {
+                profileGateQueue.Enqueue(pair);
+            }
+            return pair;
+        }
+
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.PathAndQuery ?? string.Empty;
+            if (req.Method == HttpMethod.Post && path == "/api/auth/register")
+            {
+                // Return a placeholder pairingCode so EnsureRegisteredAsync leaves RecoveryCode null
+                // and EnsureRecoveryCodeAsync enters the post-registration /api/auth/profile branch.
+                return Task.FromResult(JsonResponse(new
+                {
+                    userId = regUserId,
+                    deviceId = regDeviceId,
+                    pairingCode = "OTTL-LOCAL-SYNC",
+                    issuedAt = "2026-12-08T11:00:00Z"
+                }));
+            }
+            if (req.Method == HttpMethod.Get && path == "/api/auth/profile")
+            {
+                if (registerProfileFirstCallFail)
+                {
+                    registerProfileFirstCallFail = false;
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
+
+                (TaskCompletionSource<bool> Started, TaskCompletionSource<HttpResponseMessage> Release) gate;
+                lock (gateLock)
+                {
+                    if (profileGateQueue.Count == 0)
+                    {
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                    }
+                    gate = profileGateQueue.Dequeue();
+                }
+
+                gate.Started.TrySetResult(true);
+                return gate.Release.Task;
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        void SeedSingleDeviceSyncedLog(OttlineDatabase database, OttlineRepository repository, string targetUserId)
+        {
+            var saved = repository.SaveLogLocalFirst(
+                TitleFallback.BuildManualVideoMetadata($"Film-{targetUserId[..6]}", TitleType.movie, 2025),
+                LogStatus.DONE,
+                null,
+                "2026-12-08");
+            database.MarkLogSynced(saved.Id);
+            database.SetAppSetting($"connected_device_count:{targetUserId.ToLowerInvariant()}", "1");
+            database.SetAppSetting($"single_device_recovery_hint_dismissed:{targetUserId.ToLowerInvariant()}", null);
+        }
+
+        try
+        {
+            var vault = new InMemoryDeviceVaultStore();
+            var db = new OttlineDatabase(dbPath);
+            db.SaveSettings(db.LoadSettings() with
+            {
+                BaseUrl = "https://mock.ottline.test",
+                UserId = userIdA,
+                DeviceId = deviceIdA,
+                Locale = locale,
+                RecoveryCode = null,
+                RecoveryCodeIssuedAt = null
+            });
+            using var repo = new OttlineRepository(db, new OttlineApiClient(new HttpClient(handler)), vault);
+
+            // Case 1: Connected Account A starts Copy & Export -> switches to Account B (no cached code, recovery hint visible) -> Account A's delayed 200 OK arrives
+            var copyGate1 = EnqueueProfileGate();
+            var exportGate1 = EnqueueProfileGate();
+
+            var clipboardCalls = 0;
+            var dialogCalls = 0;
+            var exportCalls = 0;
+            var copyTask1 = repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            var exportTask1 = repo.ExportRecoveryCardAsync(
+                promptOutputPath: () => { dialogCalls++; return @"C:\ShouldNotWrite\stale.png"; },
+                exportPng: (_, _) => exportCalls++);
+
+            await copyGate1.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await exportGate1.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            repo.CommitManualPairSession(userIdB, deviceIdB, recoveryCode: null);
+            SeedSingleDeviceSyncedLog(db, repo, userIdB);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            _ = Task.Run(() => copyGate1.Release.TrySetResult(
+                JsonResponse(new { userId = userIdA, pairingCode = "STALE111", profileUpdatedAt = "2026-12-08T01:00:00Z" })));
+            _ = Task.Run(() => exportGate1.Release.TrySetResult(
+                JsonResponse(new { userId = userIdA, pairingCode = "STALE111", profileUpdatedAt = "2026-12-08T01:00:00Z" })));
+
+            var copyRes1 = await copyTask1;
+            var exportRes1 = await exportTask1;
+            Assert.False(copyRes1.Success);
+            Assert.Null(copyRes1.Code);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, copyRes1.ToastMessage);
+            Assert.False(exportRes1.Success);
+            Assert.Null(exportRes1.Code);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, exportRes1.ToastMessage);
+            Assert.Equal(0, clipboardCalls);
+            Assert.Equal(0, dialogCalls);
+            Assert.Equal(0, exportCalls);
+
+            var afterSwitch1 = repo.GetSettings();
+            Assert.Equal(userIdB, afterSwitch1.UserId);
+            Assert.Equal(deviceIdB, afterSwitch1.DeviceId);
+            Assert.Null(afterSwitch1.RecoveryCode);
+            Assert.Null(afterSwitch1.RecoveryCodeIssuedAt);
+            Assert.Equal(userIdB, vault.ReadLocalDeviceCredential()?.UserId);
+            Assert.Null(vault.ReadLocalDeviceCredential()?.PairingCode);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            // Case 2: Connected Account A -> switches to Account B with its own valid code "NEWB2222" -> delayed Account A 200 OK & 401 must NOT overwrite or revoke Account B
+            repo.CommitManualPairSession(userIdA, deviceIdA, recoveryCode: null);
+            var gate2Ok = EnqueueProfileGate();
+            var gate2Unauth = EnqueueProfileGate();
+
+            var copyTask2Ok = repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            var copyTask2Unauth = repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            await gate2Ok.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await gate2Unauth.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            repo.CommitManualPairSession(userIdB, deviceIdB, recoveryCode: "NEWB2222");
+
+            _ = Task.Run(() => gate2Ok.Release.TrySetResult(
+                JsonResponse(new { userId = userIdA, pairingCode = "STALE222", profileUpdatedAt = "2026-12-08T02:00:00Z" })));
+            _ = Task.Run(() => gate2Unauth.Release.TrySetResult(
+                new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+
+            var res2Ok = await copyTask2Ok;
+            var res2Unauth = await copyTask2Unauth;
+            Assert.False(res2Ok.Success);
+            Assert.False(res2Unauth.Success);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, res2Unauth.ToastMessage);
+            Assert.False(repo.IsRevokedReconnectPending);
+            Assert.Equal(userIdB, repo.GetSettings().UserId);
+            Assert.Equal("NEWB2222", repo.GetSettings().RecoveryCode);
+            Assert.Equal("NEWB2222", vault.ReadLocalDeviceCredential()?.PairingCode);
+            Assert.Equal(0, clipboardCalls);
+
+            // Case 2b: Same user A reconnected on a NEW deviceIdA2 while old deviceIdA's 401 is in flight -> must NOT revoke deviceIdA2
+            repo.CommitManualPairSession(userIdA, deviceIdA, recoveryCode: null);
+            var gate2bUnauth = EnqueueProfileGate();
+            var copyTask2b = repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            await gate2bUnauth.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            repo.CommitManualPairSession(userIdA, deviceIdA2, recoveryCode: "RECON333");
+            _ = Task.Run(() => gate2bUnauth.Release.TrySetResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)));
+
+            var res2b = await copyTask2b;
+            Assert.False(res2b.Success);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, res2b.ToastMessage);
+            Assert.False(repo.IsRevokedReconnectPending);
+            Assert.Equal(deviceIdA2, repo.GetSettings().DeviceId);
+            Assert.Equal("RECON333", repo.GetSettings().RecoveryCode);
+
+            // Case 3: Connected Account A starts Export -> local device reset happens in flight -> delayed 200 OK must NOT repopulate settings/vault or export
+            repo.CommitManualPairSession(userIdA, deviceIdA, recoveryCode: null);
+            repo.UpdateSettings(s => s with { RecoveryCode = null, RecoveryCodeIssuedAt = null });
+            var gate3 = EnqueueProfileGate();
+            var exportTask3 = repo.ExportRecoveryCardAsync(
+                promptOutputPath: () => { dialogCalls++; return @"C:\ShouldNotWrite\reset.png"; },
+                exportPng: (_, _) => exportCalls++);
+            await gate3.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            repo.ResetLocalDeviceSession();
+            _ = Task.Run(() => gate3.Release.TrySetResult(
+                JsonResponse(new { userId = userIdA, pairingCode = "STALE999", profileUpdatedAt = "2026-12-08T03:00:00Z" })));
+
+            var res3 = await exportTask3;
+            Assert.False(res3.Success);
+            Assert.Null(res3.Code);
+            Assert.Null(repo.GetSettings().UserId);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+            Assert.Null(vault.ReadLocalDeviceCredential());
+            Assert.Equal(0, dialogCalls);
+            Assert.Equal(0, exportCalls);
+
+            // Case 4: Unconnected -> EnsureRegisteredAsync -> post-register /api/auth/profile branch delayed while switching to Account B
+            registerProfileFirstCallFail = true;
+            var gate4 = EnqueueProfileGate();
+            var copyTask4 = repo.CopyRecoveryCodeAsync(_ => clipboardCalls++);
+            await gate4.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(regUserId, repo.GetSettings().UserId);
+            Assert.Null(repo.GetSettings().RecoveryCode);
+
+            repo.CommitManualPairSession(userIdB, deviceIdB, recoveryCode: "NEWB7777");
+            SeedSingleDeviceSyncedLog(db, repo, userIdB);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+
+            _ = Task.Run(() => gate4.Release.TrySetResult(
+                JsonResponse(new { userId = regUserId, pairingCode = "STALEREG", profileUpdatedAt = "2026-12-08T04:00:00Z" })));
+
+            var res4 = await copyTask4;
+            Assert.False(res4.Success);
+            Assert.Null(res4.Code);
+            Assert.Equal(strings.ToastConnectionCodeLoadFailed, res4.ToastMessage);
+            Assert.Equal(userIdB, repo.GetSettings().UserId);
+            Assert.Equal(deviceIdB, repo.GetSettings().DeviceId);
+            Assert.Equal("NEWB7777", repo.GetSettings().RecoveryCode);
+            Assert.Equal(userIdB, vault.ReadLocalDeviceCredential()?.UserId);
+            Assert.Equal("NEWB7777", vault.ReadLocalDeviceCredential()?.PairingCode);
+            Assert.True(repo.ShouldShowSingleDeviceRecoveryHint());
+            Assert.Equal(0, clipboardCalls);
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    private static class WpfDispatcherTestHost
+    {
+        private static readonly Lazy<System.Windows.Threading.Dispatcher> LazyDispatcher = new(StartStaDispatcher, isThreadSafe: true);
+
+        public static System.Windows.Threading.Dispatcher Dispatcher => LazyDispatcher.Value;
+
+        private static System.Windows.Threading.Dispatcher StartStaDispatcher()
+        {
+            var ready = new TaskCompletionSource<System.Windows.Threading.Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                    SynchronizationContext.SetSynchronizationContext(
+                        new System.Windows.Threading.DispatcherSynchronizationContext(dispatcher));
+                    Ottline.App.App.IsHeadlessAssetExport = true;
+                    System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                    if (System.Windows.Application.Current == null)
+                    {
+                        var app = new Ottline.App.App
+                        {
+                            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
+                        };
+                        app.InitializeComponent();
+                        Ottline.App.Theme.OttlineThemeManager.ApplyTheme(ThemeMode.LIGHT);
+                    }
+                    ready.SetResult(dispatcher);
+                    System.Windows.Threading.Dispatcher.Run();
+                }
+                catch (Exception ex)
+                {
+                    ready.TrySetException(ex);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "OttlineWpfTestStaDispatcher"
+            };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return ready.Task.GetAwaiter().GetResult();
+        }
+
+        public static Task<T> InvokeOnDispatcherAsync<T>(Func<T> func) =>
+            Dispatcher.InvokeAsync(func).Task;
+
+        public static Task InvokeOnDispatcherAsync(Action action) =>
+            Dispatcher.InvokeAsync(action).Task;
     }
 
     private sealed class StubHttpHandler : HttpMessageHandler

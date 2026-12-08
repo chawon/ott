@@ -456,7 +456,11 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (_isHeadlessCapture) return;
+        if (_isHeadlessCapture)
+        {
+            _desktop.Dispose();
+            return;
+        }
 
         DesktopIntegrationService.SaveWindowPlacement(this);
 
@@ -477,7 +481,11 @@ public partial class MainWindow : Window
 
     private void MainWindow_Activated(object? sender, EventArgs e)
     {
-        if (_isHeadlessCapture) return;
+        if (_isHeadlessCapture)
+        {
+            _desktop.Dispose();
+            return;
+        }
         _ = _vm.RequestAutoSyncAsync(AutoSyncTrigger.WindowActivated);
     }
 
@@ -812,13 +820,42 @@ public partial class MainWindow : Window
 
     private void SaveProfile_Click(object sender, RoutedEventArgs e) => _ = _vm.SaveProfileAsync();
 
-    private async void CopyRecoveryCode_Click(object sender, RoutedEventArgs e) =>
-        await _vm.CopyRecoveryCodeAsync(System.Windows.Clipboard.SetText);
+    public Action<string> ClipboardTextSetter { get; set; } = System.Windows.Clipboard.SetText;
+    public Func<MainWindow, string?>? SaveRecoveryCardDialogOverride { get; set; }
 
-    private async void ExportRecoveryCard_Click(object sender, RoutedEventArgs e) =>
-        await _vm.ExportRecoveryCardAsync(
-            promptOutputPath: () =>
+    private Task RunOnWindowDispatcherAsync(Action action)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        return Dispatcher.InvokeAsync(action).Task;
+    }
+
+    private Task<T> RunOnWindowDispatcherAsync<T>(Func<T> func)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            return Task.FromResult(func());
+        }
+
+        return Dispatcher.InvokeAsync(func).Task;
+    }
+
+    public Task<RecoveryCodeActionResult> CopyRecoveryCodeFromUiAsync() =>
+        _vm.CopyRecoveryCodeAsync(text => RunOnWindowDispatcherAsync(() => ClipboardTextSetter(text)));
+
+    public Task<RecoveryCodeActionResult> ExportRecoveryCardFromUiAsync() =>
+        _vm.ExportRecoveryCardAsync(
+            promptOutputPathAsync: () => RunOnWindowDispatcherAsync(() =>
             {
+                if (SaveRecoveryCardDialogOverride != null)
+                {
+                    return SaveRecoveryCardDialogOverride(this);
+                }
+
                 var sfd = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = _vm.Strings.DialogExportRecoveryCardTitle,
@@ -826,9 +863,16 @@ public partial class MainWindow : Window
                     FileName = $"ottline-recovery-card-{RecordDate.TodayDate()}.png"
                 };
                 return sfd.ShowDialog(this) == true ? sfd.FileName : null;
-            },
-            exportPng: (settings, path) => CardImageExporter.ExportRecoveryCardPng(settings, path)
+            }),
+            exportPngAsync: (settings, path) => RunOnWindowDispatcherAsync(() =>
+                CardImageExporter.ExportRecoveryCardPng(settings, path))
         );
+
+    private async void CopyRecoveryCode_Click(object sender, RoutedEventArgs e) =>
+        await CopyRecoveryCodeFromUiAsync();
+
+    private async void ExportRecoveryCard_Click(object sender, RoutedEventArgs e) =>
+        await ExportRecoveryCardFromUiAsync();
 
     private void DismissSingleDeviceHint_Click(object sender, RoutedEventArgs e) =>
         _vm.DismissSingleDeviceRecoveryHint();

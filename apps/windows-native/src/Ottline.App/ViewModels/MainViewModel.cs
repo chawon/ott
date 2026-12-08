@@ -3708,35 +3708,62 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public async Task<RecoveryCodeActionResult> IssueOrRefreshRecoveryCodeAsync()
     {
         var result = await _repo.EnsureRecoveryCodeAsync();
-        RefreshLocalState();
-        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+        await RunOnUiThreadAsync(() =>
         {
-            ShowToast(result.ToastMessage!);
-        }
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+            {
+                ShowToast(result.ToastMessage!);
+            }
+        });
         return result;
     }
 
-    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Action<string> setClipboardText)
-    {
-        var result = await _repo.CopyRecoveryCodeAsync(setClipboardText);
-        RefreshLocalState();
-        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+    public Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Action<string> setClipboardText) =>
+        CopyRecoveryCodeAsync(text =>
         {
-            ShowToast(result.ToastMessage!);
-        }
+            setClipboardText(text);
+            return Task.CompletedTask;
+        });
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Func<string, Task> setClipboardTextAsync)
+    {
+        var result = await _repo.CopyRecoveryCodeAsync(setClipboardTextAsync);
+        await RunOnUiThreadAsync(() =>
+        {
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+            {
+                ShowToast(result.ToastMessage!);
+            }
+        });
         return result;
     }
+
+    public Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng) =>
+        ExportRecoveryCardAsync(
+            () => Task.FromResult(promptOutputPath()),
+            (settings, path) =>
+            {
+                exportPng(settings, path);
+                return Task.CompletedTask;
+            });
 
     public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
-        Func<string?> promptOutputPath,
-        Action<LocalSettings, string> exportPng)
+        Func<Task<string?>> promptOutputPathAsync,
+        Func<LocalSettings, string, Task> exportPngAsync)
     {
-        var result = await _repo.ExportRecoveryCardAsync(promptOutputPath, exportPng);
-        RefreshLocalState();
-        if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+        var result = await _repo.ExportRecoveryCardAsync(promptOutputPathAsync, exportPngAsync);
+        await RunOnUiThreadAsync(() =>
         {
-            ShowToast(result.ToastMessage!);
-        }
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+            {
+                ShowToast(result.ToastMessage!);
+            }
+        });
         return result;
     }
 
