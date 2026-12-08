@@ -1154,7 +1154,7 @@ public struct MacGuideInfoView: View {
                     aboutStepRow(
                         badge: "+",
                         title: isEn ? "Quick menu bar & shortcut" : "메뉴 막대와 단축키로 빠르게 기록",
-                        desc: isEn ? "Keep the menu bar icon on in My Space or press ⌘N anytime to capture what you just watched or read."
+                        desc: isEn ? "Keep the menu bar icon on in My space or press ⌘N anytime to capture what you just watched or read."
                                    : "내 공간에서 상단 메뉴 막대 아이콘을 켜 두거나 ⌘N 단축키로 언제든 빠르게 기록을 남길 수 있어요."
                     )
                     aboutStepRow(
@@ -1469,7 +1469,7 @@ public struct MacGuideInfoView: View {
 
         return VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(isEn ? "Privacy Policy" : "개인정보처리방침")
+                Text(isEn ? "Privacy policy" : "개인정보처리방침")
                     .font(OttlineFont.bold(28))
                     .foregroundStyle(palette.ink)
                 Text(isEn ? "Last updated: November 8, 2026" : "최종 업데이트: 2026-11-08")
@@ -1577,7 +1577,7 @@ public struct MacGuideInfoView: View {
                         onOpenOverlay(.feedback(nil))
                     } label: {
                         HStack(spacing: 5) {
-                            Text(isEn ? "Open My inbox" : "내 문의함 열기")
+                            Text(isEn ? "Open my inbox" : "내 문의함 열기")
                                 .font(OttlineFont.semiBold(13.5))
                                 .foregroundStyle(palette.primaryAccent)
                             Image(systemName: "arrow.right")

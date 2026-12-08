@@ -2299,7 +2299,7 @@ public struct CommentsPanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(OttlineStrings.tr("함께 기록", "Together Records", locale: locale))
+                Text(OttlineStrings.tr("함께 남긴 이야기", "Shared thoughts", locale: locale))
                     .font(OttlineFont.bold(17))
                     .foregroundStyle(palette.ink)
                 Text(comments.isEmpty
@@ -2392,7 +2392,7 @@ public struct CommentsPanelView: View {
                                     .font(OttlineFont.semiBold(13))
                                     .foregroundStyle(palette.ink)
                                 if isMine {
-                                    Text(OttlineStrings.tr("내 댓글", "My Comment", locale: locale))
+                                    Text(OttlineStrings.tr("내 댓글", "My comment", locale: locale))
                                         .font(OttlineFont.semiBold(10.5))
                                         .foregroundStyle(palette.success)
                                         .padding(.horizontal, 7)
@@ -2440,7 +2440,7 @@ public struct CommentsPanelView: View {
                         Button {
                             visibleCount += 5
                         } label: {
-                            Text(OttlineStrings.tr("더 보기", "View More", locale: locale))
+                            Text(OttlineStrings.tr("더 보기", "Show more", locale: locale))
                                 .font(OttlineFont.semiBold(13))
                                 .foregroundStyle(palette.ink)
                                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -2466,7 +2466,7 @@ public struct CommentsPanelView: View {
 
             // Bottom composer
             VStack(alignment: .leading, spacing: 10) {
-                Text(OttlineStrings.tr("의견 남기기", "Leave Opinion", locale: locale))
+                Text(OttlineStrings.tr("의견 남기기", "Leave a thought", locale: locale))
                     .font(OttlineFont.semiBold(14))
                     .foregroundStyle(palette.ink)
 
@@ -2493,7 +2493,7 @@ public struct CommentsPanelView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(OttlineStrings.tr("작품 멘션", "Mention Title", locale: locale))
+                    Text(OttlineStrings.tr("작품 멘션", "Mention a title", locale: locale))
                         .font(OttlineFont.semiBold(13))
                         .foregroundStyle(palette.ink)
 
@@ -2554,7 +2554,7 @@ public struct CommentsPanelView: View {
                 } label: {
                     Text(isPosting
                         ? OttlineStrings.tr("등록 중...", "Posting...", locale: locale)
-                        : OttlineStrings.tr("댓글 등록", "Post Comment", locale: locale))
+                        : OttlineStrings.tr("댓글 등록", "Post comment", locale: locale))
                         .font(OttlineFont.semiBold(14.5))
                         .foregroundStyle(palette.card)
                         .frame(maxWidth: .infinity, minHeight: 44)
