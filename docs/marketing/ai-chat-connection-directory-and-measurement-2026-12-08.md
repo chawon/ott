@@ -1,0 +1,248 @@
+# AI 채팅 타임라인 연결 한·영 안내, 외부 디렉터리 제출 시트 및 분리 측정안 (2026-12-08)
+
+- **기준일**: `2026-12-08` (`main` [`ed62672`](https://github.com/chawon/ott/commit/ed62672) · 통합 후보 기준 [API PR #232](https://github.com/chawon/ott/pull/232) `498856e` · [Web PR #233](https://github.com/chawon/ott/pull/233) `197d5d0`)
+- **담당 역할**: 마케팅 담당 (`플랫폼=공통`, `담당 역할=마케팅 담당`)
+- **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244)
+- **기준 문서**: [1차 AI 연결 변경안](../changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리·무코드 온보딩 확정안](../changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [ChatGPT 재심사 준비·접수 기록](../changes/chatgpt-resubmission-prep-2026-12-04.md) · [DESIGN.md](../../DESIGN.md) · [마케팅 운영](../marketing-operations.md) · [플랫폼 현황](../platforms.md) · [오티티라인 브랜드 ASO](store-search-visibility-and-ko-brand-aso-2026-11-28.md)
+
+> **공개·제출 경계**: 이 문서는 `12월 9일(수)` 마케팅 마감 산출물(`#226` · `#242` · `#243`)을 본부 `12월 10일(목)` 대조 및 `12월 11일(금)` 운영 인수 일정에 맞춰 정리합니다.
+> - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 `main` SHA로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
+> - **심사형 디렉터리 비노출 경계**: OpenAI ChatGPT 앱([#227](https://github.com/chawon/ott/issues/227), `2026-12-05 22:41 KST` 접수 · `Submitted / In review` · `Not published`)과 Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242), `12/11` 운영 검증 후 제출)는 **각각 승인일과 실제 공개 URL을 확인한 뒤** `/about`, `/en/about`, 스토어 설명에 공식 등재로 표기합니다.
+> - **오프라인 복사 범위 정합 (`#259`)**: Web/PWA `내 공간`의 오프라인 추천 질문 복사는 **이미 열어 둔 `내 공간` 및 설치형 PWA 캐시 경로(`/account` · `/en/account`)** 기준으로 안내하며, 미캐시 콜드 오프라인 진입에서도 타임라인을 열 수 있는 것처럼 과장하지 않습니다.
+
+---
+
+## 1. 실제 구현(`PR #232` · `PR #233`) 기준 한·영 사용자 안내 초안 (`#226`)
+
+모든 한·영 안내 문구는 [DESIGN.md](../../DESIGN.md)의 해요체·sentence case 및 전 플랫폼 표준 용어(`내 공간` / `My space`, `기록 연결 코드` / `record connection code`, `복구 카드` / `recovery card`, `연결된 기기` / `Connected devices`, `기록 남기기` / `Keep this record`, 영상 `최고예요·볼만해요·아쉬워요` / 책 `인생책·무난해요·아쉬워요`)를 따릅니다.
+
+### 1-1. `내 공간` 3사(`ChatGPT · Claude · Gemini`) 추천 질문 복사 안내
+
+> 실제 Web 화면 기준(`PR #233` `AiTimelineCopy`): 제목 `AI 추천 질문 복사` / `Copy a recommendation prompt`, 선택 토글 `메모·장소·상황도 포함하기` / `Include notes, places, and occasions`(기본 해제), 버튼 `추천 질문 복사` / `Copy recommendation prompt`.
+
+- **한국어 (`ko`) 안내 초안**
+  > **ChatGPT · Claude · Gemini에 내 기록 붙여넣기**
+  > 별도 연결이나 계정 가입 없이도 `내 공간`의 **‘AI 추천 질문 복사’**에서 이 기기에 남긴 영화·시리즈·책 기록을 추천 질문으로 복사할 수 있어요.
+  > - **기본 공유 범위**: 작품명·매체·상태·느낌(`최고예요·볼만해요·아쉬워요`, 책 `인생책·무난해요·아쉬워요`)만 담겨요.
+  > - **사적 맥락 선택**: `메모·장소·상황도 포함하기`는 기본 해제되어 있고, 내가 직접 켰을 때만 포함돼요(`기록 연결 코드`와 개인 식별 정보는 절대 포함되지 않아요).
+  > - **붙여넣기**: **‘추천 질문 복사’**를 누른 뒤 평소 쓰는 ChatGPT·Claude·Gemini 채팅창에 붙여넣으면 이미 감상을 마친 작품을 제외하고 취향에 맞는 다음 작품을 추천받을 수 있어요.
+  > - **열어 둔 `내 공간`·설치형 앱 오프라인 지원**: 이미 열어 둔 `내 공간`이나 설치형 웹 앱의 `/account` 경로에서는 인터넷 연결이 끊겨 있어도 이 기기에 저장된 기록으로 질문을 복사할 수 있어요. 기록이 아직 없다면 먼저 작품 한 편을 찾아 **‘기록 남기기’**를 눌러 주세요.
+
+- **English (`en`) guide draft**
+  > **Paste your timeline into ChatGPT, Claude, or Gemini**
+  > You don’t need an account or remote setup to get tailored recommendations. Open **My space** and use **Copy a recommendation prompt** to turn the movies, series, and books saved on this device into a ready-to-paste prompt.
+  > - **Default scope**: Only titles, media types, statuses, and reactions (`Excellent`, `Worth watching`, `Disappointing`; books: `Life-changing`, `Not bad`, `Disappointing`) are copied.
+  > - **Optional personal context**: **Include notes, places, and occasions** is off by default and included only when you turn it on. Your record connection code and account identifiers are never copied.
+  > - **Paste and ask**: Select **Copy recommendation prompt**, then paste it into ChatGPT, Claude, or Gemini to skip titles you already finished and ask what to watch or read next.
+  > - **Works offline in My space**: If **My space** is already open or installed as a web app (`/en/account`), you can still copy a prompt from local records offline. If your timeline is empty, leave one record first to generate a prompt.
+
+### 1-2. 공용 읽기 전용 원격 연결(`https://ottline.app/mcp`) 및 Claude 커스텀 연결 안내
+
+> 실제 Web·API 계약 기준(`PR #232` · `PR #233`): 공용 연결 주소 `https://ottline.app/mcp`, 안내 페이지 `https://ottline.app/ai/connect` · `https://ottline.app/en/ai/connect`, OAuth 2.1 PKCE 발급자 `https://ottline.app/ai/oauth`, 도구 `timeline.list_recent_logs`(읽기 전용).
+
+- **한국어 (`ko`) 안내 초안**
+  > **AI와 내 타임라인 연결하기 (`ottline (오티티라인)`)**
+  > Claude 등 원격 연결을 지원하는 AI에 아래 공용 주소를 등록하면 매번 복사하지 않고도 내 타임라인을 불러와 대화할 수 있어요. *(안내 페이지: `https://ottline.app/ai/connect`)*
+  > - **원격 연결 주소**: `https://ottline.app/mcp`
+  > - **내 상황에 맞는 3가지 연결 방법**:
+  >   1. **이 브라우저에 기록이 있다면**: **‘이 브라우저의 내 타임라인 바로 연결하기’**를 눌러 코드 입력 없이 바로 연결해요(로컬 전용 상태라면 동의 후 이 브라우저의 기록과 수정 이력을 먼저 동기화해요).
+  >   2. **ottline이 처음이라면**: **‘새 타임라인 만들고 바로 연결하기’**를 눌러 가입이나 코드 없이 바로 연결한 뒤 첫 작품을 기록해 갈 수 있어요.
+  >   3. **다른 기기(모바일·데스크톱 앱)에서 쓰고 있다면**: **‘다른 기기에 쓰던 기록 연결 코드가 있어요’**를 펼쳐 기존 기기 `내 공간`의 `기록 연결 코드`로 연결해요.
+  > - **읽기 전용 및 동의 기본값**: 연결된 AI는 기본적으로 **작품, 상태, 느낌, 플랫폼과 감상일**만 읽을 수 있어요. **`메모·장소·상황도 포함하기`**는 기본 해제이며 직접 허용할 때만 제공돼요. 외부 AI는 기록을 추가하거나 바꿀 수 없고, 남기고 싶은 작품은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장해요.
+  > - **언제든 연결 해제**: **`내 공간 → 연결된 기기`**에서 연결을 끊으면 해당 AI의 조회와 토큰 갱신이 즉시 중단되며, 내 기록은 그대로 유지돼요.
+
+- **English (`en`) guide draft**
+  > **Use your timeline with AI (`ottline`)**
+  > In Claude or another AI client that supports remote connections, add the address below to read your synced movie, series, and book records during a chat. *(Connection page: `https://ottline.app/en/ai/connect`)*
+  > - **Remote connection address**: `https://ottline.app/mcp`
+  > - **Three ways to connect**:
+  >   1. **Already logging in this browser**: Select **Connect my timeline from this browser** to approve without typing a code (if your records are local-only, you’ll confirm syncing them first).
+  >   2. **New to ottline**: Select **Start a new timeline and connect** to create an empty timeline with no sign-up or code, then start adding titles whenever you’re ready.
+  >   3. **Using another device or native app**: Open **I have a record connection code from another device** and enter the record connection code from **My space**.
+  > - **Read-only access and consent defaults**: By default, connected AI apps can read only **titles, status, ratings, platforms, and dates**. **Include notes, places, and occasions** is unchecked by default and shared only when you turn it on. Connected AI apps cannot create or edit records—open ottline and select **Keep this record** to save anything new.
+  > - **Disconnect any time**: Remove the AI entry under **My space > Connected devices** to revoke access and refresh tokens immediately while keeping all of your records intact.
+
+### 1-3. 기록이 없는 사용자(`0편`)의 첫 기록 귀환 안내
+
+> 실제 Web 구현 기준(`PR #233` `apps/web/app/[locale]/ai/first-record/page.tsx`): 조건 없는 조회로 실제 0편(`empty_timeline`)일 때만 **‘첫 기록 남기러 가기’**(`Leave your first record`) 링크 노출 → `/ai/first-record` 또는 `/en/ai/first-record`에서 연결된 브라우저 타임라인을 확인한 뒤 **‘작품 골라 기록하기’**(`Choose a title to log`)로 기록 초안 진입.
+
+- **한국어 (`ko`)**:
+  - 아직 남긴 기록이 없다면 AI 응답이나 위젯의 **‘첫 기록 남기러 가기’**를 눌러 ottline으로 이동한 뒤 **‘작품 골라 기록하기’**에서 최근 인상 깊었던 영화·시리즈·책 한 편을 찾아 **‘기록 남기기’**를 눌러 주세요. 저장을 마친 뒤 사용하던 AI에서 다시 물어보면 방금 남긴 기록이 바로 반영돼요.
+  - 모바일 AI 앱의 내장 브라우저 등에서 연결해 현재 브라우저에서 원래 타임라인이 바로 확인되지 않으면, 안내에 따라 **`내 공간 열기`**로 이동해 원래 기기의 **`기록 연결 코드`**나 보관한 **`복구 카드`**로 먼저 연결한 뒤 기록을 남겨 주세요.
+- **English (`en`)**:
+  - If your timeline is empty, select **Leave your first record** in the AI response or widget, choose **Choose a title to log** in ottline, and save one movie, series, or book with **Keep this record**. Ask the same AI again afterward to see your saved record reflected right away.
+  - If you connected inside an in-app browser and this browser cannot confirm the same timeline, select **Open My space** and reconnect with the **record connection code** or **recovery card** from your original device before saving.
+
+---
+
+## 2. Claude 공식 커넥터 디렉터리 제출 시트 (`#242`)
+
+`12월 11일(금)` 본부 운영 인수(공용 `https://ottline.app/mcp`, OAuth 2.1 승인·만료 후 회전 갱신·해제, 첫 기록 귀환 실증) 확인 직후 채널 소유자가 [`https://claude.ai/directory/manage`](https://claude.ai/directory/manage)에 제출할 최종 문안과 검증 시트입니다.
+
+### 2-1. 포털 제출 메타데이터 초안 (글자 수 제한 검증 완료)
+
+| 포털 항목 | 제한 / 규격 | 확정 초안 (EN · 포털 기본) | 한국어 대조 · 병기 안내 (KO) | 글자 수 확인 |
+| --- | --- | --- | --- | --- |
+| **Display Name** | 브랜드명 | `ottline` | `ottline (오티티라인)` *(한국어 소개·안내 병기)* | `7자` |
+| **URL Slug** | 게시 후 불변 | `ottline` | `ottline` | `7자` |
+| **Tagline** | **최대 `55자`** | `Read your movie, series, and book timeline in Claude` | `영화·시리즈·책 감상 타임라인으로 대화하는 ottline (오티티라인)` | EN **`52자`** / KO **`39자`** (`<= 55`) |
+| **Category** | 1~2개 | `Lifestyle` *(보조 `Productivity`)* | 라이프스타일 / 생산성 | — |
+| **Remote MCP URL** | `Streamable HTTP` HTTPS | `https://ottline.app/mcp` | `https://ottline.app/mcp` | `401 WWW-Authenticate` `resource` 완전 일치 |
+| **Website URL** | 고정 UTM (PII 0건) | `https://ottline.app/?utm_source=claude&utm_medium=ai_directory&utm_campaign=ai_directory_claude` | 동일 (`ko` 자동 협상) | — |
+| **Documentation URL** | 공개 연결 안내 | `https://ottline.app/en/ai/connect` | `https://ottline.app/ai/connect` | — |
+| **Privacy Policy URL** | 공개 정책 | `https://ottline.app/privacy` | `https://ottline.app/privacy` | — |
+| **Support Contact** | 운영 지원 | `contact@ottline.app` | `contact@ottline.app` | — |
+| **Brand Icon** | 정사각형 PNG/SVG | [app-icon.svg](../../apps/web/public/brand/v2/app-icon.svg) 기준 정사각형 자산 (`512×512` PNG 포함) | 동일 | — |
+
+### 2-2. 포털 Full Description (`<= 2,000자`)
+
+- **EN (`1,349자`, 포털 제출 기본)**:
+  ```text
+  ottline is a personal timeline for the movies, TV series, and books you watch and read. Connect ottline to Claude so you can talk about your taste and get recommendations without re-explaining what you have already watched or read.
+
+  What you can do in Claude
+  - Browse recent movie, series, and book records with titles, release years, media types, statuses (watched, watching, want to watch / read, reading, want to read), qualitative reactions, platforms, and dates.
+  - Filter by media type, status, or streaming platform—and optionally by place or occasion when you grant additional context access.
+  - Ask Claude for what to watch or read next while skipping titles you already finished, or pick from your saved watchlist and reading list.
+  - New to ottline? Start a new timeline right from the connection screen with no sign-up or code required, then open ottline to leave your first record.
+
+  Privacy and read-only control
+  - Read-only by design: Claude cannot create, edit, or delete your timeline. Whenever you want to save a recommended title, open ottline and choose Keep this record yourself.
+  - Notes, places, and occasions stay off by default and are shared only if you explicitly enable them during approval.
+  - Disconnect any time under My space > Connected devices in ottline to revoke access and refresh tokens immediately.
+  ```
+
+- **KO (`667자`, 한국어 안내·소개 대조용)**:
+  ```text
+  ottline (오티티라인)은 내가 본 영화·시리즈와 읽은 책을 한곳에 모아두는 개인 감상 타임라인이에요. Claude에 ottline을 연결하면 이미 본 작품을 매번 설명하지 않고도 내 취향에 맞는 영화 추천과 독서 기록 대화를 나눌 수 있어요.
+
+  Claude에서 할 수 있는 일
+  - 최근 남긴 영화·시리즈·책 기록을 작품명, 연도, 매체, 상태(봤어요·보는 중·보고 싶어요 / 읽었어요·읽는 중·읽고 싶어요), 세 가지 느낌(최고예요·볼만해요·아쉬워요 / 인생책·무난해요·아쉬워요), 플랫폼, 날짜와 함께 불러와요.
+  - 매체·상태·플랫폼별로 걸러 보거나, 추가 동의를 켠 경우 장소·상황·메모 맥락까지 참고해 다음 볼 영화나 읽을 책을 물어볼 수 있어요.
+  - ottline이 처음이어도 연결 화면에서 ‘새 타임라인 만들고 바로 연결하기’로 코드 없이 시작해 첫 기록을 남길 수 있어요.
+
+  읽기 전용 보호와 연결 해제
+  - 읽기 전용 연결이라 대화 중 원치 않는 작품이 내 타임라인에 자동 저장되지 않아요. 남기고 싶은 작품은 ottline에서 직접 ‘기록 남기기’로 깔끔하게 보관해요.
+  - 메모·장소·상황은 기본 해제이며 직접 허용할 때만 공유돼요.
+  - 언제든 ottline의 ‘내 공간 → 연결된 기기’에서 연결을 해제해 접근과 갱신을 즉시 중단할 수 있어요.
+  ```
+
+### 2-3. 검색어(ASO), 캡처 4컷(`>= 1000px` PNG) 및 심사 체크리스트
+
+- **핵심 검색어(ASO)**:
+  - **EN**: `movie`, `movies`, `tv series`, `book`, `books`, `watchlist`, `reading log`, `reading list`, `media tracker`, `what to watch`, `what to read`, `personal timeline`, `recommendations`
+  - **KO**: `오티티라인`, `영화 추천`, `책 추천`, `드라마 추천`, `독서 기록`, `영화 기록`, `시청 기록`, `보고 싶은 영화`, `읽고 싶은 책`, `인생책`, `취향 분석`, `감상 타임라인`
+- **제출용 실연결 스크린샷 4컷 (`1000px` 이상 PNG · 합성 데모 계정 사용, 실제 개인 기록·토큰·코드 노출 금지)**:
+  1. **컷 1 — OAuth 3갈래 승인 화면**: `https://ottline.app/ai/oauth/authorize`에서 기본 읽기 범위, `Include notes, places, and occasions` 기본 해제, 3가지 연결 방법 노출.
+  2. **컷 2 — 기시청 제외 추천 대화**: Claude 대화창에서 `timeline.list_recent_logs` 실행 후 영화·시리즈·책 기록 요약(위젯 포함)과 이미 본 작품을 제외한 새 추천 응답.
+  3. **컷 3 — `0편` 빈 타임라인 첫 기록 유도**: 빈 합성 계정 조회 시 `Your timeline is empty` 및 **`Leave your first record`**(`첫 기록 남기러 가기`) 링크 노출 → `/en/ai/first-record` 또는 `/ai/first-record` 이동.
+  4. **컷 4 — 첫 기록 저장 후 재조회 및 해제 안내**: ottline에서 명시적 `Keep this record`(`기록 남기기`)로 1편 저장한 뒤 같은 Claude 대화에서 해당 작품이 즉시 조회되는 화면 + `My space > Connected devices` 해제 경로.
+- **제출 전 게이트 확인표**:
+  - [ ] 소유자 유료 Claude 계정(Pro/Max/Team/Enterprise)의 `claude.ai/directory/manage` 접근 및 웹·모바일 실연결 확인 환경 기록
+  - [ ] `12/11` 운영 배포 후 `https://ottline.app/mcp`의 `401 WWW-Authenticate` 메타데이터, OAuth 토큰 회전 갱신, 해제 후 `401`/`invalid_grant` 실응답 확인
+  - [ ] 포털 비공개 심사란에만 전용 합성 계정 접속 정보(실개인 기록 `0건`)와 단계별 재현 안내 입력(Git 저장소 커밋 금지)
+  - [ ] 접수일 · 심사 상태 · 보완 요청 · 승인일 · 실제 디렉터리 공개 URL을 [#242](https://github.com/chawon/ott/issues/242)에 각각 분리 기록 후 [#226](https://github.com/chawon/ott/issues/226)에 인계
+
+---
+
+## 3. 공식 MCP Registry `server.json` 초안, 오픈 카탈로그 및 Gemini 점검표 (`#243` · `#226`)
+
+### 3-1. Official MCP Registry `server.json` 초안 (`#243`)
+
+`12월 11일(금)` 본부 운영 검증 완료 직후 `mcp-publisher validate` → `mcp-publisher publish`로 공식 Registry(`registry.modelcontextprotocol.io`)에 등록할 원격 서버 매니페스트 초안입니다. *(공식 스키마 `description` 길이 제한 `<= 100자` 준수: 아래 영문 설명 **`78자`**)*
+
+```json
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "app.ottline/ottline",
+  "title": "ottline",
+  "description": "Read your synced movie, series, and book timeline from ottline with OAuth 2.1.",
+  "version": "2.0.0",
+  "websiteUrl": "https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ottline.app/mcp"
+    }
+  ]
+}
+```
+
+- **네임스페이스 소유권 확인 (`app.ottline/ottline` · 본부 `#223` 지원 연계)**:
+  - `app.ottline` 도메인 네임스페이스 검증은 **① `ottline.app` DNS TXT 레코드** 또는 **② `https://ottline.app/.well-known/mcp-registry-auth` HTTP 챌린지 파일** 중 본부가 선택한 방식으로 `12/11` 게시 전 완료합니다.
+  - `version` 값은 `12/11` 운영 배포 릴리스 버전에 맞춰 확정합니다. (`mcpServer.ts` 내부 서버 버전과 불일치 없이 관리)
+
+### 3-2. 오픈 카탈로그 순차 등록 절차 및 한·영 소개 문안 (`#243`)
+
+| 순서 | 채널 | 공식 절차 및 운영 특성 (`2026-12` 기준) | 사용할 Website URL (고정 UTM · PII 0건) | 추적 기록 항목 |
+| --- | --- | --- | --- | --- |
+| **1** | **Official MCP Registry** | `app.ottline` 도메인 인증 후 `mcp-publisher`로 `server.json` 게시 | `https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry` | 게시 버전 · 접수일 · Registry 공개 URL |
+| **2** | **Glama** (`glama.ai`) | 공식 MCP Registry 등재 서버의 자동 색인·헬스 스캔 여부 먼저 확인(미색인 시 제출 경로 점검) | `https://ottline.app/?utm_source=glama&utm_medium=ai_directory&utm_campaign=ai_directory_glama` | 색인 확인일 · 스캔 통과 여부 · 공개 URL |
+| **3** | **Smithery** (`smithery.ai`) | `2026-10-31` Arcade.dev 전환으로 자체 프록시·CLI 종료, 벤더 공식 URL 직결 비프록시 디렉터리로 운영 중 → 공식 Registry 게시 후 목록 반영 여부 및 등록 경로 확인 | `https://ottline.app/?utm_source=smithery&utm_medium=ai_directory&utm_campaign=ai_directory_smithery` | 등록 가능 여부 · 반영일 · 공개 URL |
+| **4** | **MCP.so** (`mcp.so/submit`) | `12/11` 공용 연결 운영 검증 완료 직후 한·영 소개와 원격 URL(`https://ottline.app/mcp`) 직접 제출 | `https://ottline.app/?utm_source=mcp_so&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_so` | 접수일 · 게시일 · 공개 URL |
+
+- **오픈 카탈로그용 짧은 한·영 소개 (`MCP.so` · 큐레이터 안내용)**:
+  - **EN**: `ottline — Personal movie, series, and book timeline connector (read-only remote MCP + OAuth 2.1). Let your AI read what you watched and read—without re-explaining your taste or leaking private notes. Start a new timeline with zero codes or connect an existing browser timeline, then open ottline to keep new records yourself.`
+  - **KO**: `ottline (오티티라인) — 영화·시리즈·책 감상 타임라인 읽기 전용 원격 MCP 커넥터(OAuth 2.1). 이미 본 영화·드라마·읽은 책을 제외하고 내 취향(최고예요·볼만해요·아쉬워요 / 인생책·무난해요·아쉬워요)대로 추천받을 수 있어요. 코드 없이 새 타임라인으로 바로 시작하거나 기존 브라우저 기록을 연결하고, 남기고 싶은 작품은 ottline에서 직접 ‘기록 남기기’로 보관해요.`
+
+### 3-3. 카탈로그 등재 · 공식 디렉터리 · 실클라이언트 지원 구분 기록표
+
+> **사실 표기 원칙 (`#243` · `marketing-operations.md`)**: 카탈로그 등재는 공식 제휴나 클라이언트 기본 탑재를 의미하지 않습니다. 아래 표의 **‘실제 연결·조회 확인 환경’** 칸은 실제 검증을 완료한 클라이언트·OS·날짜만 기록합니다.
+
+| 클라이언트 / 채널 | 구분 | 등록·심사 상태 (`12/08` 기준) | 실제 연결·조회 확인 환경 | 공개 URL / 비고 |
+| --- | --- | --- | --- | --- |
+| **ChatGPT 앱** | 공식 디렉터리 | `Submitted / In review` (`12/05 22:41 KST`, [#227](https://github.com/chawon/ott/issues/227)) | `chatgpt.com` 합성 데모 검증 완료(`bf35c34`·`6c174df`) | `Not published` (승인·게시 후 공개) |
+| **Claude** | 공식 디렉터리 + 커스텀 커넥터 | `12/11` 운영 확인 후 제출 예정 ([#242](https://github.com/chawon/ott/issues/242)) | `Claude Code` 루프백 통과(`PR #233`); `12/10~11` 클라우드 커넥터(웹·모바일) 확인 예정 | 커스텀 연결은 실연결 확인 후 안내, 공식 등재는 승인 후 표기 |
+| **Official MCP Registry · Glama · Smithery · MCP.so** | 오픈 카탈로그 | `12/11` 운영 확인 후 순차 등록 ([#243](https://github.com/chawon/ott/issues/243)) | 카탈로그 등재 대상(클라이언트 지원과 분리) | 등록 후 공개 URL 개별 기록 |
+| **Perplexity · Grok · Mistral Le Chat · Raycast** | 외부 AI 클라이언트 | 미확인 | **미확인** *(클라이언트별 실제 원격 MCP 연결·조회 확인 전 지원 표기 금지)* | 확인 완료 클라이언트만 별도 기록 |
+| **Google Gemini Connected Apps** | 개발자 프리뷰 콘솔 | **소유자 계정 프리뷰 자격·콘솔 확인 대기** ([#226](https://github.com/chawon/ott/issues/226)) | `developers.google.com/connected-apps` 및 `gemini.google.com/devmode` 확인 후 테스트 범위 확정 | 미개방 구간은 `12/11` Web `내 공간` 질문 복사로 즉시 대응 |
+
+---
+
+## 4. 고정 UTM 규격 및 분리 측정표 (`#226`)
+
+### 4-1. 고정 UTM 규격표 (`PII · 연결 코드 · 계정/기기 식별자 · 토큰 0건`)
+
+모든 외부 링크는 [AcquisitionAnalyticsQuery.java](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java)와 [analytics.ts](../../apps/web/lib/analytics.ts)가 수집하는 표준 `utm_source`·`utm_medium`·`utm_campaign`만 사용하며, `Referer`가 비어 있는 AI 위젯·데스크톱 앱에서도 동일한 고정값으로 귀속됩니다.
+
+| 전달 경로 | 고정 URL | `utm_source` | `utm_medium` | `utm_campaign` | 현행 `AcquisitionAnalyticsQuery` 귀속 참고 |
+| --- | --- | --- | --- | --- | --- |
+| **공용 MCP 텍스트·위젯 `0편` 첫 기록 귀환 (KO)** | `https://ottline.app/ai/first-record?utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_first_record` | `mcp_widget` | `ai_connector` | `ai_first_record` | `PR #233` `paths.ts` 구현 일치 (`byCampaign=ai_first_record`, `bySource=mcp_widget`, `byChannel=referral`) |
+| **공용 MCP 텍스트·위젯 `0편` 첫 기록 귀환 (EN)** | `https://ottline.app/en/ai/first-record?utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_first_record` | `mcp_widget` | `ai_connector` | `ai_first_record` | `byLocale=en`으로 한·영 분리 집계 |
+| **Claude 디렉터리 Website URL** | `https://ottline.app/?utm_source=claude&utm_medium=ai_directory&utm_campaign=ai_directory_claude` | `claude` | `ai_directory` | `ai_directory_claude` | `byChannel=ai_referral`, `bySource=claude`, `byCampaign=ai_directory_claude` |
+| **Official MCP Registry Website URL** | `https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry` | `mcp_registry` | `ai_directory` | `ai_directory_mcp_registry` | `bySource=mcp_registry`, `byCampaign=ai_directory_mcp_registry` (`byChannel=referral`) |
+| **Glama 프로필 URL** | `https://ottline.app/?utm_source=glama&utm_medium=ai_directory&utm_campaign=ai_directory_glama` | `glama` | `ai_directory` | `ai_directory_glama` | `bySource=glama`, `byCampaign=ai_directory_glama` (`byChannel=referral`) |
+| **Smithery 프로필 URL** | `https://ottline.app/?utm_source=smithery&utm_medium=ai_directory&utm_campaign=ai_directory_smithery` | `smithery` | `ai_directory` | `ai_directory_smithery` | `bySource=smithery`, `byCampaign=ai_directory_smithery` (`byChannel=referral`) |
+| **MCP.so 프로필 URL** | `https://ottline.app/?utm_source=mcp_so&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_so` | `mcp_so` | `ai_directory` | `ai_directory_mcp_so` | `bySource=mcp_so`, `byCampaign=ai_directory_mcp_so` (`byChannel=referral`) |
+
+> **집계 해석 주의**: 현행 `AcquisitionAnalyticsQuery.channelForKnownSource`는 `chatgpt`·`perplexity`·`claude`·`gemini`·`copilot` 5종만 `ai_referral`로 분류하고 `mcp_widget`과 오픈 카탈로그 출처는 `referral`로 분류합니다. 따라서 운영 보고 시에는 `byChannel` 합산에 의존하지 않고 **`byCampaign`과 `bySource` 각 행을 기준 축**으로 분리 보고하며, 출처가 비어 있는 방문은 `unknown` 또는 `direct`로 유지합니다.
+
+### 4-2. 출시 후 완료 28일(KST) 3트랙 분리 측정표 (운영자·QA·심사 데모 계정 제외)
+
+- **관찰 구간**:
+  - **트랙 1(`내 공간` 복사) 및 공용 연결 기본 구간**: `[12/11 운영 공개 시각, 공개 + 완료 28일)` KST
+  - **채널별 디렉터리 성과 구간**: 각 디렉터리(`Claude #242`, `Official MCP Registry #243`, `ChatGPT #227`)의 **실제 공개 URL 확인일**부터 완료 28일(KST)을 별도로 기산
+- **공통 제외 기준**: 운영자(`EXCLUDED_ADMIN_ID`), QA 계정, 심사용 합성 데모 계정(`Demo-Main` · `Demo-Empty` · `Demo-Isolation`), 테스트 토큰/세션 제외. 프롬프트 원문, 메모 내용, 연결 코드, 내부 ID는 공개 보고 및 분석 이벤트에서 완전 제외.
+
+| 관찰 트랙 / 집단 | 핵심 지표 | 분모 (단위 명시) | 분자 (단위 명시) | 데이터 출처 및 분리·해석 규칙 |
+| --- | --- | --- | --- | --- |
+| **트랙 1 · `내 공간` 추천 질문 복사** | 복사 활용률 및 선택 맥락 비율 | 기간 내 `내 공간`(`/account`, `/en/account`) 진입 웹/PWA 고유 세션 수 (`session_id`) | `ai_prompt_copy` (`properties.success = true`) 발생 고유 세션 수 (`session_id`) · 보조: `includeContext = true` 비율 | **`PR #233` `analytics.ts` 실측 반영**: `ai_prompt_copy`는 개인정보 보호를 위해 `userId`·`clientId`를 의도적으로 `null`로 전송하므로 **세션(`session_id`) 단위**로 집계하며 고유 사용자 수로 환산하지 않음. 복사 클릭과 외부 AI 붙여넣기 실제 완료는 구분함. 28일 결과로 네이티브 복사 확대 판단 |
+| **트랙 2 · 집단 ① 기존 기록 보유 연결** *(연결 시점 활성 기록 `≥ 1편`)* | 원격 실조회율 및 7일+ 재조회율 | 기간 내 공용 OAuth 연결을 완료한 **기존 기록 보유 계정 수** (`연결 시점 활성 기록 ≥ 1편`, 클라이언트별 분리) | ① 기간 내 `timeline.list_recent_logs` 실조회 `≥ 1회` 계정 수<br>② 연결 시점 기준 **7일 이후 재조회** 발생 계정 수 | 집단 ②(`신규 0편`)와 절대 합산하지 않음. 연결 해제된 기기·토큰은 이후 재조회 없음으로 자연 반영 |
+| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** *(이번 경로 `mode="empty"` 신규 생성 계정 한정)* | **① 발견 → 신규 `0편` 연결** | 확인 가능한 출처별 공용 승인 화면 도달 고유 방문자/세션 *(출처 미식별 `unknown` 분리)* | 이번 공용 온보딩(`mode="empty"`)으로 **새로 생성되어 0편 상태로 연결 완료된 계정 수** | **분모 엄격 제외**: 이미 존재하던 `0편` 기존 계정 및 재연결은 신규 생성 분모에서 제외. 디렉터리 출처(`byCampaign`)와 실제 AI 클라이언트(`client_name`/OAuth client)를 별도 열로 분리 |
+| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **② 귀환 방문** | — (별도 세션 지표) | `utm_campaign=ai_first_record` (`utm_source=mcp_widget`) 진입 웹 세션 수(`appOpenSessions` · `engagedSessions`) | 링크 클릭/방문 세션과 실제 첫 기록 저장 계정 수를 별도 행으로 분리 |
+| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **③ 7일 내 실제 첫 저장 (`FirstLogActivation`)** | 집단 ② 중 **연결 후 7일 관찰이 완전히 끝난 신규 연결 계정 수** | 연결 후 7일 이내 ottline에서 **직접 저장·동기화가 확인된 첫 기록(`first_log_create`, 계정당 1회)** 발생 계정 수 | 7일이 아직 지나지 않은 최근 연결 계정은 분모에서 제외해 전환율 과소 왜곡 방지 |
+| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **④ 첫 저장 후 AI 재조회** | ③에서 첫 기록 저장을 완료한 계정 수 | 첫 기록 동기화 이후 같은 AI에서 `timeline.list_recent_logs` 재조회가 발생한 계정 수 *(보조: 연결 7일 이후 재조회 계정 수)* | `0편 → 첫 기록 → AI 재대화` 완결 루프 검증용 핵심 지표 |
+
+---
+
+## 5. `12월 10일(목)` 본부 대조 및 `12월 11일(금)` 실행 체크리스트
+
+- [ ] **`12/09(수)` 마감 인계 (본 PR)**: 한·영 사용자 안내 초안, Claude 공식 제출 시트(`#242`), 공식 MCP Registry `server.json` 및 오픈 카탈로그 등록안(`#243`), 고정 UTM 규격 및 3트랙 분리 측정표(`#226`) 인계 완료.
+- [ ] **계정 소유자 확인 대기 2건**:
+  1. Claude 유료 계정의 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출 포털 접근 및 웹·모바일 커스텀 커넥터 실확인 환경
+  2. Google 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 프리뷰 자격 및 콘솔 접근 상태
+- [ ] **`12/10(목)` 본부 통합 대조**: 운영 배포 전 `PR #232`·`PR #233` 최종 통합 후보에서 한·영 문구 일치, `ai_prompt_copy` 및 `ai_first_record` 수집 예시, `app.ottline/ottline` 도메인 소유권 인증 방식(HTTP 챌린지 vs DNS TXT) 확정.
+- [ ] **`12/11(금)` 운영 배포 인수 후 실행**:
+  1. 운영 집계 시작일·분모·제외 기준을 비공개 운영 기준선 카드(`313863452`)에 기록.
+  2. 본부가 운영 검증한 공용 경로(`https://ottline.app/mcp`)·실연결 증거를 바탕으로 **Claude 공식 제출([#242](https://github.com/chawon/ott/issues/242))** 및 **Official MCP Registry → Glama → Smithery → MCP.so 등록([#243](https://github.com/chawon/ott/issues/243))** 진행.
+  3. 각 디렉터리의 접수·심사·실제 게시 URL을 확인한 뒤 공개 안내를 순차 반영.
