@@ -81,11 +81,11 @@ public enum VaultProbeResult<T: Equatable & Sendable>: Equatable, Sendable {
 public protocol RecoveryVaultStore: AnyObject, Sendable {
     func probeDeviceLocal() -> VaultProbeResult<DeviceLocalVaultPayload>
     @discardableResult func writeDeviceLocal(_ payload: DeviceLocalVaultPayload) -> Bool
-    func deleteDeviceLocal()
+    @discardableResult func deleteDeviceLocal() -> Bool
 
     func probeAccountCloud() -> VaultProbeResult<AccountCloudVaultPayload>
     @discardableResult func writeAccountCloud(_ payload: AccountCloudVaultPayload) -> Bool
-    func deleteAccountCloud()
+    @discardableResult func deleteAccountCloud() -> Bool
 
     /// Pre-2.0.4 iOS `ThisDeviceOnly` items (`user_id`, `device_id`, `pairing_code`). Always nil on macOS.
     func probeLegacyIosCredentials(service: String) -> LegacyIosCredentials?
@@ -175,11 +175,12 @@ public final class SystemKeychainVaultStore: RecoveryVaultStore, @unchecked Send
         return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }
 
-    private func delete(service: String, account: String, synchronizable: Bool) {
+    private func delete(service: String, account: String, synchronizable: Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let query = baseQuery(service: service, account: account, synchronizable: synchronizable)
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     public func probeDeviceLocal() -> VaultProbeResult<DeviceLocalVaultPayload> {
@@ -197,7 +198,8 @@ public final class SystemKeychainVaultStore: RecoveryVaultStore, @unchecked Send
         )
     }
 
-    public func deleteDeviceLocal() {
+    @discardableResult
+    public func deleteDeviceLocal() -> Bool {
         delete(service: Self.deviceLocalService, account: Self.deviceLocalAccount, synchronizable: false)
     }
 
@@ -216,7 +218,8 @@ public final class SystemKeychainVaultStore: RecoveryVaultStore, @unchecked Send
         )
     }
 
-    public func deleteAccountCloud() {
+    @discardableResult
+    public func deleteAccountCloud() -> Bool {
         delete(service: Self.accountCloudService, account: Self.accountCloudAccount, synchronizable: true)
     }
 
@@ -303,6 +306,9 @@ public final class InMemoryRecoveryVaultStore: RecoveryVaultStore, @unchecked Se
     private var _accountCloudOverride: VaultProbeResult<AccountCloudVaultPayload>?
     private var _deviceLocalWriteCount = 0
     private var _accountCloudWriteCount = 0
+    private var _simulateDeviceLocalWriteFailure = false
+    private var _simulateAccountCloudWriteFailure = false
+    private var _simulateDeleteFailure = false
 
     public init(
         isAvailable: Bool = true,
@@ -357,6 +363,21 @@ public final class InMemoryRecoveryVaultStore: RecoveryVaultStore, @unchecked Se
     public var deviceLocalWriteCount: Int { lock.withLock { _deviceLocalWriteCount } }
     public var accountCloudWriteCount: Int { lock.withLock { _accountCloudWriteCount } }
 
+    public var simulateDeviceLocalWriteFailure: Bool {
+        get { lock.withLock { _simulateDeviceLocalWriteFailure } }
+        set { lock.withLock { _simulateDeviceLocalWriteFailure = newValue } }
+    }
+
+    public var simulateAccountCloudWriteFailure: Bool {
+        get { lock.withLock { _simulateAccountCloudWriteFailure } }
+        set { lock.withLock { _simulateAccountCloudWriteFailure = newValue } }
+    }
+
+    public var simulateDeleteFailure: Bool {
+        get { lock.withLock { _simulateDeleteFailure } }
+        set { lock.withLock { _simulateDeleteFailure = newValue } }
+    }
+
     public func probeDeviceLocal() -> VaultProbeResult<DeviceLocalVaultPayload> {
         lock.withLock {
             if let o = _deviceLocalOverride { return o }
@@ -368,15 +389,21 @@ public final class InMemoryRecoveryVaultStore: RecoveryVaultStore, @unchecked Se
     @discardableResult
     public func writeDeviceLocal(_ payload: DeviceLocalVaultPayload) -> Bool {
         lock.withLock {
-            guard _isAvailable else { return false }
+            guard _isAvailable, !_simulateDeviceLocalWriteFailure else { return false }
             _deviceLocal = payload
             _deviceLocalWriteCount += 1
             return true
         }
     }
 
-    public func deleteDeviceLocal() {
-        lock.withLock { if _isAvailable { _deviceLocal = nil } }
+    @discardableResult
+    public func deleteDeviceLocal() -> Bool {
+        lock.withLock {
+            guard _isAvailable else { return false }
+            guard !_simulateDeleteFailure else { return false }
+            _deviceLocal = nil
+            return true
+        }
     }
 
     public func probeAccountCloud() -> VaultProbeResult<AccountCloudVaultPayload> {
@@ -390,15 +417,21 @@ public final class InMemoryRecoveryVaultStore: RecoveryVaultStore, @unchecked Se
     @discardableResult
     public func writeAccountCloud(_ payload: AccountCloudVaultPayload) -> Bool {
         lock.withLock {
-            guard _isAvailable, _cloudSyncEnabled else { return false }
+            guard _isAvailable, _cloudSyncEnabled, !_simulateAccountCloudWriteFailure else { return false }
             _accountCloud = payload
             _accountCloudWriteCount += 1
             return true
         }
     }
 
-    public func deleteAccountCloud() {
-        lock.withLock { if _isAvailable { _accountCloud = nil } }
+    @discardableResult
+    public func deleteAccountCloud() -> Bool {
+        lock.withLock {
+            guard _isAvailable else { return false }
+            guard !_simulateDeleteFailure else { return false }
+            _accountCloud = nil
+            return true
+        }
     }
 
     public func probeLegacyIosCredentials(service: String) -> LegacyIosCredentials? {

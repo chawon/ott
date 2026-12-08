@@ -246,20 +246,21 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     }
 
     public func pairWithCode(_ code: String) async throws -> PairDeviceResponse {
-        let revokedUserId = prefs.snapshot.authRevokedUserId
-        if revokedUserId == nil,
+        let pendingRecoveryUserId = Self.nonEmpty(prefs.snapshot.authRevokedUserId)
+            ?? Self.nonEmpty(prefs.snapshot.recoveryCandidateUserId)
+        if pendingRecoveryUserId == nil,
            (prefs.snapshot.userId ?? "").isEmpty,
            !isBlockingAnonymousRegistration,
            (!db.getActiveLogs().isEmpty || db.outboxCount() > 0) {
             _ = try? await ensureAuthenticated()
         }
-        let oldUserId = prefs.snapshot.userId ?? revokedUserId
+        let oldUserId = Self.nonEmpty(prefs.snapshot.userId) ?? pendingRecoveryUserId
         // Push any pending local outbox changes first so server can merge them safely
         if !(prefs.snapshot.userId ?? "").isEmpty && db.outboxCount() > 0 {
             _ = await syncOutbox()
         }
-        // A revoked device reconnects with `{ code }` only so accounts are never merged automatically.
-        let resp = revokedUserId != nil
+        // A revoked or unverified-recovery device connects with `{ code }` only so accounts are never merged automatically.
+        let resp = pendingRecoveryUserId != nil
             ? try await api.pairWithoutMerge(code: code)
             : try await api.pairWithCode(code: code, deviceName: Self.deviceDisplayName())
         prefs.saveAuth(
@@ -276,7 +277,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             prefs.setOutboxOwnerUserId(nil)
             db.clearAllTables()
             reloadFromLocalDb()
-        } else if revokedUserId != nil {
+        } else if pendingRecoveryUserId != nil {
             prefs.setLastSyncSince(nil, userId: nil)
             prefs.setPendingFullPull(true)
             prefs.setReconnectSyncPending(true)
@@ -290,7 +291,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             prefs.saveProfile(nickname: profile.nickname, personaKey: profile.personaKey)
         }
 
-        if sameAccount && revokedUserId != nil {
+        if sameAccount && pendingRecoveryUserId != nil {
             _ = await syncOutbox()
         } else {
             try? await pullChangesInternal(forceFullPull: true)
@@ -533,6 +534,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     /// Startup decision table (spec §3-3 invariant 2): active install → backfill; same-device reinstall → silent
     /// restore; transferred settings or cloud key on a new device → one-time prompt; revoked device → reconnect prompt.
+    /// Startup reconciliation NEVER wipes local SQLite records, history, or outbox.
     func reconcileStartupRecoveryState() {
         let snap = prefs.snapshot
         let activeUid = Self.nonEmpty(snap.userId)
@@ -548,8 +550,12 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
 
         case .temporarilyUnreadable:
-            guard !hasActiveSession else { return }
-            if Self.nonEmpty(snap.authRevokedUserId) != nil {
+            if hasActiveSession {
+                // Keep a verified same-hardware session running; defer unverified containers until the vault is readable.
+                if !prefs.isBoundToCurrentHardware {
+                    prefs.setVaultReadDeferred(true)
+                }
+            } else if Self.nonEmpty(snap.authRevokedUserId) != nil {
                 surfaceRevokedPromptIfNeeded()
             } else if !snap.localResetSuppressed {
                 prefs.setVaultReadDeferred(true)
@@ -558,48 +564,88 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         case .found(let local):
             if snap.vaultReadDeferred { prefs.setVaultReadDeferred(false) }
             if !hasActiveSession {
-                if snap.localResetSuppressed {
-                    prefs.vault.deleteDeviceLocal()
+                if snap.localResetSuppressed || (snap.vaultDeletePending && prefs.isBoundToCurrentHardware) {
+                    prefs.retryPendingVaultOperationsIfNeeded()
+                    if snap.localResetSuppressed {
+                        _ = prefs.vault.deleteDeviceLocal()
+                    }
+                    if Self.nonEmpty(snap.authRevokedUserId) != nil {
+                        surfaceRevokedPromptIfNeeded()
+                    } else if !snap.localResetSuppressed {
+                        surfaceCloudPromptIfAvailable()
+                    }
                 } else if Self.nonEmpty(snap.authRevokedUserId) != nil {
                     surfaceRevokedPromptIfNeeded()
                 } else {
                     restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
                 }
             } else if Self.sameId(local.userId, activeUid) && Self.sameId(local.deviceId, activeDid) {
-                if !snap.vaultBackfillCompleted || (Self.nonEmpty(snap.pairingCode) != nil && local.pairingCode == nil) {
+                prefs.stampCurrentHardwareBindingIfNeeded()
+                if snap.vaultDeviceLocalPendingWrite
+                    || snap.vaultAccountCloudPendingWrite
+                    || !snap.vaultBackfillCompleted
+                    || (Self.nonEmpty(snap.pairingCode) != nil && local.pairingCode == nil) {
                     prefs.backfillVaultsFromActiveSession()
                 }
+            } else if snap.vaultDeviceLocalPendingWrite && prefs.isBoundToCurrentHardware {
+                // A previous saveAuth on THIS hardware updated defaults (e.g. reconnect rotated deviceId)
+                // while the keychain write transiently failed. Keep session + local DB/history/outbox and retry write.
+                prefs.retryPendingVaultOperationsIfNeeded()
+            } else if Self.sameId(local.userId, activeUid) {
+                // Same account with a differing deviceId on unverified defaults: preserve all local records,
+                // history, and outbox, and use this device's authoritative `device_local` session.
+                if db.outboxCount() > 0, Self.nonEmpty(snap.outboxOwnerUserId) == nil {
+                    prefs.setOutboxOwnerUserId(local.userId)
+                }
+                restoreSameDeviceSession(
+                    userId: local.userId,
+                    deviceId: local.deviceId,
+                    pairingCode: local.pairingCode ?? Self.nonEmpty(snap.pairingCode)
+                )
             } else {
-                // The this-device vault is authoritative; settings that disagree arrived from another device.
+                // Different account arrived without same-hardware evidence: never wipe local records/history/outbox.
+                // Quarantine the unverified deviceId and prompt the user once to connect or start fresh.
+                let salvagedCode = Self.nonEmpty(snap.pairingCode)
+                let hadOutbox = db.outboxCount() > 0
                 prefs.quarantineUnverifiedTransferredSession()
-                db.clearAllTables()
-                restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
+                prefs.setRecoveryCandidate(userId: activeUid, pairingCode: salvagedCode)
+                if hadOutbox {
+                    prefs.setOutboxOwnerUserId(activeUid)
+                }
+                surfaceCloudPromptIfAvailable()
             }
 
         case .notFound:
             if snap.vaultReadDeferred { prefs.setVaultReadDeferred(false) }
+            if snap.vaultDeletePending { prefs.retryPendingVaultOperationsIfNeeded() }
             if let uid = activeUid, let did = activeDid {
-                let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName)
-                if hasSameDeviceUpgradeEvidence(userId: uid, deviceId: did, legacy: legacy) {
-                    // Existing install updated to 2.0.4+: backfill the vaults without touching records or IDs.
-                    let code = Self.nonEmpty(snap.pairingCode) ?? legacy?.pairingCode
-                    prefs.saveAuth(
-                        userId: uid,
-                        deviceId: did,
-                        pairingCode: code,
-                        nickname: snap.nickname,
-                        personaKey: snap.personaKey
-                    )
+                if snap.vaultDeviceLocalPendingWrite && prefs.isBoundToCurrentHardware {
+                    // Initial 2.0.4+ vault write failed transiently on THIS hardware: keep session + data and retry.
+                    prefs.retryPendingVaultOperationsIfNeeded()
                 } else {
-                    // Settings restored from a backup/transfer onto another device: never reuse its deviceId.
-                    let salvagedCode = Self.nonEmpty(snap.pairingCode)
-                    let hadLocalData = !db.getActiveLogs().isEmpty || db.outboxCount() > 0
-                    prefs.quarantineUnverifiedTransferredSession()
-                    prefs.setRecoveryCandidate(userId: uid, pairingCode: salvagedCode)
-                    if hadLocalData, db.outboxCount() > 0 {
-                        prefs.setOutboxOwnerUserId(uid)
+                    let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName)
+                    if hasSameDeviceUpgradeEvidence(userId: uid, deviceId: did, legacy: legacy) {
+                        // Existing iOS/iPadOS install updated to 2.0.4+: backfill the vaults without touching records or IDs.
+                        let code = Self.nonEmpty(snap.pairingCode) ?? legacy?.pairingCode
+                        prefs.saveAuth(
+                            userId: uid,
+                            deviceId: did,
+                            pairingCode: code,
+                            nickname: snap.nickname,
+                            personaKey: snap.personaKey
+                        )
+                    } else {
+                        // Same-device identity cannot be proven (transferred backup or pre-2.0.4 Mac container):
+                        // preserve all local records, history, and outbox, never reuse old deviceId, and prompt once.
+                        let salvagedCode = Self.nonEmpty(snap.pairingCode)
+                        let hadOutbox = db.outboxCount() > 0
+                        prefs.quarantineUnverifiedTransferredSession()
+                        prefs.setRecoveryCandidate(userId: uid, pairingCode: salvagedCode)
+                        if hadOutbox {
+                            prefs.setOutboxOwnerUserId(uid)
+                        }
+                        surfaceCloudPromptIfAvailable()
                     }
-                    surfaceCloudPromptIfAvailable()
                 }
             } else {
                 #if !os(macOS)
@@ -622,11 +668,9 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     private func hasSameDeviceUpgradeEvidence(userId: String, deviceId: String, legacy: LegacyIosCredentials?) -> Bool {
         #if os(macOS)
-        // macOS never stored credentials in the keychain before 2.0.4. A pre-2.0.4 container that already
-        // holds this account's records is treated as the same Mac; after 2.0.4 the vault is required.
-        let snap = prefs.snapshot
-        return !snap.vaultBackfillCompleted
-            && (!db.getActiveLogs().isEmpty || db.outboxCount() > 0 || Self.nonEmpty(snap.lastSyncSince) != nil)
+        // Pre-2.0.4 macOS had no ThisDeviceOnly keychain item or hardware binding, and SQLite + UserDefaults
+        // travel together during Mac migration. Require one-time confirmation and issue a fresh deviceId.
+        return false
         #else
         guard let legacy else { return false }
         return Self.sameId(legacy.userId, userId) && Self.sameId(legacy.deviceId, deviceId)
@@ -695,38 +739,12 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     /// Retries a vault read that failed earlier (e.g. device locked at launch) before syncing.
     func resolveDeferredVaultIfReadable() {
-        let snap = prefs.snapshot
-        guard snap.vaultReadDeferred else { return }
-        if Self.nonEmpty(snap.userId) != nil, Self.nonEmpty(snap.deviceId) != nil {
-            prefs.setVaultReadDeferred(false)
+        guard prefs.snapshot.vaultReadDeferred else { return }
+        if case .temporarilyUnreadable = prefs.vault.probeDeviceLocal() {
             return
         }
-        switch prefs.vault.probeDeviceLocal() {
-        case .found(let local):
-            prefs.setVaultReadDeferred(false)
-            if snap.localResetSuppressed {
-                prefs.vault.deleteDeviceLocal()
-            } else {
-                restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
-            }
-        case .notFound:
-            prefs.setVaultReadDeferred(false)
-            #if !os(macOS)
-            if !snap.localResetSuppressed,
-               let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName) {
-                restoreSameDeviceSession(userId: legacy.userId, deviceId: legacy.deviceId, pairingCode: legacy.pairingCode)
-                return
-            }
-            #endif
-            if !snap.localResetSuppressed {
-                surfaceCloudPromptIfAvailable()
-            }
-        case .unavailable:
-            prefs.setVaultReadDeferred(false)
-            setVaultUnavailable(true)
-        case .temporarilyUnreadable:
-            break
-        }
+        prefs.setVaultReadDeferred(false)
+        reconcileStartupRecoveryState()
     }
 
     /// 'Continue my timeline': pair with `{ code }` once, then finish push + full pull before reporting success.
@@ -844,6 +862,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     /// After a successful sync: backfill the connection code from the profile and decide the one-time
     /// recovery card reminder (only when this is the only linked device).
     public func refreshRecoveryHealthIfNeeded() async {
+        prefs.retryPendingVaultOperationsIfNeeded()
         let snap = prefs.snapshot
         guard let uid = Self.nonEmpty(snap.userId), let did = Self.nonEmpty(snap.deviceId) else { return }
         if Self.nonEmpty(snap.pairingCode) == nil,
@@ -1140,6 +1159,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     @discardableResult
     public func syncOutbox() async -> Bool {
         resolveDeferredVaultIfReadable()
+        prefs.retryPendingVaultOperationsIfNeeded()
         guard tryAcquireSyncLock() else {
             return false
         }
@@ -1147,12 +1167,22 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         var lastSucceeded = true
         repeat {
             let pending = db.getAllOutbox()
-            let hasAuth = !(prefs.snapshot.userId ?? "").isEmpty && !(prefs.snapshot.deviceId ?? "").isEmpty
+            let snapBeforeSync = prefs.snapshot
+            if snapBeforeSync.vaultReadDeferred {
+                updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
+                releaseSyncLock()
+                return false
+            }
+            let hasAuth = !(snapBeforeSync.userId ?? "").isEmpty && !(snapBeforeSync.deviceId ?? "").isEmpty
             if pending.isEmpty && !hasAuth {
                 continue
             }
             if !hasAuth && isBlockingAnonymousRegistration {
                 // Keep edits buffered until the recovery choice / vault read / reconnect is resolved.
+                if !pending.isEmpty && Self.nonEmpty(snapBeforeSync.outboxOwnerUserId) == nil,
+                   let pendingOwner = Self.nonEmpty(snapBeforeSync.authRevokedUserId) ?? Self.nonEmpty(snapBeforeSync.recoveryCandidateUserId) {
+                    prefs.setOutboxOwnerUserId(pendingOwner)
+                }
                 updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
                 releaseSyncLock()
                 return false

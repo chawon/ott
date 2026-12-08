@@ -1,6 +1,12 @@
 import Foundation
 import Combine
+import CryptoKit
 import Security
+#if os(macOS)
+import IOKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -56,6 +62,15 @@ public struct PreferencesSnapshot: Equatable, Sendable {
     /// Account found in transferred (unverified) settings; offered once via the new-device prompt.
     public var recoveryCandidateUserId: String?
     public var recoveryCandidatePairingCode: String?
+    /// A `device_local` keychain write failed on this device and must be retried without wiping local data.
+    public var vaultDeviceLocalPendingWrite: Bool
+    /// An `account_cloud` keychain write failed or was deferred and must be retried when writable.
+    public var vaultAccountCloudPendingWrite: Bool
+    public var vaultAllowCloudOverwritePending: Bool
+    /// A `device_local` keychain deletion failed transiently and must be retried before trusting stale vault state.
+    public var vaultDeletePending: Bool
+    /// Local SHA-256 digest of this device's hardware UUID (`IOPlatformUUID` / `identifierForVendor`), never sent on the wire.
+    public var boundHardwareId: String?
 
     public var isProfileComplete: Bool {
         let trimmed = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -95,7 +110,12 @@ public struct PreferencesSnapshot: Equatable, Sendable {
         authRevokedPairingCode: String? = nil,
         outboxOwnerUserId: String? = nil,
         recoveryCandidateUserId: String? = nil,
-        recoveryCandidatePairingCode: String? = nil
+        recoveryCandidatePairingCode: String? = nil,
+        vaultDeviceLocalPendingWrite: Bool = false,
+        vaultAccountCloudPendingWrite: Bool = false,
+        vaultAllowCloudOverwritePending: Bool = false,
+        vaultDeletePending: Bool = false,
+        boundHardwareId: String? = nil
     ) {
         self.userId = userId
         self.deviceId = deviceId
@@ -130,6 +150,11 @@ public struct PreferencesSnapshot: Equatable, Sendable {
         self.outboxOwnerUserId = outboxOwnerUserId
         self.recoveryCandidateUserId = recoveryCandidateUserId
         self.recoveryCandidatePairingCode = recoveryCandidatePairingCode
+        self.vaultDeviceLocalPendingWrite = vaultDeviceLocalPendingWrite
+        self.vaultAccountCloudPendingWrite = vaultAccountCloudPendingWrite
+        self.vaultAllowCloudOverwritePending = vaultAllowCloudOverwritePending
+        self.vaultDeletePending = vaultDeletePending
+        self.boundHardwareId = boundHardwareId
     }
 }
 
@@ -246,6 +271,11 @@ public final class AppPreferences: ObservableObject {
         static let outboxOwnerUserId = "ottline.v2.outbox_owner_user_id"
         static let recoveryCandidateUserId = "ottline.v2.recovery_candidate_user_id"
         static let recoveryCandidatePairingCode = "ottline.v2.recovery_candidate_pairing_code"
+        static let vaultDeviceLocalPendingWrite = "ottline.v2.vault_device_local_pending_v1"
+        static let vaultAccountCloudPendingWrite = "ottline.v2.vault_account_cloud_pending_v1"
+        static let vaultAllowCloudOverwritePending = "ottline.v2.vault_cloud_overwrite_pending_v1"
+        static let vaultDeletePending = "ottline.v2.vault_delete_pending_v1"
+        static let boundHardwareId = "ottline.v2.bound_hardware_id_v1"
     }
 
     private let defaults: UserDefaults
@@ -253,8 +283,59 @@ public final class AppPreferences: ObservableObject {
     private let keychainService: String
     /// Two-tier recovery vault (`device_local` + `account_cloud`).
     public let vault: RecoveryVaultStore
+    private let hardwareIdProvider: @Sendable () -> String?
     public var keychainServiceName: String { keychainService }
     public let sessionId: String = UUID().uuidString.lowercased()
+
+    private static let cachedSystemHardwareBindingId: String? = {
+        func digest(_ raw: String) -> String {
+            let hash = SHA256.hash(data: Data("ottline.hw.v1:\(raw)".utf8))
+            return hash.map { String(format: "%02x", $0) }.joined()
+        }
+        #if os(macOS)
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let raw = IORegistryEntryCreateCFProperty(
+            service,
+            kIOPlatformUUIDKey as CFString,
+            kCFAllocatorDefault,
+            0
+        )?.takeRetainedValue() as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : digest(trimmed)
+        #elseif canImport(UIKit)
+        guard let raw = UIDevice.current.identifierForVendor?.uuidString.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        return digest(raw)
+        #else
+        return nil
+        #endif
+    }()
+
+    public var currentHardwareBindingId: String? {
+        Self.nonEmpty(hardwareIdProvider())
+    }
+
+    public var isBoundToCurrentHardware: Bool {
+        guard let bound = Self.nonEmpty(snapshot.boundHardwareId),
+              let current = currentHardwareBindingId else {
+            return false
+        }
+        return bound == current
+    }
+
+    public func stampCurrentHardwareBindingIfNeeded() {
+        guard let current = currentHardwareBindingId else { return }
+        if snapshot.boundHardwareId != current {
+            defaults.set(current, forKey: RecoveryKey.boundHardwareId)
+            reload()
+        }
+    }
 
     private let stateLock = NSLock()
     private var _snapshot: PreferencesSnapshot
@@ -295,7 +376,8 @@ public final class AppPreferences: ObservableObject {
         defaults: UserDefaults = .standard,
         groupDefaults: UserDefaults? = AppPreferences.defaultGroupDefaults,
         keychainService: String = AppPreferences.productionKeychainService,
-        vault: RecoveryVaultStore? = nil
+        vault: RecoveryVaultStore? = nil,
+        hardwareIdProvider: (@Sendable () -> String?)? = nil
     ) {
         self.defaults = defaults
         self.groupDefaults = groupDefaults
@@ -304,6 +386,7 @@ public final class AppPreferences: ObservableObject {
         self.vault = vault ?? (keychainService == Self.productionKeychainService
             ? SystemKeychainVaultStore()
             : InMemoryRecoveryVaultStore(isAvailable: false))
+        self.hardwareIdProvider = hardwareIdProvider ?? { AppPreferences.cachedSystemHardwareBindingId }
         let initial = Self.loadSnapshot(
             defaults: defaults,
             groupDefaults: groupDefaults,
@@ -397,7 +480,12 @@ public final class AppPreferences: ObservableObject {
             authRevokedPairingCode: nonEmpty(defaults.string(forKey: RecoveryKey.authRevokedPairingCode)),
             outboxOwnerUserId: nonEmpty(defaults.string(forKey: RecoveryKey.outboxOwnerUserId)),
             recoveryCandidateUserId: nonEmpty(defaults.string(forKey: RecoveryKey.recoveryCandidateUserId)),
-            recoveryCandidatePairingCode: nonEmpty(defaults.string(forKey: RecoveryKey.recoveryCandidatePairingCode))
+            recoveryCandidatePairingCode: nonEmpty(defaults.string(forKey: RecoveryKey.recoveryCandidatePairingCode)),
+            vaultDeviceLocalPendingWrite: defaults.bool(forKey: RecoveryKey.vaultDeviceLocalPendingWrite),
+            vaultAccountCloudPendingWrite: defaults.bool(forKey: RecoveryKey.vaultAccountCloudPendingWrite),
+            vaultAllowCloudOverwritePending: defaults.bool(forKey: RecoveryKey.vaultAllowCloudOverwritePending),
+            vaultDeletePending: defaults.bool(forKey: RecoveryKey.vaultDeletePending),
+            boundHardwareId: nonEmpty(defaults.string(forKey: RecoveryKey.boundHardwareId))
         )
     }
 
@@ -434,6 +522,14 @@ public final class AppPreferences: ObservableObject {
         personaKey: PersonaKey? = nil,
         allowCloudOverwriteForDifferentUser: Bool = false
     ) {
+        // Mark pending vault sync and bind this hardware BEFORE updating session defaults,
+        // so a transient keychain write failure or mid-write crash never loses local data on relaunch.
+        defaults.set(true, forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+        defaults.set(false, forKey: RecoveryKey.vaultDeletePending)
+        if let hw = currentHardwareBindingId {
+            defaults.set(hw, forKey: RecoveryKey.boundHardwareId)
+        }
+
         defaults.set(userId, forKey: "ottline.v2.user_id")
         defaults.set(deviceId, forKey: "ottline.v2.device_id")
         groupDefaults?.set(userId, forKey: "ottline.v2.user_id")
@@ -458,7 +554,6 @@ public final class AppPreferences: ObservableObject {
         defaults.removeObject(forKey: RecoveryKey.authRevokedPairingCode)
         defaults.removeObject(forKey: RecoveryKey.recoveryCandidateUserId)
         defaults.removeObject(forKey: RecoveryKey.recoveryCandidatePairingCode)
-        defaults.set(true, forKey: RecoveryKey.vaultBackfillCompleted)
 
         writeVaults(
             userId: userId,
@@ -470,21 +565,56 @@ public final class AppPreferences: ObservableObject {
     }
 
     private func writeVaults(userId: String, deviceId: String, pairingCode: String?, allowCloudOverwriteForDifferentUser: Bool) {
-        vault.writeDeviceLocal(DeviceLocalVaultPayload(userId: userId, deviceId: deviceId, pairingCode: pairingCode))
+        let localWritten = vault.writeDeviceLocal(
+            DeviceLocalVaultPayload(userId: userId, deviceId: deviceId, pairingCode: pairingCode)
+        )
         vault.writeLegacyIosCredentials(service: keychainService, userId: userId, deviceId: deviceId, pairingCode: pairingCode)
-        guard let code = pairingCode, !code.isEmpty else { return }
-        let mayWrite: Bool = {
-            switch vault.probeAccountCloud() {
-            case .notFound:
-                return true
-            case .found(let existing):
-                return existing.userId.caseInsensitiveCompare(userId) == .orderedSame || allowCloudOverwriteForDifferentUser
-            case .unavailable, .temporarilyUnreadable:
-                return false
+        if localWritten {
+            defaults.set(false, forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+            defaults.set(true, forKey: RecoveryKey.vaultBackfillCompleted)
+        } else if case .unavailable = vault.probeDeviceLocal() {
+            // Unsigned test runner or missing entitlement: vault is unavailable rather than transiently failing.
+            defaults.set(false, forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+        } else {
+            defaults.set(true, forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+        }
+
+        guard let code = pairingCode, !code.isEmpty else {
+            defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+            defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+            return
+        }
+        switch vault.probeAccountCloud() {
+        case .notFound:
+            if vault.writeAccountCloud(AccountCloudVaultPayload(userId: userId, pairingCode: code)) {
+                defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+            } else if case .unavailable = vault.probeAccountCloud() {
+                defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+            } else {
+                defaults.set(true, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                defaults.set(allowCloudOverwriteForDifferentUser, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
             }
-        }()
-        if mayWrite {
-            vault.writeAccountCloud(AccountCloudVaultPayload(userId: userId, pairingCode: code))
+        case .found(let existing):
+            if existing.userId.caseInsensitiveCompare(userId) == .orderedSame || allowCloudOverwriteForDifferentUser {
+                if vault.writeAccountCloud(AccountCloudVaultPayload(userId: userId, pairingCode: code)) {
+                    defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                    defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+                } else {
+                    defaults.set(true, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                    defaults.set(allowCloudOverwriteForDifferentUser, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+                }
+            } else {
+                defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+                defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+            }
+        case .temporarilyUnreadable:
+            defaults.set(true, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+            defaults.set(allowCloudOverwriteForDifferentUser, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+        case .unavailable:
+            defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+            defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
         }
     }
 
@@ -503,12 +633,31 @@ public final class AppPreferences: ObservableObject {
         reload()
     }
 
+    private func deleteDeviceLocalTrackingFailure() {
+        defaults.set(false, forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+        defaults.set(false, forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+        defaults.set(false, forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+        let deleted = vault.deleteDeviceLocal()
+        vault.deleteLegacyIosCredentials(service: keychainService)
+        if deleted {
+            defaults.set(false, forKey: RecoveryKey.vaultDeletePending)
+            defaults.removeObject(forKey: RecoveryKey.boundHardwareId)
+        } else if case .unavailable = vault.probeDeviceLocal() {
+            defaults.set(false, forKey: RecoveryKey.vaultDeletePending)
+            defaults.removeObject(forKey: RecoveryKey.boundHardwareId)
+        } else {
+            defaults.set(true, forKey: RecoveryKey.vaultDeletePending)
+            if let hw = currentHardwareBindingId {
+                defaults.set(hw, forKey: RecoveryKey.boundHardwareId)
+            }
+        }
+    }
+
     /// Clears the active session (defaults + this-device vault). `account_cloud` is preserved.
     public func clearAccountSession() {
         removeSessionKeys(includeProfile: true)
-        vault.deleteDeviceLocal()
-        vault.deleteLegacyIosCredentials(service: keychainService)
         clearRecoveryProgressKeys()
+        deleteDeviceLocalTrackingFailure()
         finishSessionReset()
     }
 
@@ -516,9 +665,8 @@ public final class AppPreferences: ObservableObject {
     /// The cloud key used by the user's other Apple devices is never touched.
     public func performLocalDeviceReset() {
         removeSessionKeys(includeProfile: true)
-        vault.deleteDeviceLocal()
-        vault.deleteLegacyIosCredentials(service: keychainService)
         clearRecoveryProgressKeys()
+        deleteDeviceLocalTrackingFailure()
         defaults.set(true, forKey: RecoveryKey.localResetSuppressed)
         finishSessionReset()
     }
@@ -526,13 +674,12 @@ public final class AppPreferences: ObservableObject {
     /// Called only after `DELETE /api/auth/account` returned 2xx for `deletedUserId`.
     public func purgeConfirmedDeletedAccount(deletedUserId: String) {
         removeSessionKeys(includeProfile: true)
-        vault.deleteDeviceLocal()
-        vault.deleteLegacyIosCredentials(service: keychainService)
+        clearRecoveryProgressKeys()
+        deleteDeviceLocalTrackingFailure()
         if case .found(let cloud) = vault.probeAccountCloud(),
            cloud.userId.caseInsensitiveCompare(deletedUserId) == .orderedSame {
-            vault.deleteAccountCloud()
+            _ = vault.deleteAccountCloud()
         }
-        clearRecoveryProgressKeys()
         defaults.set(false, forKey: RecoveryKey.localResetSuppressed)
         defaults.removeObject(forKey: RecoveryKey.dismissedCloudUserId)
         finishSessionReset()
@@ -546,6 +693,11 @@ public final class AppPreferences: ObservableObject {
         defaults.removeObject(forKey: RecoveryKey.reconnectSyncPending)
         defaults.removeObject(forKey: RecoveryKey.outboxOwnerUserId)
         defaults.removeObject(forKey: RecoveryKey.vaultBackfillCompleted)
+        defaults.removeObject(forKey: RecoveryKey.vaultDeviceLocalPendingWrite)
+        defaults.removeObject(forKey: RecoveryKey.vaultAccountCloudPendingWrite)
+        defaults.removeObject(forKey: RecoveryKey.vaultAllowCloudOverwritePending)
+        defaults.removeObject(forKey: RecoveryKey.vaultDeletePending)
+        defaults.removeObject(forKey: RecoveryKey.boundHardwareId)
         finishSessionReset()
     }
 
@@ -558,8 +710,7 @@ public final class AppPreferences: ObservableObject {
         groupDefaults?.removeObject(forKey: "ottline.v2.device_id")
         defaults.removeObject(forKey: "ottline.v2.last_sync_since")
         defaults.removeObject(forKey: "ottline.v2.last_sync_user_id")
-        vault.deleteDeviceLocal()
-        vault.deleteLegacyIosCredentials(service: keychainService)
+        deleteDeviceLocalTrackingFailure()
         defaults.removeObject(forKey: RecoveryKey.reconnectSyncPending)
         if let uid = Self.nonEmpty(userId) {
             defaults.set(uid, forKey: RecoveryKey.authRevokedUserId)
@@ -626,9 +777,52 @@ public final class AppPreferences: ObservableObject {
     public func backfillVaultsFromActiveSession() {
         let snap = snapshot
         guard let uid = snap.userId, !uid.isEmpty, let did = snap.deviceId, !did.isEmpty else { return }
-        writeVaults(userId: uid, deviceId: did, pairingCode: snap.pairingCode, allowCloudOverwriteForDifferentUser: false)
-        defaults.set(true, forKey: RecoveryKey.vaultBackfillCompleted)
+        if let hw = currentHardwareBindingId {
+            defaults.set(hw, forKey: RecoveryKey.boundHardwareId)
+        }
+        writeVaults(
+            userId: uid,
+            deviceId: did,
+            pairingCode: Self.nonEmpty(snap.pairingCode),
+            allowCloudOverwriteForDifferentUser: snap.vaultAllowCloudOverwritePending
+        )
         reload()
+    }
+
+    /// Retries any keychain write or delete that transiently failed earlier on this device.
+    public func retryPendingVaultOperationsIfNeeded() {
+        let snap = snapshot
+        if snap.vaultDeletePending {
+            let noActive = Self.nonEmpty(snap.userId) == nil || Self.nonEmpty(snap.deviceId) == nil
+            if noActive || isBoundToCurrentHardware {
+                let deleted = vault.deleteDeviceLocal()
+                let unavailable: Bool = {
+                    if case .unavailable = vault.probeDeviceLocal() { return true }
+                    return false
+                }()
+                if deleted || unavailable {
+                    defaults.set(false, forKey: RecoveryKey.vaultDeletePending)
+                    if noActive {
+                        defaults.removeObject(forKey: RecoveryKey.boundHardwareId)
+                    }
+                    reload()
+                }
+            }
+        }
+        let refreshed = snapshot
+        guard let uid = Self.nonEmpty(refreshed.userId), let did = Self.nonEmpty(refreshed.deviceId) else { return }
+        if refreshed.vaultDeviceLocalPendingWrite || refreshed.vaultAccountCloudPendingWrite || !refreshed.vaultBackfillCompleted {
+            if let hw = currentHardwareBindingId, refreshed.boundHardwareId == nil {
+                defaults.set(hw, forKey: RecoveryKey.boundHardwareId)
+            }
+            writeVaults(
+                userId: uid,
+                deviceId: did,
+                pairingCode: Self.nonEmpty(refreshed.pairingCode),
+                allowCloudOverwriteForDifferentUser: refreshed.vaultAllowCloudOverwritePending
+            )
+            reload()
+        }
     }
 
     private func removeSessionKeys(includeProfile: Bool) {

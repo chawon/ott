@@ -2342,8 +2342,14 @@ fileprivate struct RecoveryInstall {
         )
     }
 
-    func launch() -> (repo: OttlineRepository, prefs: AppPreferences) {
-        let prefs = AppPreferences(defaults: defaults, groupDefaults: nil, keychainService: keychainService, vault: vault)
+    func launch(hardwareId: String? = "hw-test-1") -> (repo: OttlineRepository, prefs: AppPreferences) {
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: keychainService,
+            vault: vault,
+            hardwareIdProvider: { hardwareId }
+        )
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecoveryMockURLProtocol.self]
         let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
@@ -2699,6 +2705,142 @@ extension OttlineCoreTests {
         XCTAssertEqual(relaunched.logs.count, 2)
         XCTAssertEqual(vault.storedAccountCloud?.userId, "u-orig")
         XCTAssertEqual(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").count, registersBefore)
+    }
+
+    func testKeychainWriteFailureAfterDeviceIdUpdatePreservesRecordsHistoryAndOutbox() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-orig", deviceId: "d-old", pairingCode: "ORIGCODE"),
+            accountCloud: AccountCloudVaultPayload(userId: "u-orig", pairingCode: "ORIGCODE")
+        )
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        install.defaults.set("u-orig", forKey: "ottline.v2.user_id")
+        install.defaults.set("d-old", forKey: "ottline.v2.device_id")
+        install.defaults.set("ORIGCODE", forKey: "ottline.v2.pairing_code")
+        let (repo, prefs) = install.launch(hardwareId: "hw-same")
+
+        // Create a record + revision history entry, sync it, then queue an unsent edit while offline
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-keep"),
+            draft: LogDraft(status: .done, note: "first note", watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-keep"
+        )
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-keep"),
+            draft: LogDraft(status: .done, note: "updated note", watchedAt: "2026-12-06T09:05:00Z"),
+            existingLogId: "log-keep"
+        )
+        await settle()
+        XCTAssertFalse(repo.db.getHistoryForLog("log-keep").isEmpty)
+
+        RecoveryMockURLProtocol.offline = true
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-unsent"),
+            draft: LogDraft(status: .inProgress, note: "pending edit", watchedAt: "2026-12-06T10:00:00Z"),
+            existingLogId: "log-unsent"
+        )
+        await settle(0.3)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-unsent"))
+
+        // Rotate deviceId for the same account while keychain write fails transiently:
+        // UserDefaults moves to `d-new-1`, while `device_local` still holds stale `d-old`.
+        vault.simulateDeviceLocalWriteFailure = true
+        prefs.saveAuth(userId: "u-orig", deviceId: "d-new-1", pairingCode: "ORIGCODE")
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d-old")
+        XCTAssertTrue(prefs.snapshot.vaultDeviceLocalPendingWrite)
+
+        // Relaunch while keychain write STILL fails: session, records, history, and outbox are preserved
+        let (relaunch1, prefs1) = install.launch(hardwareId: "hw-same")
+        XCTAssertEqual(prefs1.snapshot.userId, "u-orig")
+        XCTAssertEqual(prefs1.snapshot.deviceId, "d-new-1")
+        XCTAssertTrue(prefs1.snapshot.vaultDeviceLocalPendingWrite)
+        XCTAssertEqual(relaunch1.logs.count, 2)
+        XCTAssertFalse(relaunch1.db.getHistoryForLog("log-keep").isEmpty)
+        XCTAssertNotNil(relaunch1.db.getOutboxById("LOG:log-unsent"))
+        XCTAssertNil(relaunch1.recoveryPrompt)
+
+        // Once keychain writes succeed again, relaunch flushes `d-new-1` and sync pushes outbox under `d-new-1`
+        vault.simulateDeviceLocalWriteFailure = false
+        RecoveryMockURLProtocol.offline = false
+        let (relaunch2, prefs2) = install.launch(hardwareId: "hw-same")
+        XCTAssertEqual(prefs2.snapshot.deviceId, "d-new-1")
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d-new-1")
+        XCTAssertFalse(prefs2.snapshot.vaultDeviceLocalPendingWrite)
+        XCTAssertEqual(relaunch2.logs.count, 2)
+        XCTAssertFalse(relaunch2.db.getHistoryForLog("log-keep").isEmpty)
+        let synced = await relaunch2.syncOutbox()
+        XCTAssertTrue(synced)
+        XCTAssertEqual(relaunch2.outboxCount, 0)
+        let push = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertEqual(push.headers["X-Device-Id"], "d-new-1")
+
+        // Cross-hardware check: copying defaults + DB to a different device (even with pendingWrite=true)
+        // never reuses `d-new-1`, preserves records/history/outbox, and asks once via the cloud prompt.
+        let otherVault = InMemoryRecoveryVaultStore()
+        let copied = RecoveryInstall.fresh(vault: otherVault)
+        defer { copied.cleanUp() }
+        do {
+            let copiedDb = OttlineDatabase(path: copied.dbPath)
+            let keepTitle = recoveryTitle("t-keep")
+            let unsentTitle = recoveryTitle("t-unsent")
+            copiedDb.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:05:00Z")
+            copiedDb.upsertWatchLog(
+                WatchLog(
+                    id: "log-keep",
+                    title: keepTitle,
+                    status: .done,
+                    note: "updated note",
+                    createdAt: "2026-12-06T09:00:00Z",
+                    watchedAt: "2026-12-06T09:05:00Z",
+                    updatedAt: "2026-12-06T09:05:00Z"
+                ),
+                updatedAt: "2026-12-06T09:05:00Z",
+                syncStatus: "SYNCED"
+            )
+            copiedDb.insertHistory(WatchLogHistoryItem(
+                id: "hist-keep-1",
+                logId: "log-keep",
+                recordedAt: "2026-12-06T09:05:00Z",
+                status: .done,
+                note: "updated note",
+                watchedAt: "2026-12-06T09:05:00Z"
+            ))
+            copiedDb.upsertTitle(unsentTitle, updatedAt: "2026-12-06T10:00:00Z")
+            copiedDb.upsertWatchLog(
+                WatchLog(
+                    id: "log-unsent",
+                    title: unsentTitle,
+                    status: .inProgress,
+                    note: "pending edit",
+                    createdAt: "2026-12-06T10:00:00Z",
+                    watchedAt: "2026-12-06T10:00:00Z",
+                    updatedAt: "2026-12-06T10:00:00Z"
+                ),
+                updatedAt: "2026-12-06T10:00:00Z",
+                syncStatus: "PENDING"
+            )
+            _ = copiedDb.enqueueOutbox(
+                entityType: "LOG",
+                entityId: "log-unsent",
+                op: "UPSERT",
+                payloadJson: "{}",
+                updatedAt: "2026-12-06T10:00:00Z"
+            )
+        }
+        copied.defaults.set("u-orig", forKey: "ottline.v2.user_id")
+        copied.defaults.set("d-new-1", forKey: "ottline.v2.device_id")
+        copied.defaults.set("ORIGCODE", forKey: "ottline.v2.pairing_code")
+        copied.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        copied.defaults.set("hw-same", forKey: "ottline.v2.bound_hardware_id_v1")
+        let (otherRepo, otherPrefs) = copied.launch(hardwareId: "hw-different")
+        XCTAssertNil(otherPrefs.snapshot.userId)
+        XCTAssertNil(otherPrefs.snapshot.deviceId)
+        XCTAssertEqual(otherRepo.logs.count, 2)
+        XCTAssertFalse(otherRepo.db.getHistoryForLog("log-keep").isEmpty)
+        XCTAssertNotNil(otherRepo.db.getOutboxById("LOG:log-unsent"))
+        XCTAssertEqual(otherRepo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(otherRepo.recoveryPrompt?.candidateUserId, "u-orig")
     }
 
     func testLocalResetVsServerDeletionAndSingleDeviceReminder() async throws {

@@ -567,47 +567,236 @@ fileprivate final class MacRecoveryNullProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+fileprivate final class MacRecoveryMockProtocol: URLProtocol {
+    struct Recorded {
+        let method: String
+        let path: String
+        let headers: [String: String]
+        let body: String
+    }
+
+    private static let lock = NSLock()
+    private static var _recorded: [Recorded] = []
+    private static var _pairDeviceId = "d-mac-new"
+    private static var _pairUserId = "u-mac"
+
+    static func reset(pairUserId: String = "u-mac", pairDeviceId: String = "d-mac-new") {
+        lock.withLock {
+            _recorded = []
+            _pairUserId = pairUserId
+            _pairDeviceId = pairDeviceId
+        }
+    }
+
+    static var recorded: [Recorded] { lock.withLock { _recorded } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    private static func readBody(_ req: URLRequest) -> String {
+        if let d = req.httpBody { return String(data: d, encoding: .utf8) ?? "" }
+        guard let stream = req.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 1024)
+        defer { buf.deallocate() }
+        while stream.hasBytesAvailable {
+            let n = stream.read(buf, maxLength: 1024)
+            if n > 0 { data.append(buf, count: n) } else { break }
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    override func startLoading() {
+        let url = request.url!
+        let path = url.path
+        let method = request.httpMethod ?? "GET"
+        let headers = request.allHTTPHeaderFields ?? [:]
+        let body = Self.readBody(request)
+        Self.lock.withLock {
+            Self._recorded.append(Recorded(method: method, path: path, headers: headers, body: body))
+        }
+        let payload: String
+        switch (method, path) {
+        case ("POST", "/api/auth/pair"):
+            let (uid, did) = Self.lock.withLock { (Self._pairUserId, Self._pairDeviceId) }
+            payload = "{\"userId\":\"\(uid)\",\"deviceId\":\"\(did)\",\"pairingCode\":\"MACCODE1\"}"
+        case ("POST", "/api/sync/push"):
+            var accepted: [String] = []
+            if let d = body.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let changes = obj["changes"] as? [String: Any],
+               let logs = changes["logs"] as? [[String: Any]] {
+                accepted = logs.compactMap { $0["id"] as? String }
+            }
+            let accJson = accepted.map { "\"\($0)\"" }.joined(separator: ",")
+            payload = "{\"accepted\":[\(accJson)],\"rejected\":[],\"serverTime\":\"2026-12-08T12:00:00Z\"}"
+        case ("GET", "/api/sync/pull"):
+            payload = "{\"serverTime\":\"2026-12-08T12:00:00Z\",\"changes\":{\"titles\":[],\"logs\":[]}}"
+        case ("GET", "/api/auth/profile"):
+            let uid = Self.lock.withLock { Self._pairUserId }
+            payload = "{\"userId\":\"\(uid)\",\"pairingCode\":\"MACCODE1\"}"
+        case ("GET", "/api/auth/devices"):
+            payload = "[]"
+        default:
+            payload = "{}"
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(payload.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 extension OttlineMacTests {
     private func launchMacInstall(
         vault: RecoveryVaultStore,
+        suiteName: String? = nil,
+        dbPath: String? = nil,
+        hardwareId: String? = "mac-hw-1",
+        protocolClass: AnyClass = MacRecoveryNullProtocol.self,
+        seedDb: (OttlineDatabase) -> Void = { _ in },
         seed: (UserDefaults) -> Void = { _ in }
-    ) -> (repo: OttlineRepository, prefs: AppPreferences, cleanUp: () -> Void) {
-        let suite = "ottline.mac.recovery.\(UUID().uuidString)"
+    ) -> (repo: OttlineRepository, prefs: AppPreferences, suite: String, dbPath: String, cleanUp: () -> Void) {
+        let suite = suiteName ?? "ottline.mac.recovery.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         seed(defaults)
-        let dbPath = FileManager.default.temporaryDirectory.appendingPathComponent("mac_recovery_\(UUID().uuidString).db").path
+        let resolvedDbPath = dbPath ?? FileManager.default.temporaryDirectory.appendingPathComponent("mac_recovery_\(UUID().uuidString).db").path
+        let db = OttlineDatabase(path: resolvedDbPath)
+        seedDb(db)
         let prefs = AppPreferences(
             defaults: defaults,
             groupDefaults: nil,
-            keychainService: "app.ottline.mac.recovery.\(UUID().uuidString)",
-            vault: vault
+            keychainService: "app.ottline.mac.recovery.\(suite)",
+            vault: vault,
+            hardwareIdProvider: { hardwareId }
         )
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MacRecoveryNullProtocol.self]
+        config.protocolClasses = [protocolClass]
         let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
-        let repo = OttlineRepository(db: OttlineDatabase(path: dbPath), prefs: prefs, api: api)
-        return (repo, prefs, {
+        let repo = OttlineRepository(db: db, prefs: prefs, api: api)
+        return (repo, prefs, suite, resolvedDbPath, {
             defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(atPath: dbPath)
+            try? FileManager.default.removeItem(atPath: resolvedDbPath)
         })
     }
 
-    func testMacReinstallRecoveryEvidenceAndVaultBoundaries() throws {
-        // 1. A pre-2.0.4 Mac container that already synced this account is the same Mac: backfill the vault
-        let updatedVault = InMemoryRecoveryVaultStore()
-        let updated = launchMacInstall(vault: updatedVault) { d in
-            d.set("u-mac", forKey: "ottline.v2.user_id")
-            d.set("d-mac", forKey: "ottline.v2.device_id")
-            d.set("MACCODE1", forKey: "ottline.v2.pairing_code")
-            d.set("2026-12-01T00:00:00Z", forKey: "ottline.v2.last_sync_since")
-        }
-        defer { updated.cleanUp() }
-        XCTAssertEqual(updated.prefs.snapshot.userId, "u-mac")
-        XCTAssertEqual(updated.prefs.snapshot.deviceId, "d-mac")
-        XCTAssertEqual(updatedVault.storedDeviceLocal?.deviceId, "d-mac")
-        XCTAssertEqual(updatedVault.storedAccountCloud?.userId, "u-mac")
-        XCTAssertEqual(updatedVault.storedAccountCloud?.pairingCode, "MACCODE1")
-        XCTAssertNil(updated.repo.recoveryPrompt)
+    func testMacReinstallRecoveryEvidenceAndVaultBoundaries() async throws {
+        // 1. Pre-2.0.4 Mac transferred copy with lastSyncSince + records + history + outbox:
+        //    cannot prove same Mac -> must NEVER reuse old deviceId, must preserve all local data,
+        //    prompt once, and issue a brand-new deviceId on confirmation.
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac", pairDeviceId: "d-mac-new")
+        let migratedPre204Vault = InMemoryRecoveryVaultStore()
+        let title = Title(id: "t-mac-1", provider: .tmdb, providerId: "tm-1", type: .movie, name: "맥 이전 테스트")
+        let syncedLog = WatchLog(
+            id: "log-mac-1",
+            title: title,
+            status: .done,
+            note: "before migration",
+            createdAt: "2026-12-01T00:00:00Z",
+            watchedAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z"
+        )
+        let pendingTitle = Title(id: "t-mac-pending", provider: .tmdb, providerId: "tm-2", type: .book, name: "미전송 책")
+        let pendingLog = WatchLog(
+            id: "log-mac-pending",
+            title: pendingTitle,
+            status: .inProgress,
+            note: "unsent edit",
+            createdAt: "2026-12-02T00:00:00Z",
+            watchedAt: "2026-12-02T00:00:00Z",
+            updatedAt: "2026-12-02T00:00:00Z"
+        )
+        let pendingPayload = try String(
+            data: JSONEncoder().encode(SyncLogChange(
+                id: pendingLog.id,
+                op: "UPSERT",
+                updatedAt: "2026-12-02T00:00:00Z",
+                payload: SyncLogPayload(
+                    titleId: pendingTitle.id,
+                    status: pendingLog.status.rawValue,
+                    note: pendingLog.note,
+                    origin: pendingLog.origin.rawValue,
+                    watchedAt: pendingLog.watchedAt
+                )
+            )),
+            encoding: .utf8
+        )!
+        let pre204 = launchMacInstall(
+            vault: migratedPre204Vault,
+            hardwareId: "mac-hw-new",
+            protocolClass: MacRecoveryMockProtocol.self,
+            seedDb: { db in
+                db.upsertTitle(title, updatedAt: "2026-12-01T00:00:00Z")
+                db.upsertWatchLog(syncedLog, updatedAt: "2026-12-01T00:00:00Z", syncStatus: "SYNCED")
+                db.insertHistory(WatchLogHistoryItem(
+                    id: "hist-mac-1",
+                    logId: syncedLog.id,
+                    recordedAt: "2026-12-01T00:00:00Z",
+                    status: .done,
+                    note: "initial note",
+                    watchedAt: "2026-12-01T00:00:00Z"
+                ))
+                db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
+                db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
+                _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
+            },
+            seed: { d in
+                d.set("u-mac", forKey: "ottline.v2.user_id")
+                d.set("d-mac-old", forKey: "ottline.v2.device_id")
+                d.set("MACCODE1", forKey: "ottline.v2.pairing_code")
+                d.set("2026-12-01T00:00:00Z", forKey: "ottline.v2.last_sync_since")
+            }
+        )
+        defer { pre204.cleanUp() }
+        XCTAssertNil(pre204.prefs.snapshot.userId)
+        XCTAssertNil(pre204.prefs.snapshot.deviceId)
+        XCTAssertNil(migratedPre204Vault.storedDeviceLocal)
+        XCTAssertEqual(pre204.repo.logs.count, 2)
+        XCTAssertEqual(pre204.repo.db.getHistoryForLog(syncedLog.id).count, 1)
+        XCTAssertEqual(pre204.repo.outboxCount, 1)
+        XCTAssertEqual(pre204.repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(pre204.repo.recoveryPrompt?.candidateUserId, "u-mac")
+        XCTAssertTrue(pre204.repo.isBlockingAnonymousRegistration)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.allSatisfy { $0.headers["X-Device-Id"] != "d-mac-old" })
+
+        // Confirming pairs with `{ code }` only, mints a brand-new deviceId, preserves records/history, and pushes outbox
+        let confirmed = await pre204.repo.confirmRecoveryPrompt()
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(pre204.prefs.snapshot.userId, "u-mac")
+        XCTAssertEqual(pre204.prefs.snapshot.deviceId, "d-mac-new")
+        XCTAssertNotEqual(pre204.prefs.snapshot.deviceId, "d-mac-old")
+        XCTAssertEqual(migratedPre204Vault.storedDeviceLocal?.deviceId, "d-mac-new")
+        XCTAssertEqual(pre204.repo.logs.count, 2)
+        XCTAssertEqual(pre204.repo.db.getHistoryForLog(syncedLog.id).count, 1)
+        XCTAssertEqual(pre204.repo.outboxCount, 0)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.allSatisfy { $0.headers["X-Device-Id"] != "d-mac-old" })
+        let pairReq = try XCTUnwrap(MacRecoveryMockProtocol.recorded.first { $0.path == "/api/auth/pair" })
+        XCTAssertFalse(pairReq.body.contains("oldUserId"))
+        XCTAssertNil(pairReq.headers["X-Device-Id"])
+        let pushReq = try XCTUnwrap(MacRecoveryMockProtocol.recorded.first { $0.path == "/api/sync/push" })
+        XCTAssertEqual(pushReq.headers["X-Device-Id"], "d-mac-new")
+
+        // 1b. Same-Mac deviceId update + keychain write failure -> relaunch preserves records, history & outbox and retries write
+        migratedPre204Vault.simulateDeviceLocalWriteFailure = true
+        pre204.prefs.saveAuth(userId: "u-mac", deviceId: "d-mac-rotated", pairingCode: "MACCODE1")
+        XCTAssertEqual(migratedPre204Vault.storedDeviceLocal?.deviceId, "d-mac-new")
+        XCTAssertTrue(pre204.prefs.snapshot.vaultDeviceLocalPendingWrite)
+        migratedPre204Vault.simulateDeviceLocalWriteFailure = false
+        let relaunchedSameMac = launchMacInstall(
+            vault: migratedPre204Vault,
+            suiteName: pre204.suite,
+            dbPath: pre204.dbPath,
+            hardwareId: "mac-hw-new",
+            protocolClass: MacRecoveryMockProtocol.self
+        )
+        XCTAssertEqual(relaunchedSameMac.prefs.snapshot.deviceId, "d-mac-rotated")
+        XCTAssertEqual(migratedPre204Vault.storedDeviceLocal?.deviceId, "d-mac-rotated")
+        XCTAssertEqual(relaunchedSameMac.repo.logs.count, 2)
+        XCTAssertEqual(relaunchedSameMac.repo.db.getHistoryForLog(syncedLog.id).count, 1)
 
         // 2. After 2.0.4 the vault is required: settings copied to another Mac are quarantined, never reused
         let otherMacVault = InMemoryRecoveryVaultStore()
