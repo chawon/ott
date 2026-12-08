@@ -1386,6 +1386,67 @@ class OttlineRepository(
         )
     }
 
+    private class LocalTitleIndex(initial: List<Title>) {
+        private val byId = LinkedHashMap<String, Title>(initial.size * 2 + 16)
+        private val idsByProviderKey = HashMap<String, LinkedHashSet<String>>()
+        private val idsByIsbn13 = HashMap<String, LinkedHashSet<String>>()
+
+        init {
+            for (title in initial) {
+                put(title)
+            }
+        }
+
+        private fun providerKey(title: Title): String? {
+            val provider = title.provider ?: return null
+            if (provider == Provider.LOCAL) return null
+            val providerId = title.providerId?.takeIf { it.isNotBlank() } ?: return null
+            return "${provider.name}|$providerId"
+        }
+
+        private fun bookIsbnKey(title: Title): String? {
+            if (title.type != TitleType.BOOK) return null
+            return BookshelfBuilder.normalizeBookIsbn13(title)?.takeIf { it.isNotBlank() }
+        }
+
+        fun getById(id: String): Title? = byId[id]
+
+        fun put(title: Title) {
+            remove(title.id)
+            byId[title.id] = title
+            providerKey(title)?.let { key ->
+                idsByProviderKey.getOrPut(key) { LinkedHashSet() }.add(title.id)
+            }
+            bookIsbnKey(title)?.let { isbn ->
+                idsByIsbn13.getOrPut(isbn) { LinkedHashSet() }.add(title.id)
+            }
+        }
+
+        fun remove(id: String) {
+            val prev = byId.remove(id) ?: return
+            providerKey(prev)?.let { key ->
+                idsByProviderKey[key]?.remove(id)
+            }
+            bookIsbnKey(prev)?.let { isbn ->
+                idsByIsbn13[isbn]?.remove(id)
+            }
+        }
+
+        fun findMatches(candidate: Title): List<Title> {
+            val matchedIds = LinkedHashSet<String>()
+            if (byId.containsKey(candidate.id)) {
+                matchedIds.add(candidate.id)
+            }
+            providerKey(candidate)?.let { key ->
+                idsByProviderKey[key]?.let { matchedIds.addAll(it) }
+            }
+            bookIsbnKey(candidate)?.let { isbn ->
+                idsByIsbn13[isbn]?.let { matchedIds.addAll(it) }
+            }
+            return matchedIds.mapNotNull { byId[it] }
+        }
+    }
+
     private suspend fun pullChangesInternal(
         forceFull: Boolean = false,
         requireValidServerTime: Boolean = false
@@ -1398,31 +1459,43 @@ class OttlineRepository(
         }
 
         val pulledTitleIds = pull.changes.titles.mapTo(HashSet()) { it.id }
-        val missingTitleIds = pull.changes.logs
+        val candidateMissingIds = pull.changes.logs
             .filter { it.deletedAt.isNullOrBlank() && it.titleId.isNotBlank() && it.titleId !in pulledTitleIds }
             .map { it.titleId }
             .distinct()
-            .filter { db.titleDao().getById(it) == null }
+        val missingTitleIds = if (candidateMissingIds.isEmpty()) {
+            emptyList()
+        } else {
+            val existingTitleIds = db.titleDao().getAll().mapTo(HashSet()) { it.id }
+            candidateMissingIds.filter { it !in existingTitleIds }
+        }
         val fetchedMissingTitles = mutableMapOf<String, Title>()
         for (tid in missingTitleIds) {
             runCatching { api.getTitle(tid) }.getOrNull()?.let { fetchedMissingTitles[tid] = it }
         }
 
         saveMutex.withLock {
-            val pulledTitles = mutableMapOf<String, Title>()
+            val localTitleIndex = LocalTitleIndex(db.titleDao().getAll().map { it.toModel() })
+            val pulledTitles = LinkedHashMap<String, Title>(pull.changes.titles.size + fetchedMissingTitles.size)
+            val titlesToUpsert = ArrayList<TitleEntity>(pull.changes.titles.size + fetchedMissingTitles.size)
 
             for (serverTitle in pull.changes.titles + fetchedMissingTitles.values) {
                 if (pulledTitles.containsKey(serverTitle.id)) continue
                 pulledTitles[serverTitle.id] = serverTitle
-                val localMatches = findAllMatchingLocalTitlesLocked(serverTitle)
+                val localMatches = localTitleIndex.findMatches(serverTitle)
                 for (existingLocal in localMatches) {
                     if (existingLocal.id != serverTitle.id) {
                         db.watchLogDao().remapTitleId(oldTitleId = existingLocal.id, newTitleId = serverTitle.id)
                         remapOutboxTitleIdLocked(oldTitleId = existingLocal.id, newTitleId = serverTitle.id)
                         db.titleDao().deleteById(existingLocal.id)
+                        localTitleIndex.remove(existingLocal.id)
                     }
                 }
-                db.titleDao().upsert(TitleEntity.fromModel(serverTitle))
+                localTitleIndex.put(serverTitle)
+                titlesToUpsert.add(TitleEntity.fromModel(serverTitle))
+            }
+            if (titlesToUpsert.isNotEmpty()) {
+                db.titleDao().upsertAll(titlesToUpsert)
             }
 
             for (serverLog in pull.changes.logs) {
@@ -1431,16 +1504,19 @@ class OttlineRepository(
                     val oldTitleId = preRemapById.titleId
                     val oldTitleEntity = db.titleDao().getById(oldTitleId)
                     if (pulledTitles[serverLog.titleId] == null &&
-                        db.titleDao().getById(serverLog.titleId) == null &&
+                        localTitleIndex.getById(serverLog.titleId) == null &&
                         oldTitleEntity != null
                     ) {
                         val copied = oldTitleEntity.copy(id = serverLog.titleId)
                         db.titleDao().upsert(copied)
-                        pulledTitles[serverLog.titleId] = copied.toModel()
+                        val copiedModel = copied.toModel()
+                        pulledTitles[serverLog.titleId] = copiedModel
+                        localTitleIndex.put(copiedModel)
                     }
                     db.watchLogDao().remapTitleId(oldTitleId = oldTitleId, newTitleId = serverLog.titleId)
                     remapOutboxTitleIdLocked(oldTitleId = oldTitleId, newTitleId = serverLog.titleId)
                     db.titleDao().deleteById(oldTitleId)
+                    localTitleIndex.remove(oldTitleId)
                 }
 
                 val localById = db.watchLogDao().getById(serverLog.id)
@@ -1467,6 +1543,7 @@ class OttlineRepository(
                 }
 
                 val resolvedTitle = pulledTitles[serverLog.titleId]
+                    ?: localTitleIndex.getById(serverLog.titleId)
                     ?: db.titleDao().getById(serverLog.titleId)?.toModel()
                     ?: Title(id = serverLog.titleId, type = TitleType.MOVIE, name = "Unknown")
 

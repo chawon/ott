@@ -1029,6 +1029,75 @@ class DeviceReinstallRecoveryTest {
         assertEquals(2, repository.activeLogsFlow.first().size)
     }
 
+    @Test
+    fun fullPullWithLargeGlobalCatalog_completesRapidlyAndRemapsLocalPreSyncTitle() = runBlocking {
+        val catalogJson = buildString {
+            append("""{"serverTime":"2026-12-08T12:45:40.127Z","changes":{"titles":[""")
+            append("""{"id":"srv-hope-canonical","type":"movie","name":"호프","year":2026,"provider":"TMDB","providerId":"1058424"}""")
+            for (i in 1 until 1500) {
+                append(""",""")
+                append("""{"id":"srv-cat-$i","type":"movie","name":"카탈로그 $i","year":2025,"provider":"TMDB","providerId":"900$i"}""")
+            }
+            append("""],"logs":[{"id":"srv-log-hope","titleId":"srv-hope-canonical","status":"DONE","watchedAt":"2026-12-08T12:00:00Z","createdAt":"2026-12-08T12:00:00Z","updatedAt":"2026-12-08T12:00:00Z"}]}}""")
+        }
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recordedRequests.add(request)
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/auth/pair" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"userId":"u-cat-1","deviceId":"dev-cat-b1","pairingCode":"CAT-1500"}""")
+                    path == "/api/auth/profile" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"userId":"u-cat-1","nickname":"카탈로그유저","pairingCode":"CAT-1500"}""")
+                    path == "/api/sync/push" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"accepted":[],"rejected":[]}""")
+                    path.startsWith("/api/sync/pull") -> MockResponse().setResponseCode(200)
+                        .setBody(catalogJson)
+                    path == "/api/nalytic/events" -> MockResponse().setResponseCode(202)
+                    path.startsWith("/api/android/") -> MockResponse().setResponseCode(200).setBody("{}")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        vault.saveAccount("u-cat-1", "CAT-1500")
+        identityProvider.ssaid = "phone-b-cat-ssaid"
+        clearAllPrefs()
+        rebuildRepository()
+        setNetworkOnline(true)
+
+        assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+        // Save a local pre-confirm record for the same TMDB movie under a temporary local title ID
+        repository.saveLogForTitle(
+            rawTitle = Title(
+                id = "local-temp-hope",
+                type = TitleType.MOVIE,
+                name = "호프",
+                year = 2026,
+                provider = Provider.TMDB,
+                providerId = "1058424"
+            ),
+            draft = LogDraft(status = LogStatus.DONE, note = "로컬 선입력", watchedAt = RecordDate.nowIso()),
+            awaitSync = false
+        )
+        assertEquals(1, db.titleDao().getAll().size)
+
+        val startMs = System.currentTimeMillis()
+        assertTrue(repository.confirmAccountRecovery())
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertTrue("Expected 1500-title full pull to finish in < 5000ms, took ${elapsedMs}ms", elapsedMs < 5_000L)
+        assertEquals(1500, db.titleDao().getAll().size)
+        assertNull(db.titleDao().getById("local-temp-hope"))
+        assertNotNull(db.titleDao().getById("srv-hope-canonical"))
+        assertFalse(prefs.current.pendingFullPull)
+        assertEquals("2026-12-08T12:45:40.127Z", prefs.current.lastSyncAt)
+        val activeLogs = repository.activeLogsFlow.first()
+        assertEquals(1, activeLogs.size)
+        assertEquals("srv-hope-canonical", activeLogs.first().title.id)
+    }
+
     private fun collectExcludes(parent: Element): Set<String> {
         val out = mutableSetOf<String>()
         val list = parent.getElementsByTagName("exclude")
