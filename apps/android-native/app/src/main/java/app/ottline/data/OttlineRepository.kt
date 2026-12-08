@@ -65,6 +65,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -131,6 +132,7 @@ class OttlineRepository(
         ignoreUnknownKeys = true
         encodeDefaults = true
         explicitNulls = false
+        coerceInputValues = true
     }
 
     private val saveMutex = Mutex()
@@ -566,18 +568,18 @@ class OttlineRepository(
         val resolvedCode = restored.pairingCode?.takeIf { it.isNotBlank() }
             ?: profile.pairingCode?.takeIf { it.isNotBlank() }
             ?: pairingCode
-        prefs.saveAuth(restored.userId, restored.deviceId, resolvedCode)
-        prefs.saveProfile(
-            nickname = profile.nickname ?: restored.nickname,
-            personaKey = profile.personaKey ?: PersonaKey.fromWire(restored.personaKey),
-            pairingCode = resolvedCode
-        )
         prefs.setPendingSameDeviceRestore(null, null, null)
         prefs.clearPendingRecoveryConfirmation()
         prefs.setPairedAwaitingFullSync(false)
         prefs.setPendingFullPull(true)
         prefs.setLastSyncAt(null)
         prefs.setDismissedCloudUserId(null)
+        prefs.saveAuth(restored.userId, restored.deviceId, resolvedCode)
+        prefs.saveProfile(
+            nickname = profile.nickname ?: restored.nickname,
+            personaKey = profile.personaKey ?: PersonaKey.fromWire(restored.personaKey),
+            pairingCode = resolvedCode
+        )
         runCatching { backfillVaultIfNeeded() }
         return ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE
     }
@@ -640,12 +642,12 @@ class OttlineRepository(
             }
 
             val finalCode = paired.pairingCode?.takeIf { it.isNotBlank() } ?: code
-            prefs.saveAuth(paired.userId, paired.deviceId, finalCode)
             prefs.setPendingSameDeviceRestore(null, null, null)
             prefs.setPendingFullPull(true)
             prefs.setLastSyncAt(null)
             prefs.setPairedAwaitingFullSync(true)
             prefs.setDismissedCloudUserId(null)
+            prefs.saveAuth(paired.userId, paired.deviceId, finalCode)
             runCatching {
                 val profile = api.getProfile()
                 prefs.saveProfile(profile.nickname, profile.personaKey, profile.pairingCode ?: finalCode)
@@ -1146,8 +1148,21 @@ class OttlineRepository(
      * pull failures are never masked by an empty outbox, and completion requires a valid
      * `serverTime` checkpoint to be received and persisted by this full pull.
      */
-    private suspend fun syncForHandoffFullPull(): Boolean {
-        return syncMutex.withLock {
+    private suspend fun syncForHandoffFullPull(): Boolean = withContext(Dispatchers.IO) {
+        val wasPendingBeforeLock = prefs.current.pendingFullPull
+        syncMutex.withLock {
+            val alreadyCompletedByConcurrentFullPull = wasPendingBeforeLock &&
+                !prefs.current.userId.isNullOrBlank() &&
+                !prefs.current.pendingFullPull &&
+                normalizeValidServerTime(prefs.current.lastSyncAt) != null &&
+                saveMutex.withLock { db.outboxDao().getAll().isEmpty() }
+            if (alreadyCompletedByConcurrentFullPull) {
+                while (syncRequestedAgain) {
+                    syncRequestedAgain = false
+                    _syncState.value = runSingleSyncCycle()
+                }
+                return@withLock true
+            }
             syncRequestedAgain = false
             prefs.setLastSyncAt(null)
             val handoffResult = runSingleSyncCycle(
@@ -1302,7 +1317,12 @@ class OttlineRepository(
                     forceFull = effectiveForceFull,
                     requireValidServerTime = effectiveRequireValidServerTime
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                android.util.Log.w(
+                    "OttlineSync",
+                    "pullChangesInternal failed (${e::class.java.simpleName}): ${e.message?.take(180)}"
+                )
                 if (pushFailure == null && (failOnPullError || items.isNotEmpty() || prefs.current.pendingFullPull)) {
                     pushFailure = SyncFailureReason.REQUEST
                 }
@@ -1450,7 +1470,7 @@ class OttlineRepository(
     private suspend fun pullChangesInternal(
         forceFull: Boolean = false,
         requireValidServerTime: Boolean = false
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val since = if (forceFull) null else prefs.current.lastSyncAt
         val pull = api.pullSync(since)
         val validServerTime = normalizeValidServerTime(pull.serverTime)
@@ -2127,6 +2147,7 @@ class OttlineRepository(
                 when {
                     clearResult.isFailure -> HandoffSwitchDecision.STORAGE_ERROR
                     clearResult.getOrThrow() -> {
+                        prefs.setPendingFullPull(true)
                         prefs.setLastSyncAt(null)
                         prefs.saveAuth(cleanUserId, cleanDeviceId, resolvedCode)
                         if (!resolvedNickname.isNullOrBlank() || resolvedPersona != null) {
@@ -2141,6 +2162,7 @@ class OttlineRepository(
                     else -> HandoffSwitchDecision.NEEDS_MERGE
                 }
             } else {
+                prefs.setPendingFullPull(true)
                 prefs.setLastSyncAt(null)
                 prefs.saveAuth(cleanUserId, cleanDeviceId, resolvedCode)
                 if (!resolvedNickname.isNullOrBlank() || resolvedPersona != null) {

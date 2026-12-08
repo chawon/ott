@@ -123,6 +123,7 @@ class OttlineApiClient(
         encodeDefaults = true
         explicitNulls = false
         isLenient = true
+        coerceInputValues = true
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
