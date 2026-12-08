@@ -105,12 +105,17 @@ public final class OttlineApiClient: @unchecked Sendable {
 
         if includeIdentityHeaders {
             let snap = prefs.snapshot
-            if let uid = snap.userId, !uid.isEmpty,
+            if !snap.vaultReadDeferred,
+               let uid = snap.userId, !uid.isEmpty,
                let did = snap.deviceId, !did.isEmpty {
                 req.setValue(uid, forHTTPHeaderField: "X-User-Id")
                 req.setValue(did, forHTTPHeaderField: "X-Device-Id")
             } else if requireAuth {
-                throw ApiError(statusCode: 401, code: "unauthenticated", message: "Authentication required")
+                throw ApiError(
+                    statusCode: 401,
+                    code: snap.vaultReadDeferred ? "vault_read_deferred" : "unauthenticated",
+                    message: "Authentication required"
+                )
             }
         } else {
             req.httpShouldHandleCookies = false
@@ -228,7 +233,8 @@ public final class OttlineApiClient: @unchecked Sendable {
             extraHeaders: [
                 "X-User-Id": overrideUserId,
                 "X-Device-Id": overrideDeviceId
-            ]
+            ],
+            includeIdentityHeaders: false
         )
         return try await send(req, as: UserProfileDto.self, checkAuthRevocation: false)
     }

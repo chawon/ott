@@ -40,6 +40,8 @@ public struct RecoveryPromptState: Equatable, Identifiable, Sendable {
     public var source: RecoveryPromptSource
     public var candidateUserId: String?
     public var pairingCode: String?
+    /// True when no local/cloud pairing code exists yet, but a quarantined legacy session can fetch it on confirm.
+    public var canResolveCodeOnline: Bool
     public var isBusy: Bool
     public var errorKind: RecoveryPromptErrorKind?
 
@@ -50,12 +52,14 @@ public struct RecoveryPromptState: Equatable, Identifiable, Sendable {
         source: RecoveryPromptSource,
         candidateUserId: String?,
         pairingCode: String?,
+        canResolveCodeOnline: Bool = false,
         isBusy: Bool = false,
         errorKind: RecoveryPromptErrorKind? = nil
     ) {
         self.source = source
         self.candidateUserId = candidateUserId
         self.pairingCode = pairingCode
+        self.canResolveCodeOnline = canResolveCodeOnline
         self.isBusy = isBusy
         self.errorKind = errorKind
     }
@@ -173,12 +177,14 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 appOpenTracked = true
                 trackEvent("app_open")
             }
-            if !(prefs.snapshot.userId ?? "").isEmpty && !(prefs.snapshot.deviceId ?? "").isEmpty {
-                _ = await syncOutbox()
-                await refreshRecoveryHealthIfNeeded()
-            } else if db.outboxCount() > 0 && !isBlockingAnonymousRegistration {
-                _ = try? await ensureAuthenticated()
-                _ = await syncOutbox()
+            if !prefs.snapshot.vaultReadDeferred {
+                if !(prefs.snapshot.userId ?? "").isEmpty && !(prefs.snapshot.deviceId ?? "").isEmpty {
+                    _ = await syncOutbox()
+                    await refreshRecoveryHealthIfNeeded()
+                } else if db.outboxCount() > 0 && !isBlockingAnonymousRegistration {
+                    _ = try? await ensureAuthenticated()
+                    _ = await syncOutbox()
+                }
             }
         }
     }
@@ -216,7 +222,11 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     @discardableResult
     public func ensureAuthenticated() async throws -> PreferencesSnapshot {
+        resolveDeferredVaultIfReadable()
         let cur = prefs.snapshot
+        if cur.vaultReadDeferred {
+            throw ApiError(statusCode: 0, code: "recovery_pending", message: "Vault read deferred")
+        }
         if let uid = cur.userId, !uid.isEmpty, let did = cur.deviceId, !did.isEmpty {
             return cur
         }
@@ -246,6 +256,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     }
 
     public func pairWithCode(_ code: String) async throws -> PairDeviceResponse {
+        resolveDeferredVaultIfReadable()
+        if prefs.snapshot.vaultReadDeferred {
+            throw ApiError(statusCode: 0, code: "vault_read_deferred", message: "Vault read deferred")
+        }
         let pendingRecoveryUserId = Self.nonEmpty(prefs.snapshot.authRevokedUserId)
             ?? Self.nonEmpty(prefs.snapshot.recoveryCandidateUserId)
         if pendingRecoveryUserId == nil,
@@ -608,7 +622,11 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 let salvagedCode = Self.nonEmpty(snap.pairingCode)
                 let hadOutbox = db.outboxCount() > 0
                 prefs.quarantineUnverifiedTransferredSession()
-                prefs.setRecoveryCandidate(userId: activeUid, pairingCode: salvagedCode)
+                prefs.setRecoveryCandidate(
+                    userId: activeUid,
+                    pairingCode: salvagedCode,
+                    lookupDeviceId: salvagedCode == nil ? activeDid : nil
+                )
                 if hadOutbox {
                     prefs.setOutboxOwnerUserId(activeUid)
                 }
@@ -640,7 +658,11 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                         let salvagedCode = Self.nonEmpty(snap.pairingCode)
                         let hadOutbox = db.outboxCount() > 0
                         prefs.quarantineUnverifiedTransferredSession()
-                        prefs.setRecoveryCandidate(userId: uid, pairingCode: salvagedCode)
+                        prefs.setRecoveryCandidate(
+                            userId: uid,
+                            pairingCode: salvagedCode,
+                            lookupDeviceId: salvagedCode == nil ? did : nil
+                        )
                         if hadOutbox {
                             prefs.setOutboxOwnerUserId(uid)
                         }
@@ -712,9 +734,18 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         }()
 
         if let candidate = Self.nonEmpty(snap.recoveryCandidateUserId) {
-            let code = (cloud.flatMap { Self.sameId($0.userId, candidate) ? $0.pairingCode : nil })
-                ?? snap.recoveryCandidatePairingCode
-            setRecoveryPrompt(RecoveryPromptState(source: .cloudNewDevice, candidateUserId: candidate, pairingCode: code))
+            let cloudCode = cloud.flatMap { Self.sameId($0.userId, candidate) ? Self.nonEmpty($0.pairingCode) : nil }
+            let code = cloudCode ?? Self.nonEmpty(snap.recoveryCandidatePairingCode)
+            if cloudCode != nil, Self.nonEmpty(snap.recoveryCandidateLookupDeviceId) != nil {
+                prefs.setRecoveryCandidate(userId: candidate, pairingCode: code, lookupDeviceId: nil)
+            }
+            let canResolveOnline = (code == nil) && (Self.nonEmpty(prefs.snapshot.recoveryCandidateLookupDeviceId) != nil)
+            setRecoveryPrompt(RecoveryPromptState(
+                source: .cloudNewDevice,
+                candidateUserId: candidate,
+                pairingCode: code,
+                canResolveCodeOnline: canResolveOnline
+            ))
             return
         }
         guard let cloud, !Self.sameId(snap.dismissedCloudUserId, cloud.userId) else { return }
@@ -770,7 +801,48 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             && (prompt.candidateUserId == nil || Self.sameId(snap.userId, prompt.candidateUserId))
 
         if !alreadyPaired {
-            guard let code = Self.nonEmpty(prompt.pairingCode) else { return fail(.invalidCode) }
+            var resolvedCode = Self.nonEmpty(prompt.pairingCode)
+            var resolvedProfile: UserProfileDto?
+
+            // If a legacy pre-2.0.4 install (e.g. browser handoff on Mac) had a valid session without a saved pairing code
+            // and no cloud vault entry yet, salvage the account's pairing code once on confirmation, retire the old deviceId,
+            // and immediately pair to issue a brand-new deviceId.
+            if resolvedCode == nil, let candidate = Self.nonEmpty(prompt.candidateUserId) {
+                if case .found(let cloud) = prefs.vault.probeAccountCloud(),
+                   Self.sameId(cloud.userId, candidate),
+                   let cloudCode = Self.nonEmpty(cloud.pairingCode) {
+                    resolvedCode = cloudCode
+                    prefs.setRecoveryCandidate(userId: candidate, pairingCode: cloudCode, lookupDeviceId: nil)
+                    prompt.pairingCode = cloudCode
+                    prompt.canResolveCodeOnline = false
+                } else if let lookupDid = Self.nonEmpty(snap.recoveryCandidateLookupDeviceId) {
+                    do {
+                        let profile = try await api.getProfile(overrideUserId: candidate, overrideDeviceId: lookupDid)
+                        guard Self.sameId(profile.userId, candidate),
+                              let profileCode = Self.nonEmpty(profile.pairingCode) else {
+                            prefs.setRecoveryCandidate(userId: candidate, pairingCode: nil, lookupDeviceId: nil)
+                            prompt.canResolveCodeOnline = false
+                            return fail(.invalidCode)
+                        }
+                        resolvedProfile = profile
+                        resolvedCode = profileCode
+                        prefs.setRecoveryCandidate(userId: candidate, pairingCode: profileCode, lookupDeviceId: nil)
+                        prompt.pairingCode = profileCode
+                        prompt.canResolveCodeOnline = false
+                    } catch let error as ApiError where error.statusCode == 401 || error.statusCode == 403 || error.statusCode == 404 {
+                        prefs.setRecoveryCandidate(userId: candidate, pairingCode: nil, lookupDeviceId: nil)
+                        prompt.canResolveCodeOnline = false
+                        return fail(.invalidCode)
+                    } catch {
+                        return fail(.network)
+                    }
+                }
+            }
+
+            guard let code = resolvedCode else {
+                prompt.canResolveCodeOnline = false
+                return fail(.invalidCode)
+            }
             do {
                 let resp = try await api.pairWithoutMerge(code: code)
                 if let candidate = prompt.candidateUserId, !Self.sameId(resp.userId, candidate) {
@@ -781,8 +853,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     userId: resp.userId,
                     deviceId: resp.deviceId,
                     pairingCode: resp.pairingCode,
-                    nickname: resp.nickname ?? snap.nickname,
-                    personaKey: resp.personaKey ?? snap.personaKey
+                    nickname: resp.nickname ?? resolvedProfile?.nickname ?? snap.nickname,
+                    personaKey: resp.personaKey ?? resolvedProfile?.personaKey ?? snap.personaKey
                 )
                 prefs.setLastSyncSince(nil, userId: nil)
                 prefs.setPendingFullPull(true)
@@ -862,6 +934,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     /// After a successful sync: backfill the connection code from the profile and decide the one-time
     /// recovery card reminder (only when this is the only linked device).
     public func refreshRecoveryHealthIfNeeded() async {
+        resolveDeferredVaultIfReadable()
+        guard !prefs.snapshot.vaultReadDeferred else { return }
         prefs.retryPendingVaultOperationsIfNeeded()
         let snap = prefs.snapshot
         guard let uid = Self.nonEmpty(snap.userId), let did = Self.nonEmpty(snap.deviceId) else { return }
@@ -1159,6 +1233,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     @discardableResult
     public func syncOutbox() async -> Bool {
         resolveDeferredVaultIfReadable()
+        if prefs.snapshot.vaultReadDeferred {
+            updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
+            return false
+        }
         prefs.retryPendingVaultOperationsIfNeeded()
         guard tryAcquireSyncLock() else {
             return false
@@ -1579,6 +1657,9 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     public func deleteServerAccountAndLocalData() async throws {
         let snap = prefs.snapshot
+        if snap.vaultReadDeferred {
+            throw ApiError(statusCode: 0, code: "unverified_account_state", message: "Account not verified on this device")
+        }
         guard let userId = Self.nonEmpty(snap.userId), Self.nonEmpty(snap.deviceId) != nil else {
             // Without a verified account, never clear local records: the server deletion can't be confirmed.
             if snap.vaultReadDeferred

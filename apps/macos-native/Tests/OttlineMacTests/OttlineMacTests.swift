@@ -579,13 +579,27 @@ fileprivate final class MacRecoveryMockProtocol: URLProtocol {
     private static var _recorded: [Recorded] = []
     private static var _pairDeviceId = "d-mac-new"
     private static var _pairUserId = "u-mac"
+    private static var _offline = false
+    private static var _revokedDeviceIds: Set<String> = []
 
     static func reset(pairUserId: String = "u-mac", pairDeviceId: String = "d-mac-new") {
         lock.withLock {
             _recorded = []
             _pairUserId = pairUserId
             _pairDeviceId = pairDeviceId
+            _offline = false
+            _revokedDeviceIds = []
         }
+    }
+
+    static var offline: Bool {
+        get { lock.withLock { _offline } }
+        set { lock.withLock { _offline = newValue } }
+    }
+
+    static var revokedDeviceIds: Set<String> {
+        get { lock.withLock { _revokedDeviceIds } }
+        set { lock.withLock { _revokedDeviceIds = newValue } }
     }
 
     static var recorded: [Recorded] { lock.withLock { _recorded } }
@@ -617,32 +631,42 @@ fileprivate final class MacRecoveryMockProtocol: URLProtocol {
         Self.lock.withLock {
             Self._recorded.append(Recorded(method: method, path: path, headers: headers, body: body))
         }
-        let payload: String
-        switch (method, path) {
-        case ("POST", "/api/auth/pair"):
-            let (uid, did) = Self.lock.withLock { (Self._pairUserId, Self._pairDeviceId) }
-            payload = "{\"userId\":\"\(uid)\",\"deviceId\":\"\(did)\",\"pairingCode\":\"MACCODE1\"}"
-        case ("POST", "/api/sync/push"):
-            var accepted: [String] = []
-            if let d = body.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-               let changes = obj["changes"] as? [String: Any],
-               let logs = changes["logs"] as? [[String: Any]] {
-                accepted = logs.compactMap { $0["id"] as? String }
-            }
-            let accJson = accepted.map { "\"\($0)\"" }.joined(separator: ",")
-            payload = "{\"accepted\":[\(accJson)],\"rejected\":[],\"serverTime\":\"2026-12-08T12:00:00Z\"}"
-        case ("GET", "/api/sync/pull"):
-            payload = "{\"serverTime\":\"2026-12-08T12:00:00Z\",\"changes\":{\"titles\":[],\"logs\":[]}}"
-        case ("GET", "/api/auth/profile"):
-            let uid = Self.lock.withLock { Self._pairUserId }
-            payload = "{\"userId\":\"\(uid)\",\"pairingCode\":\"MACCODE1\"}"
-        case ("GET", "/api/auth/devices"):
-            payload = "[]"
-        default:
-            payload = "{}"
+        if Self.offline {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
         }
-        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        var status = 200
+        let payload: String
+        if let did = headers["X-Device-Id"], Self.revokedDeviceIds.contains(did) {
+            status = 401
+            payload = "{\"code\":\"device_revoked\"}"
+        } else {
+            switch (method, path) {
+            case ("POST", "/api/auth/pair"):
+                let (uid, did) = Self.lock.withLock { (Self._pairUserId, Self._pairDeviceId) }
+                payload = "{\"userId\":\"\(uid)\",\"deviceId\":\"\(did)\",\"pairingCode\":\"MACCODE1\"}"
+            case ("POST", "/api/sync/push"):
+                var accepted: [String] = []
+                if let d = body.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                   let changes = obj["changes"] as? [String: Any],
+                   let logs = changes["logs"] as? [[String: Any]] {
+                    accepted = logs.compactMap { $0["id"] as? String }
+                }
+                let accJson = accepted.map { "\"\($0)\"" }.joined(separator: ",")
+                payload = "{\"accepted\":[\(accJson)],\"rejected\":[],\"serverTime\":\"2026-12-08T12:00:00Z\"}"
+            case ("GET", "/api/sync/pull"):
+                payload = "{\"serverTime\":\"2026-12-08T12:00:00Z\",\"changes\":{\"titles\":[],\"logs\":[]}}"
+            case ("GET", "/api/auth/profile"):
+                let uid = Self.lock.withLock { Self._pairUserId }
+                payload = "{\"userId\":\"\(uid)\",\"pairingCode\":\"MACCODE1\"}"
+            case ("GET", "/api/auth/devices"):
+                payload = "[]"
+            default:
+                payload = "{}"
+            }
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(payload.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -798,6 +822,125 @@ extension OttlineMacTests {
         XCTAssertEqual(relaunchedSameMac.repo.logs.count, 2)
         XCTAssertEqual(relaunchedSameMac.repo.db.getHistoryForLog(syncedLog.id).count, 1)
 
+        // 1c. Pre-2.0.4 Mac with valid session, NO pairingCode (e.g. legacy browser handoff),
+        //     NO account_cloud vault, and unsent local outbox: offline launch -> online confirm ->
+        //     salvages pairingCode once via /api/auth/profile -> mints brand-new deviceId via /api/auth/pair ->
+        //     backfills device_local + account_cloud and pushes unsent outbox under the new deviceId.
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac", pairDeviceId: "d-mac-fresh-2")
+        MacRecoveryMockProtocol.offline = true
+        let noCodeVault = InMemoryRecoveryVaultStore()
+        let noCodeInstall = launchMacInstall(
+            vault: noCodeVault,
+            hardwareId: "mac-hw-nocode",
+            protocolClass: MacRecoveryMockProtocol.self,
+            seedDb: { db in
+                db.upsertTitle(title, updatedAt: "2026-12-01T00:00:00Z")
+                db.upsertWatchLog(syncedLog, updatedAt: "2026-12-01T00:00:00Z", syncStatus: "SYNCED")
+                db.insertHistory(WatchLogHistoryItem(
+                    id: "hist-mac-nocode-1",
+                    logId: syncedLog.id,
+                    recordedAt: "2026-12-01T00:00:00Z",
+                    status: .done,
+                    note: "initial note",
+                    watchedAt: "2026-12-01T00:00:00Z"
+                ))
+                db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
+                db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
+                _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
+            },
+            seed: { d in
+                d.set("u-mac", forKey: "ottline.v2.user_id")
+                d.set("d-mac-nocode", forKey: "ottline.v2.device_id")
+                d.set("2026-12-01T00:00:00Z", forKey: "ottline.v2.last_sync_since")
+            }
+        )
+        defer { noCodeInstall.cleanUp() }
+        XCTAssertNil(noCodeInstall.prefs.snapshot.userId)
+        XCTAssertNil(noCodeInstall.prefs.snapshot.deviceId)
+        XCTAssertNil(noCodeVault.storedDeviceLocal)
+        XCTAssertNil(noCodeVault.storedAccountCloud)
+        XCTAssertEqual(noCodeInstall.repo.logs.count, 2)
+        XCTAssertEqual(noCodeInstall.repo.db.getHistoryForLog(syncedLog.id).count, 1)
+        XCTAssertEqual(noCodeInstall.repo.outboxCount, 1)
+        XCTAssertEqual(noCodeInstall.repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(noCodeInstall.repo.recoveryPrompt?.candidateUserId, "u-mac")
+        XCTAssertNil(noCodeInstall.repo.recoveryPrompt?.pairingCode)
+        XCTAssertEqual(noCodeInstall.repo.recoveryPrompt?.canResolveCodeOnline, true)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.isEmpty)
+
+        // Confirming while offline keeps the lookup candidate, local records, history, and outbox intact
+        let offlineConfirm = await noCodeInstall.repo.confirmRecoveryPrompt()
+        XCTAssertFalse(offlineConfirm)
+        XCTAssertEqual(noCodeInstall.repo.recoveryPrompt?.errorKind, .network)
+        XCTAssertEqual(noCodeInstall.repo.recoveryPrompt?.canResolveCodeOnline, true)
+        XCTAssertEqual(noCodeInstall.prefs.snapshot.recoveryCandidateLookupDeviceId, "d-mac-nocode")
+        XCTAssertEqual(noCodeInstall.repo.outboxCount, 1)
+
+        // Relaunching after coming back online resolves the code once, mints a fresh deviceId, and syncs outbox
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac", pairDeviceId: "d-mac-fresh-2")
+        let relaunchedNoCode = launchMacInstall(
+            vault: noCodeVault,
+            suiteName: noCodeInstall.suite,
+            dbPath: noCodeInstall.dbPath,
+            hardwareId: "mac-hw-nocode",
+            protocolClass: MacRecoveryMockProtocol.self
+        )
+        XCTAssertEqual(relaunchedNoCode.repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(relaunchedNoCode.repo.recoveryPrompt?.canResolveCodeOnline, true)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.isEmpty)
+        let onlineConfirm = await relaunchedNoCode.repo.confirmRecoveryPrompt()
+        XCTAssertTrue(onlineConfirm)
+        XCTAssertNil(relaunchedNoCode.repo.recoveryPrompt)
+        XCTAssertEqual(relaunchedNoCode.prefs.snapshot.userId, "u-mac")
+        XCTAssertEqual(relaunchedNoCode.prefs.snapshot.deviceId, "d-mac-fresh-2")
+        XCTAssertNotEqual(relaunchedNoCode.prefs.snapshot.deviceId, "d-mac-nocode")
+        XCTAssertEqual(relaunchedNoCode.prefs.snapshot.pairingCode, "MACCODE1")
+        XCTAssertNil(relaunchedNoCode.prefs.snapshot.recoveryCandidateLookupDeviceId)
+        XCTAssertEqual(noCodeVault.storedDeviceLocal?.deviceId, "d-mac-fresh-2")
+        XCTAssertEqual(noCodeVault.storedDeviceLocal?.pairingCode, "MACCODE1")
+        XCTAssertEqual(noCodeVault.storedAccountCloud?.pairingCode, "MACCODE1")
+        XCTAssertEqual(relaunchedNoCode.repo.logs.count, 2)
+        XCTAssertEqual(relaunchedNoCode.repo.db.getHistoryForLog(syncedLog.id).count, 1)
+        XCTAssertEqual(relaunchedNoCode.repo.outboxCount, 0)
+        let noCodePair = try XCTUnwrap(MacRecoveryMockProtocol.recorded.first { $0.path == "/api/auth/pair" })
+        XCTAssertFalse(noCodePair.body.contains("oldUserId"))
+        XCTAssertNil(noCodePair.headers["X-Device-Id"])
+        let noCodePush = try XCTUnwrap(MacRecoveryMockProtocol.recorded.first { $0.path == "/api/sync/push" })
+        XCTAssertEqual(noCodePush.headers["X-Device-Id"], "d-mac-fresh-2")
+        XCTAssertTrue(
+            MacRecoveryMockProtocol.recorded
+                .filter { $0.path == "/api/sync/push" || $0.path == "/api/sync/pull" }
+                .allSatisfy { $0.headers["X-Device-Id"] == "d-mac-fresh-2" }
+        )
+
+        // 1d. Revoked legacy no-code Mac session falls back to manual code entry while preserving local records & outbox
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac", pairDeviceId: "d-mac-unused")
+        MacRecoveryMockProtocol.revokedDeviceIds = ["d-mac-revoked-nocode"]
+        let revokedNoCodeVault = InMemoryRecoveryVaultStore()
+        let revokedNoCode = launchMacInstall(
+            vault: revokedNoCodeVault,
+            hardwareId: "mac-hw-revoked",
+            protocolClass: MacRecoveryMockProtocol.self,
+            seedDb: { db in
+                db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
+                db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
+                _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
+            },
+            seed: { d in
+                d.set("u-mac", forKey: "ottline.v2.user_id")
+                d.set("d-mac-revoked-nocode", forKey: "ottline.v2.device_id")
+            }
+        )
+        defer { revokedNoCode.cleanUp() }
+        XCTAssertEqual(revokedNoCode.repo.recoveryPrompt?.canResolveCodeOnline, true)
+        let revokedConfirm = await revokedNoCode.repo.confirmRecoveryPrompt()
+        XCTAssertFalse(revokedConfirm)
+        XCTAssertEqual(revokedNoCode.repo.recoveryPrompt?.errorKind, .invalidCode)
+        XCTAssertEqual(revokedNoCode.repo.recoveryPrompt?.canResolveCodeOnline, false)
+        XCTAssertNil(revokedNoCode.prefs.snapshot.recoveryCandidateLookupDeviceId)
+        XCTAssertEqual(revokedNoCode.repo.logs.count, 1)
+        XCTAssertEqual(revokedNoCode.repo.outboxCount, 1)
+
         // 2. After 2.0.4 the vault is required: settings copied to another Mac are quarantined, never reused
         let otherMacVault = InMemoryRecoveryVaultStore()
         let migrated = launchMacInstall(vault: otherMacVault) { d in
@@ -823,6 +966,57 @@ extension OttlineMacTests {
         XCTAssertEqual(reinstalled.prefs.snapshot.deviceId, "d-mac")
         XCTAssertTrue(reinstalled.prefs.snapshot.pendingFullPull)
         XCTAssertNil(reinstalled.repo.recoveryPrompt)
+
+        // 3b. Deferred vault read while writable on Mac with copied session never writes vault, stamps hardwareId, or syncs old deviceId
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac-copied", pairDeviceId: "d-mac-new-after-defer")
+        let deferredMacVault = InMemoryRecoveryVaultStore()
+        deferredMacVault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let deferredMac = launchMacInstall(
+            vault: deferredMacVault,
+            hardwareId: "mac-hw-dest",
+            protocolClass: MacRecoveryMockProtocol.self,
+            seedDb: { db in
+                db.upsertTitle(title, updatedAt: "2026-12-01T00:00:00Z")
+                db.upsertWatchLog(syncedLog, updatedAt: "2026-12-01T00:00:00Z", syncStatus: "SYNCED")
+                db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
+                db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
+                _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
+            },
+            seed: { d in
+                d.set("u-mac-copied", forKey: "ottline.v2.user_id")
+                d.set("d-mac-copied", forKey: "ottline.v2.device_id")
+                d.set("MACCODE1", forKey: "ottline.v2.pairing_code")
+                d.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+                d.set(false, forKey: "ottline.v2.vault_backfill_completed_v1")
+            }
+        )
+        defer { deferredMac.cleanUp() }
+        XCTAssertTrue(deferredMac.prefs.snapshot.vaultReadDeferred)
+        deferredMac.prefs.retryPendingVaultOperationsIfNeeded()
+        let deferredSync1 = await deferredMac.repo.syncOutbox()
+        XCTAssertFalse(deferredSync1)
+        await deferredMac.repo.refreshRecoveryHealthIfNeeded()
+        XCTAssertEqual(deferredMacVault.deviceLocalWriteCount, 0)
+        XCTAssertNil(deferredMacVault.storedDeviceLocal)
+        XCTAssertNil(deferredMac.prefs.snapshot.boundHardwareId)
+        XCTAssertEqual(deferredMac.repo.logs.count, 2)
+        XCTAssertEqual(deferredMac.repo.outboxCount, 1)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.allSatisfy { $0.headers["X-Device-Id"] != "d-mac-copied" })
+
+        // When reading recovers, the copied session is quarantined (never synced under d-mac-copied)
+        deferredMacVault.deviceLocalOverride = nil
+        let deferredSync2 = await deferredMac.repo.syncOutbox()
+        XCTAssertFalse(deferredSync2)
+        XCTAssertFalse(deferredMac.prefs.snapshot.vaultReadDeferred)
+        XCTAssertNil(deferredMac.prefs.snapshot.userId)
+        XCTAssertNil(deferredMac.prefs.snapshot.deviceId)
+        XCTAssertEqual(deferredMacVault.deviceLocalWriteCount, 0)
+        XCTAssertNil(deferredMacVault.storedDeviceLocal)
+        XCTAssertEqual(deferredMac.repo.logs.count, 2)
+        XCTAssertEqual(deferredMac.repo.outboxCount, 1)
+        XCTAssertEqual(deferredMac.repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(deferredMac.repo.recoveryPrompt?.candidateUserId, "u-mac-copied")
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.allSatisfy { $0.headers["X-Device-Id"] != "d-mac-copied" })
 
         // 4. Unsigned builds without keychain access keep the existing local-only behavior
         let unavailable = launchMacInstall(vault: InMemoryRecoveryVaultStore(isAvailable: false)) { d in

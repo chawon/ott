@@ -25,7 +25,9 @@ public struct RecoveryPromptSheet: View {
     }
 
     private var isRevoked: Bool { state.source == .authRevoked }
-    private var needsManualCode: Bool { !state.hasPairingCode || state.errorKind == .invalidCode }
+    private var needsManualCode: Bool {
+        (!state.hasPairingCode && !state.canResolveCodeOnline) || state.errorKind == .invalidCode
+    }
 
     private var titleText: String {
         isRevoked

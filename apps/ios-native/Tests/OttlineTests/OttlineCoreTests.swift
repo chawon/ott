@@ -2843,6 +2843,146 @@ extension OttlineCoreTests {
         XCTAssertEqual(otherRepo.recoveryPrompt?.candidateUserId, "u-orig")
     }
 
+    func testDeferredVaultReadWhenWritableNeverPersistsOrSyncsCopiedSession() async throws {
+        RecoveryMockURLProtocol.reset()
+        // Destination device where keychain READ fails transiently while keychain WRITE would succeed.
+        let vault = InMemoryRecoveryVaultStore()
+        vault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+
+        let seedDb: (String) -> Void = { path in
+            let db = OttlineDatabase(path: path)
+            let keepTitle = self.recoveryTitle("t-def-keep")
+            let unsentTitle = self.recoveryTitle("t-def-unsent")
+            db.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:00:00Z")
+            db.upsertWatchLog(
+                WatchLog(
+                    id: "log-def-keep",
+                    title: keepTitle,
+                    status: .done,
+                    note: "kept note",
+                    createdAt: "2026-12-06T09:00:00Z",
+                    watchedAt: "2026-12-06T09:00:00Z",
+                    updatedAt: "2026-12-06T09:00:00Z"
+                ),
+                updatedAt: "2026-12-06T09:00:00Z",
+                syncStatus: "SYNCED"
+            )
+            db.insertHistory(WatchLogHistoryItem(
+                id: "hist-def-1",
+                logId: "log-def-keep",
+                recordedAt: "2026-12-06T09:00:00Z",
+                status: .done,
+                note: "kept note",
+                watchedAt: "2026-12-06T09:00:00Z"
+            ))
+            db.upsertTitle(unsentTitle, updatedAt: "2026-12-06T10:00:00Z")
+            db.upsertWatchLog(
+                WatchLog(
+                    id: "log-def-unsent",
+                    title: unsentTitle,
+                    status: .inProgress,
+                    note: "unsent edit",
+                    createdAt: "2026-12-06T10:00:00Z",
+                    watchedAt: "2026-12-06T10:00:00Z",
+                    updatedAt: "2026-12-06T10:00:00Z"
+                ),
+                updatedAt: "2026-12-06T10:00:00Z",
+                syncStatus: "PENDING"
+            )
+            _ = db.enqueueOutbox(
+                entityType: "LOG",
+                entityId: "log-def-unsent",
+                op: "UPSERT",
+                payloadJson: "{}",
+                updatedAt: "2026-12-06T10:00:00Z"
+            )
+        }
+        seedDb(install.dbPath)
+
+        // Copied settings from another device (pending flags + missing hardware binding)
+        install.defaults.set("u-copied", forKey: "ottline.v2.user_id")
+        install.defaults.set("d-copied", forKey: "ottline.v2.device_id")
+        install.defaults.set("COPYCODE", forKey: "ottline.v2.pairing_code")
+        install.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        install.defaults.set(true, forKey: "ottline.v2.vault_account_cloud_pending_v1")
+        install.defaults.set(false, forKey: "ottline.v2.vault_backfill_completed_v1")
+
+        let (repo, prefs) = install.launch(hardwareId: "hw-dest")
+        XCTAssertTrue(prefs.snapshot.vaultReadDeferred)
+
+        // Attempt retries, sync, health refresh, auth, and account deletion while read is deferred
+        prefs.retryPendingVaultOperationsIfNeeded()
+        let syncBlocked = await repo.syncOutbox()
+        XCTAssertFalse(syncBlocked)
+        await repo.refreshRecoveryHealthIfNeeded()
+        do {
+            _ = try await repo.ensureAuthenticated()
+            XCTFail("Expected ensureAuthenticated to refuse while vaultReadDeferred is true")
+        } catch {}
+        let delOutcome = await repo.performServerAccountDeletion(locale: "ko")
+        if case .failed = delOutcome {} else {
+            XCTFail("Expected server account deletion to be blocked while vaultReadDeferred is true")
+        }
+
+        // Vaults, hardware binding, local records/history/outbox remain untouched, and no network call used `d-copied`
+        XCTAssertEqual(vault.deviceLocalWriteCount, 0)
+        XCTAssertEqual(vault.accountCloudWriteCount, 0)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertNil(vault.storedAccountCloud)
+        XCTAssertNil(prefs.snapshot.boundHardwareId)
+        XCTAssertEqual(repo.logs.count, 2)
+        XCTAssertFalse(repo.db.getHistoryForLog("log-def-keep").isEmpty)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-def-unsent"))
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("DELETE", "/api/auth/account").isEmpty)
+
+        // Once the vault becomes readable, copied session is quarantined (never persisted or synced) and prompts once
+        vault.deviceLocalOverride = nil
+        let stillBlocked = await repo.syncOutbox()
+        XCTAssertFalse(stillBlocked)
+        XCTAssertFalse(prefs.snapshot.vaultReadDeferred)
+        XCTAssertNil(prefs.snapshot.userId)
+        XCTAssertNil(prefs.snapshot.deviceId)
+        XCTAssertNil(prefs.snapshot.boundHardwareId)
+        XCTAssertEqual(vault.deviceLocalWriteCount, 0)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(repo.logs.count, 2)
+        XCTAssertFalse(repo.db.getHistoryForLog("log-def-keep").isEmpty)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-def-unsent"))
+        XCTAssertEqual(repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(repo.recoveryPrompt?.candidateUserId, "u-copied")
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+
+        // Same check when the copied settings carry ANOTHER device's boundHardwareId AND destination already has a device_local
+        RecoveryMockURLProtocol.reset()
+        let destVault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-dest-existing", deviceId: "d-dest-existing", pairingCode: "DESTCODE")
+        )
+        destVault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let install2 = RecoveryInstall.fresh(vault: destVault)
+        defer { install2.cleanUp() }
+        seedDb(install2.dbPath)
+        install2.defaults.set("u-copied", forKey: "ottline.v2.user_id")
+        install2.defaults.set("d-copied", forKey: "ottline.v2.device_id")
+        install2.defaults.set("COPYCODE", forKey: "ottline.v2.pairing_code")
+        install2.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        install2.defaults.set("hw-source", forKey: "ottline.v2.bound_hardware_id_v1")
+
+        let (repo2, prefs2) = install2.launch(hardwareId: "hw-dest")
+        XCTAssertTrue(prefs2.snapshot.vaultReadDeferred)
+        prefs2.retryPendingVaultOperationsIfNeeded()
+        let syncBlocked2 = await repo2.syncOutbox()
+        XCTAssertFalse(syncBlocked2)
+        await repo2.refreshRecoveryHealthIfNeeded()
+        XCTAssertEqual(destVault.deviceLocalWriteCount, 0)
+        XCTAssertEqual(destVault.storedDeviceLocal?.deviceId, "d-dest-existing")
+        XCTAssertEqual(prefs2.snapshot.boundHardwareId, "hw-source")
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+    }
+
     func testLocalResetVsServerDeletionAndSingleDeviceReminder() async throws {
         RecoveryMockURLProtocol.reset()
         let vault = InMemoryRecoveryVaultStore()
