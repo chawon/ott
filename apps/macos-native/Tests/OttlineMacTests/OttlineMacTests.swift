@@ -552,3 +552,97 @@ final class OttlineMacTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Mac reinstall & device-change recovery (#237)
+
+fileprivate final class MacRecoveryNullProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+extension OttlineMacTests {
+    private func launchMacInstall(
+        vault: RecoveryVaultStore,
+        seed: (UserDefaults) -> Void = { _ in }
+    ) -> (repo: OttlineRepository, prefs: AppPreferences, cleanUp: () -> Void) {
+        let suite = "ottline.mac.recovery.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        seed(defaults)
+        let dbPath = FileManager.default.temporaryDirectory.appendingPathComponent("mac_recovery_\(UUID().uuidString).db").path
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: "app.ottline.mac.recovery.\(UUID().uuidString)",
+            vault: vault
+        )
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacRecoveryNullProtocol.self]
+        let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
+        let repo = OttlineRepository(db: OttlineDatabase(path: dbPath), prefs: prefs, api: api)
+        return (repo, prefs, {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(atPath: dbPath)
+        })
+    }
+
+    func testMacReinstallRecoveryEvidenceAndVaultBoundaries() throws {
+        // 1. A pre-2.0.4 Mac container that already synced this account is the same Mac: backfill the vault
+        let updatedVault = InMemoryRecoveryVaultStore()
+        let updated = launchMacInstall(vault: updatedVault) { d in
+            d.set("u-mac", forKey: "ottline.v2.user_id")
+            d.set("d-mac", forKey: "ottline.v2.device_id")
+            d.set("MACCODE1", forKey: "ottline.v2.pairing_code")
+            d.set("2026-12-01T00:00:00Z", forKey: "ottline.v2.last_sync_since")
+        }
+        defer { updated.cleanUp() }
+        XCTAssertEqual(updated.prefs.snapshot.userId, "u-mac")
+        XCTAssertEqual(updated.prefs.snapshot.deviceId, "d-mac")
+        XCTAssertEqual(updatedVault.storedDeviceLocal?.deviceId, "d-mac")
+        XCTAssertEqual(updatedVault.storedAccountCloud?.userId, "u-mac")
+        XCTAssertEqual(updatedVault.storedAccountCloud?.pairingCode, "MACCODE1")
+        XCTAssertNil(updated.repo.recoveryPrompt)
+
+        // 2. After 2.0.4 the vault is required: settings copied to another Mac are quarantined, never reused
+        let otherMacVault = InMemoryRecoveryVaultStore()
+        let migrated = launchMacInstall(vault: otherMacVault) { d in
+            d.set("u-mac", forKey: "ottline.v2.user_id")
+            d.set("d-mac", forKey: "ottline.v2.device_id")
+            d.set("MACCODE1", forKey: "ottline.v2.pairing_code")
+            d.set(true, forKey: "ottline.v2.vault_backfill_completed_v1")
+        }
+        defer { migrated.cleanUp() }
+        XCTAssertNil(migrated.prefs.snapshot.userId)
+        XCTAssertNil(migrated.prefs.snapshot.deviceId)
+        XCTAssertEqual(migrated.repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(migrated.repo.recoveryPrompt?.candidateUserId, "u-mac")
+        XCTAssertTrue(migrated.repo.isBlockingAnonymousRegistration)
+
+        // 3. Container wiped and app reinstalled on the same Mac: silent restore + full pull pending
+        let sameMacVault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-mac", deviceId: "d-mac", pairingCode: "MACCODE1")
+        )
+        let reinstalled = launchMacInstall(vault: sameMacVault)
+        defer { reinstalled.cleanUp() }
+        XCTAssertEqual(reinstalled.prefs.snapshot.userId, "u-mac")
+        XCTAssertEqual(reinstalled.prefs.snapshot.deviceId, "d-mac")
+        XCTAssertTrue(reinstalled.prefs.snapshot.pendingFullPull)
+        XCTAssertNil(reinstalled.repo.recoveryPrompt)
+
+        // 4. Unsigned builds without keychain access keep the existing local-only behavior
+        let unavailable = launchMacInstall(vault: InMemoryRecoveryVaultStore(isAvailable: false)) { d in
+            d.set("u-local", forKey: "ottline.v2.user_id")
+            d.set("d-local", forKey: "ottline.v2.device_id")
+        }
+        defer { unavailable.cleanUp() }
+        XCTAssertEqual(unavailable.prefs.snapshot.userId, "u-local")
+        XCTAssertTrue(unavailable.repo.isVaultUnavailable)
+        XCTAssertNil(unavailable.repo.recoveryPrompt)
+    }
+}

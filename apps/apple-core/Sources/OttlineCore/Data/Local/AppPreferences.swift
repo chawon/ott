@@ -35,6 +35,28 @@ public struct PreferencesSnapshot: Equatable, Sendable {
     public var homeSelectedMonth: String
     public var legacyMigrationCompleted: Bool
 
+    // MARK: Reinstall / device-change recovery state (#237)
+    /// Set by 'Reset local data' so the same install never silently restores the session again.
+    public var localResetSuppressed: Bool
+    /// Cloud account the user chose 'Start fresh' for on this install.
+    public var dismissedCloudUserId: String?
+    /// A `since = null` full pull with a valid `serverTime` must complete before incremental sync resumes.
+    public var pendingFullPull: Bool
+    /// A recovery/reconnect pair already issued a deviceId; finish push + full pull before reporting success.
+    public var reconnectSyncPending: Bool
+    /// The device vault could not be read; block anonymous registration and vault writes until readable.
+    public var vaultReadDeferred: Bool
+    /// The vault has been written at least once by 2.0.4+ on this install.
+    public var vaultBackfillCompleted: Bool
+    /// The server rejected this device (401/403); sync is halted until the user reconnects.
+    public var authRevokedUserId: String?
+    public var authRevokedPairingCode: String?
+    /// Account that owns the pending outbox edits; edits are only pushed to this account.
+    public var outboxOwnerUserId: String?
+    /// Account found in transferred (unverified) settings; offered once via the new-device prompt.
+    public var recoveryCandidateUserId: String?
+    public var recoveryCandidatePairingCode: String?
+
     public var isProfileComplete: Bool {
         let trimmed = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return !trimmed.isEmpty && personaKey != nil
@@ -62,7 +84,18 @@ public struct PreferencesSnapshot: Equatable, Sendable {
         eveningReminderMinute: Int = 0,
         macosMenuBarEnabled: Bool = true,
         homeSelectedMonth: String = RecordDate.monthKey(nil),
-        legacyMigrationCompleted: Bool = false
+        legacyMigrationCompleted: Bool = false,
+        localResetSuppressed: Bool = false,
+        dismissedCloudUserId: String? = nil,
+        pendingFullPull: Bool = false,
+        reconnectSyncPending: Bool = false,
+        vaultReadDeferred: Bool = false,
+        vaultBackfillCompleted: Bool = false,
+        authRevokedUserId: String? = nil,
+        authRevokedPairingCode: String? = nil,
+        outboxOwnerUserId: String? = nil,
+        recoveryCandidateUserId: String? = nil,
+        recoveryCandidatePairingCode: String? = nil
     ) {
         self.userId = userId
         self.deviceId = deviceId
@@ -86,6 +119,17 @@ public struct PreferencesSnapshot: Equatable, Sendable {
         self.macosMenuBarEnabled = macosMenuBarEnabled
         self.homeSelectedMonth = homeSelectedMonth
         self.legacyMigrationCompleted = legacyMigrationCompleted
+        self.localResetSuppressed = localResetSuppressed
+        self.dismissedCloudUserId = dismissedCloudUserId
+        self.pendingFullPull = pendingFullPull
+        self.reconnectSyncPending = reconnectSyncPending
+        self.vaultReadDeferred = vaultReadDeferred
+        self.vaultBackfillCompleted = vaultBackfillCompleted
+        self.authRevokedUserId = authRevokedUserId
+        self.authRevokedPairingCode = authRevokedPairingCode
+        self.outboxOwnerUserId = outboxOwnerUserId
+        self.recoveryCandidateUserId = recoveryCandidateUserId
+        self.recoveryCandidatePairingCode = recoveryCandidatePairingCode
     }
 }
 
@@ -188,9 +232,28 @@ public final class AppPreferences: ObservableObject {
     public static let sharedExtensionQueueKey = "ottline.v2.pending_shared_logs"
     public static let sharedExtensionPendingUrlKey = "ottline.v2.pending_shared_url"
 
+    public static let productionKeychainService = "app.ottline.v2.auth"
+
+    private enum RecoveryKey {
+        static let localResetSuppressed = "ottline.v2.local_reset_suppressed"
+        static let dismissedCloudUserId = "ottline.v2.dismissed_cloud_user_id"
+        static let pendingFullPull = "ottline.v2.sync_force_full_pull"
+        static let reconnectSyncPending = "ottline.v2.reconnect_sync_pending"
+        static let vaultReadDeferred = "ottline.v2.vault_read_deferred"
+        static let vaultBackfillCompleted = "ottline.v2.vault_backfill_completed_v1"
+        static let authRevokedUserId = "ottline.v2.auth_revoked_user_id"
+        static let authRevokedPairingCode = "ottline.v2.auth_revoked_pairing_code"
+        static let outboxOwnerUserId = "ottline.v2.outbox_owner_user_id"
+        static let recoveryCandidateUserId = "ottline.v2.recovery_candidate_user_id"
+        static let recoveryCandidatePairingCode = "ottline.v2.recovery_candidate_pairing_code"
+    }
+
     private let defaults: UserDefaults
     private let groupDefaults: UserDefaults?
     private let keychainService: String
+    /// Two-tier recovery vault (`device_local` + `account_cloud`).
+    public let vault: RecoveryVaultStore
+    public var keychainServiceName: String { keychainService }
     public let sessionId: String = UUID().uuidString.lowercased()
 
     private let stateLock = NSLock()
@@ -231,11 +294,16 @@ public final class AppPreferences: ObservableObject {
     public init(
         defaults: UserDefaults = .standard,
         groupDefaults: UserDefaults? = AppPreferences.defaultGroupDefaults,
-        keychainService: String = "app.ottline.v2.auth"
+        keychainService: String = AppPreferences.productionKeychainService,
+        vault: RecoveryVaultStore? = nil
     ) {
         self.defaults = defaults
         self.groupDefaults = groupDefaults
         self.keychainService = keychainService
+        // Custom keychain services are test sandboxes: never touch the host keychain vault unless injected.
+        self.vault = vault ?? (keychainService == Self.productionKeychainService
+            ? SystemKeychainVaultStore()
+            : InMemoryRecoveryVaultStore(isAvailable: false))
         let initial = Self.loadSnapshot(
             defaults: defaults,
             groupDefaults: groupDefaults,
@@ -258,14 +326,12 @@ public final class AppPreferences: ObservableObject {
         keychainService: String,
         sessionId: String
     ) -> PreferencesSnapshot {
-        let userId = readKeychain(service: keychainService, key: "user_id")
-            ?? defaults.string(forKey: "ottline.v2.user_id")
+        // Keychain vaults are reconciled by OttlineRepository (same-device evidence vs transferred defaults).
+        let userId = defaults.string(forKey: "ottline.v2.user_id")
             ?? groupDefaults?.string(forKey: "ottline.v2.user_id")
-        let deviceId = readKeychain(service: keychainService, key: "device_id")
-            ?? defaults.string(forKey: "ottline.v2.device_id")
+        let deviceId = defaults.string(forKey: "ottline.v2.device_id")
             ?? groupDefaults?.string(forKey: "ottline.v2.device_id")
-        let pairingCode = readKeychain(service: keychainService, key: "pairing_code")
-            ?? defaults.string(forKey: "ottline.v2.pairing_code")
+        let pairingCode = defaults.string(forKey: "ottline.v2.pairing_code")
 
         var clientId = readKeychain(service: keychainService, key: "analytics_client_id")
             ?? defaults.string(forKey: "ottline.v2.analytics_client_id")
@@ -320,8 +386,24 @@ public final class AppPreferences: ObservableObject {
             eveningReminderMinute: min(max(eveningMinute, 0), 59),
             macosMenuBarEnabled: macosMenuBar,
             homeSelectedMonth: defaults.string(forKey: "ottline.v2.home_selected_month") ?? RecordDate.monthKey(nil),
-            legacyMigrationCompleted: defaults.bool(forKey: "ottline.v2.legacy_migration_completed")
+            legacyMigrationCompleted: defaults.bool(forKey: "ottline.v2.legacy_migration_completed"),
+            localResetSuppressed: defaults.bool(forKey: RecoveryKey.localResetSuppressed),
+            dismissedCloudUserId: nonEmpty(defaults.string(forKey: RecoveryKey.dismissedCloudUserId)),
+            pendingFullPull: defaults.bool(forKey: RecoveryKey.pendingFullPull),
+            reconnectSyncPending: defaults.bool(forKey: RecoveryKey.reconnectSyncPending),
+            vaultReadDeferred: defaults.bool(forKey: RecoveryKey.vaultReadDeferred),
+            vaultBackfillCompleted: defaults.bool(forKey: RecoveryKey.vaultBackfillCompleted),
+            authRevokedUserId: nonEmpty(defaults.string(forKey: RecoveryKey.authRevokedUserId)),
+            authRevokedPairingCode: nonEmpty(defaults.string(forKey: RecoveryKey.authRevokedPairingCode)),
+            outboxOwnerUserId: nonEmpty(defaults.string(forKey: RecoveryKey.outboxOwnerUserId)),
+            recoveryCandidateUserId: nonEmpty(defaults.string(forKey: RecoveryKey.recoveryCandidateUserId)),
+            recoveryCandidatePairingCode: nonEmpty(defaults.string(forKey: RecoveryKey.recoveryCandidatePairingCode))
         )
+    }
+
+    private static func nonEmpty(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 
     private func reload() {
@@ -341,23 +423,28 @@ public final class AppPreferences: ObservableObject {
         }
     }
 
+    /// Activates a verified session and mirrors it into the recovery vaults.
+    /// - Parameter allowCloudOverwriteForDifferentUser: only explicit user pairing may replace another
+    ///   account's `account_cloud` key (a fresh anonymous account never overwrites it).
     public func saveAuth(
         userId: String,
         deviceId: String,
         pairingCode: String?,
         nickname: String? = nil,
-        personaKey: PersonaKey? = nil
+        personaKey: PersonaKey? = nil,
+        allowCloudOverwriteForDifferentUser: Bool = false
     ) {
         defaults.set(userId, forKey: "ottline.v2.user_id")
         defaults.set(deviceId, forKey: "ottline.v2.device_id")
         groupDefaults?.set(userId, forKey: "ottline.v2.user_id")
         groupDefaults?.set(deviceId, forKey: "ottline.v2.device_id")
-        Self.writeKeychain(service: keychainService, key: "user_id", value: userId)
-        Self.writeKeychain(service: keychainService, key: "device_id", value: deviceId)
 
-        if let code = pairingCode, !code.isEmpty {
+        let trimmedCode = pairingCode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedCode: String? = (trimmedCode?.isEmpty == false)
+            ? trimmedCode
+            : Self.nonEmpty(defaults.string(forKey: "ottline.v2.pairing_code"))
+        if let code = trimmedCode, !code.isEmpty {
             defaults.set(code, forKey: "ottline.v2.pairing_code")
-            Self.writeKeychain(service: keychainService, key: "pairing_code", value: code)
         }
         if let nick = nickname {
             defaults.set(nick, forKey: "ottline.v2.nickname")
@@ -365,7 +452,40 @@ public final class AppPreferences: ObservableObject {
         if let pk = personaKey {
             defaults.set(pk.rawValue, forKey: "ottline.v2.persona_key")
         }
+        defaults.set(false, forKey: RecoveryKey.localResetSuppressed)
+        defaults.set(false, forKey: RecoveryKey.vaultReadDeferred)
+        defaults.removeObject(forKey: RecoveryKey.authRevokedUserId)
+        defaults.removeObject(forKey: RecoveryKey.authRevokedPairingCode)
+        defaults.removeObject(forKey: RecoveryKey.recoveryCandidateUserId)
+        defaults.removeObject(forKey: RecoveryKey.recoveryCandidatePairingCode)
+        defaults.set(true, forKey: RecoveryKey.vaultBackfillCompleted)
+
+        writeVaults(
+            userId: userId,
+            deviceId: deviceId,
+            pairingCode: resolvedCode,
+            allowCloudOverwriteForDifferentUser: allowCloudOverwriteForDifferentUser
+        )
         reload()
+    }
+
+    private func writeVaults(userId: String, deviceId: String, pairingCode: String?, allowCloudOverwriteForDifferentUser: Bool) {
+        vault.writeDeviceLocal(DeviceLocalVaultPayload(userId: userId, deviceId: deviceId, pairingCode: pairingCode))
+        vault.writeLegacyIosCredentials(service: keychainService, userId: userId, deviceId: deviceId, pairingCode: pairingCode)
+        guard let code = pairingCode, !code.isEmpty else { return }
+        let mayWrite: Bool = {
+            switch vault.probeAccountCloud() {
+            case .notFound:
+                return true
+            case .found(let existing):
+                return existing.userId.caseInsensitiveCompare(userId) == .orderedSame || allowCloudOverwriteForDifferentUser
+            case .unavailable, .temporarilyUnreadable:
+                return false
+            }
+        }()
+        if mayWrite {
+            vault.writeAccountCloud(AccountCloudVaultPayload(userId: userId, pairingCode: code))
+        }
     }
 
     public func saveProfile(nickname: String?, personaKey: PersonaKey?) {
@@ -383,26 +503,167 @@ public final class AppPreferences: ObservableObject {
         reload()
     }
 
+    /// Clears the active session (defaults + this-device vault). `account_cloud` is preserved.
     public func clearAccountSession() {
+        removeSessionKeys(includeProfile: true)
+        vault.deleteDeviceLocal()
+        vault.deleteLegacyIosCredentials(service: keychainService)
+        clearRecoveryProgressKeys()
+        finishSessionReset()
+    }
+
+    /// 'Reset local data': clears this device only and suppresses silent restore on this install.
+    /// The cloud key used by the user's other Apple devices is never touched.
+    public func performLocalDeviceReset() {
+        removeSessionKeys(includeProfile: true)
+        vault.deleteDeviceLocal()
+        vault.deleteLegacyIosCredentials(service: keychainService)
+        clearRecoveryProgressKeys()
+        defaults.set(true, forKey: RecoveryKey.localResetSuppressed)
+        finishSessionReset()
+    }
+
+    /// Called only after `DELETE /api/auth/account` returned 2xx for `deletedUserId`.
+    public func purgeConfirmedDeletedAccount(deletedUserId: String) {
+        removeSessionKeys(includeProfile: true)
+        vault.deleteDeviceLocal()
+        vault.deleteLegacyIosCredentials(service: keychainService)
+        if case .found(let cloud) = vault.probeAccountCloud(),
+           cloud.userId.caseInsensitiveCompare(deletedUserId) == .orderedSame {
+            vault.deleteAccountCloud()
+        }
+        clearRecoveryProgressKeys()
+        defaults.set(false, forKey: RecoveryKey.localResetSuppressed)
+        defaults.removeObject(forKey: RecoveryKey.dismissedCloudUserId)
+        finishSessionReset()
+    }
+
+    /// Session values that arrived via backup/device transfer without same-device evidence.
+    /// They are dropped without touching any vault or setting the reset suppression flag.
+    public func quarantineUnverifiedTransferredSession() {
+        removeSessionKeys(includeProfile: true)
+        defaults.removeObject(forKey: RecoveryKey.pendingFullPull)
+        defaults.removeObject(forKey: RecoveryKey.reconnectSyncPending)
+        defaults.removeObject(forKey: RecoveryKey.outboxOwnerUserId)
+        defaults.removeObject(forKey: RecoveryKey.vaultBackfillCompleted)
+        finishSessionReset()
+    }
+
+    /// The server rejected this device. Stop using its credentials, keep local records/outbox and the cloud key.
+    public func markAuthRevoked(userId: String?, pairingCode: String?) {
         defaults.removeObject(forKey: "ottline.v2.user_id")
         defaults.removeObject(forKey: "ottline.v2.device_id")
         defaults.removeObject(forKey: "ottline.v2.pairing_code")
         groupDefaults?.removeObject(forKey: "ottline.v2.user_id")
         groupDefaults?.removeObject(forKey: "ottline.v2.device_id")
-        defaults.removeObject(forKey: "ottline.v2.nickname")
-        defaults.removeObject(forKey: "ottline.v2.persona_key")
+        defaults.removeObject(forKey: "ottline.v2.last_sync_since")
+        defaults.removeObject(forKey: "ottline.v2.last_sync_user_id")
+        vault.deleteDeviceLocal()
+        vault.deleteLegacyIosCredentials(service: keychainService)
+        defaults.removeObject(forKey: RecoveryKey.reconnectSyncPending)
+        if let uid = Self.nonEmpty(userId) {
+            defaults.set(uid, forKey: RecoveryKey.authRevokedUserId)
+        }
+        if let code = Self.nonEmpty(pairingCode) {
+            defaults.set(code, forKey: RecoveryKey.authRevokedPairingCode)
+        }
+        reload()
+    }
+
+    public func setPendingFullPull(_ value: Bool) {
+        defaults.set(value, forKey: RecoveryKey.pendingFullPull)
+        reload()
+    }
+
+    public func setReconnectSyncPending(_ value: Bool) {
+        defaults.set(value, forKey: RecoveryKey.reconnectSyncPending)
+        reload()
+    }
+
+    public func setVaultReadDeferred(_ value: Bool) {
+        defaults.set(value, forKey: RecoveryKey.vaultReadDeferred)
+        reload()
+    }
+
+    public func setDismissedCloudUserId(_ userId: String?) {
+        if let uid = Self.nonEmpty(userId) {
+            defaults.set(uid, forKey: RecoveryKey.dismissedCloudUserId)
+        } else {
+            defaults.removeObject(forKey: RecoveryKey.dismissedCloudUserId)
+        }
+        reload()
+    }
+
+    public func setOutboxOwnerUserId(_ userId: String?) {
+        if let uid = Self.nonEmpty(userId) {
+            defaults.set(uid, forKey: RecoveryKey.outboxOwnerUserId)
+        } else {
+            defaults.removeObject(forKey: RecoveryKey.outboxOwnerUserId)
+        }
+        reload()
+    }
+
+    public func setVaultBackfillCompleted(_ value: Bool) {
+        defaults.set(value, forKey: RecoveryKey.vaultBackfillCompleted)
+        reload()
+    }
+
+    public func setRecoveryCandidate(userId: String?, pairingCode: String?) {
+        if let uid = Self.nonEmpty(userId) {
+            defaults.set(uid, forKey: RecoveryKey.recoveryCandidateUserId)
+        } else {
+            defaults.removeObject(forKey: RecoveryKey.recoveryCandidateUserId)
+        }
+        if let code = Self.nonEmpty(pairingCode), Self.nonEmpty(userId) != nil {
+            defaults.set(code, forKey: RecoveryKey.recoveryCandidatePairingCode)
+        } else {
+            defaults.removeObject(forKey: RecoveryKey.recoveryCandidatePairingCode)
+        }
+        reload()
+    }
+
+    /// Mirrors the active session into the vaults (update backfill) without changing defaults.
+    public func backfillVaultsFromActiveSession() {
+        let snap = snapshot
+        guard let uid = snap.userId, !uid.isEmpty, let did = snap.deviceId, !did.isEmpty else { return }
+        writeVaults(userId: uid, deviceId: did, pairingCode: snap.pairingCode, allowCloudOverwriteForDifferentUser: false)
+        defaults.set(true, forKey: RecoveryKey.vaultBackfillCompleted)
+        reload()
+    }
+
+    private func removeSessionKeys(includeProfile: Bool) {
+        defaults.removeObject(forKey: "ottline.v2.user_id")
+        defaults.removeObject(forKey: "ottline.v2.device_id")
+        defaults.removeObject(forKey: "ottline.v2.pairing_code")
+        groupDefaults?.removeObject(forKey: "ottline.v2.user_id")
+        groupDefaults?.removeObject(forKey: "ottline.v2.device_id")
+        if includeProfile {
+            defaults.removeObject(forKey: "ottline.v2.nickname")
+            defaults.removeObject(forKey: "ottline.v2.persona_key")
+        }
         defaults.removeObject(forKey: "ottline.v2.last_sync_since")
         defaults.removeObject(forKey: "ottline.v2.last_sync_user_id")
         defaults.set(false, forKey: "ottline.v2.single_device_reminder_shown")
         defaults.removeObject(forKey: Self.pendingRecommendationRequestsKey)
+    }
+
+    private func clearRecoveryProgressKeys() {
+        defaults.removeObject(forKey: RecoveryKey.pendingFullPull)
+        defaults.removeObject(forKey: RecoveryKey.reconnectSyncPending)
+        defaults.removeObject(forKey: RecoveryKey.vaultReadDeferred)
+        defaults.removeObject(forKey: RecoveryKey.authRevokedUserId)
+        defaults.removeObject(forKey: RecoveryKey.authRevokedPairingCode)
+        defaults.removeObject(forKey: RecoveryKey.outboxOwnerUserId)
+        defaults.removeObject(forKey: RecoveryKey.recoveryCandidateUserId)
+        defaults.removeObject(forKey: RecoveryKey.recoveryCandidatePairingCode)
+    }
+
+    private func finishSessionReset() {
         let dismissedChanged: Bool = stateLock.withLock {
             let prev = _activationDismissedInSession
             _activationDismissedInSession = false
             return prev != false
         }
-        Self.deleteKeychain(service: keychainService, key: "user_id")
-        Self.deleteKeychain(service: keychainService, key: "device_id")
-        Self.deleteKeychain(service: keychainService, key: "pairing_code")
         reload()
         if dismissedChanged {
             publishChange()

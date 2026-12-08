@@ -17,6 +17,18 @@ public struct MacRootSpreadView: View {
         self.appState = appState
     }
 
+    private var recoveryPromptBinding: Binding<RecoveryPromptState?> {
+        Binding(
+            get: { repository.recoveryPrompt },
+            set: { next in
+                // Escape is only allowed for the revoked-device sheet; it means "Not now".
+                if next == nil, repository.recoveryPrompt?.source == .authRevoked {
+                    repository.startFreshFromRecoveryPrompt()
+                }
+            }
+        )
+    }
+
     public var body: some View {
         let snap = repository.prefs.snapshot
         let isDark: Bool = {
@@ -142,6 +154,9 @@ public struct MacRootSpreadView: View {
         .onChange(of: appState.overlayStack.isEmpty) { _, isEmpty in
             if !isEmpty && showSplash { showSplash = false }
         }
+        .onChange(of: repository.recoveryPrompt?.id) { _, next in
+            if next != nil && showSplash { showSplash = false }
+        }
         .environment(\.ottlinePalette, palette)
         .environment(\.appLocale, snap.locale)
         .environment(\.openOttlineOverlay) { target in
@@ -183,6 +198,38 @@ public struct MacRootSpreadView: View {
                         .environment(\.ottlinePalette, palette)
                         .environment(\.appLocale, snap.locale)
                         .preferredColorScheme(preferredScheme)
+                }
+        }
+        .background {
+            Color.clear
+                .sheet(item: recoveryPromptBinding) { prompt in
+                    RecoveryPromptSheet(
+                        state: prompt,
+                        onConfirm: {
+                            Task { @MainActor in
+                                if await repository.confirmRecoveryPrompt() {
+                                    appState.handoffBannerIsSuccess = true
+                                    appState.handoffBannerMessage = OttlineStrings.tr(
+                                        "이전 기록을 불러왔어요.",
+                                        "Restored your timeline.",
+                                        locale: repository.prefs.snapshot.locale
+                                    )
+                                }
+                            }
+                        },
+                        onStartFresh: { repository.startFreshFromRecoveryPrompt() },
+                        onOpenManualLink: {
+                            repository.dismissRecoveryPromptForManualLink()
+                            appState.overlayStack.removeAll()
+                            appState.autoExpandPairing = true
+                            appState.activeTab = .mySpace
+                        }
+                    )
+                    .frame(width: 520, height: 460)
+                    .environment(\.ottlinePalette, palette)
+                    .environment(\.appLocale, snap.locale)
+                    .preferredColorScheme(preferredScheme)
+                    .interactiveDismissDisabled(prompt.source == .cloudNewDevice || prompt.isBusy)
                 }
         }
         .onChange(of: scenePhase) { _, nextPhase in
@@ -570,6 +617,18 @@ public struct MacHomeSpreadView: View {
                         syncState: repository.syncState,
                         outboxCount: repository.outboxCount,
                         onRetryTap: { repository.triggerSyncAsync() }
+                    )
+                }
+
+                if repository.shouldShowSingleDeviceRecoveryReminder {
+                    SingleDeviceRecoveryCardBanner(
+                        onOpen: {
+                            repository.dismissSingleDeviceRecoveryReminder()
+                            appState.overlayStack.removeAll()
+                            appState.autoExpandPairing = true
+                            appState.activeTab = .mySpace
+                        },
+                        onDismiss: { repository.dismissSingleDeviceRecoveryReminder() }
                     )
                 }
 

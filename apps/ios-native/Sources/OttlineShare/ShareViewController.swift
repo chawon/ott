@@ -13,7 +13,9 @@ public final class ShareViewController: UIViewController {
         let groupDefaults = UserDefaults(suiteName: AppPreferences.appGroupId)
         let prefs = AppPreferences(
             defaults: groupDefaults ?? .standard,
-            groupDefaults: groupDefaults
+            groupDefaults: groupDefaults,
+            // The extension only reads the shared session; recovery vaults belong to the main app.
+            vault: InMemoryRecoveryVaultStore(isAvailable: false)
         )
         let api = OttlineApiClient(prefs: prefs)
 

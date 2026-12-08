@@ -178,6 +178,24 @@ public final class OttlineApiClient: @unchecked Sendable {
         return try await send(req, as: PairDeviceResponse.self, checkAuthRevocation: false)
     }
 
+    /// Recovery/reconnect pairing: `{ code }` only. Never sends `oldUserId` or identity headers,
+    /// so the server issues a new deviceId without merging any existing account (#237).
+    public func pairWithoutMerge(code: String) async throws -> PairDeviceResponse {
+        let payload = PairWithCodeRequest(
+            code: code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            oldUserId: nil
+        )
+        let body = try JSONEncoder().encode(payload)
+        let req = try makeRequest(
+            path: "/auth/pair",
+            method: "POST",
+            bodyData: body,
+            requireAuth: false,
+            includeIdentityHeaders: false
+        )
+        return try await send(req, as: PairDeviceResponse.self, checkAuthRevocation: false)
+    }
+
     public func getDevices() async throws -> [DeviceItem] {
         let req = try makeRequest(path: "/auth/devices", requireAuth: true)
         return try await send(req, as: [DeviceItem].self)
@@ -477,9 +495,13 @@ public final class OttlineApiClient: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw ApiError(statusCode: 0, code: "network_error", message: "Non-HTTP response")
         }
-        if (http.statusCode == 401 || http.statusCode == 403),
-           req.value(forHTTPHeaderField: "X-User-Id") != nil {
-            onAuthRevoked?()
+        if (http.statusCode == 401 || http.statusCode == 403), !Task.isCancelled,
+           let userId = req.value(forHTTPHeaderField: "X-User-Id"),
+           let deviceId = req.value(forHTTPHeaderField: "X-Device-Id") {
+            let current = prefs.snapshot
+            if current.userId == userId, current.deviceId == deviceId {
+                onAuthRevoked?()
+            }
         }
         if http.statusCode == 200 || http.statusCode == 202 || http.statusCode == 429,
            let decoded = try? JSONDecoder().decode(RecommendationState.self, from: data) {

@@ -22,6 +22,45 @@ public struct SyncState: Equatable, Sendable {
     }
 }
 
+// MARK: - Reinstall / Device-Change Recovery Prompt (#237)
+
+public enum RecoveryPromptSource: String, Equatable, Sendable {
+    /// A cloud recovery key (or transferred settings) was found on a device without a verified session.
+    case cloudNewDevice
+    /// The server rejected this device (unlinked while the app was away). Sync is halted.
+    case authRevoked
+}
+
+public enum RecoveryPromptErrorKind: String, Equatable, Sendable {
+    case network
+    case invalidCode
+}
+
+public struct RecoveryPromptState: Equatable, Identifiable, Sendable {
+    public var source: RecoveryPromptSource
+    public var candidateUserId: String?
+    public var pairingCode: String?
+    public var isBusy: Bool
+    public var errorKind: RecoveryPromptErrorKind?
+
+    public var id: String { "\(source.rawValue):\(candidateUserId ?? "-")" }
+    public var hasPairingCode: Bool { !(pairingCode ?? "").isEmpty }
+
+    public init(
+        source: RecoveryPromptSource,
+        candidateUserId: String?,
+        pairingCode: String?,
+        isBusy: Bool = false,
+        errorKind: RecoveryPromptErrorKind? = nil
+    ) {
+        self.source = source
+        self.candidateUserId = candidateUserId
+        self.pairingCode = pairingCode
+        self.isBusy = isBusy
+        self.errorKind = errorKind
+    }
+}
+
 public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     public let db: OttlineDatabase
     public let prefs: AppPreferences
@@ -33,6 +72,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     private var _outboxCount: Int = 0
     private var _bookClassifications: [String: BookClassificationItemDto] = [:]
     private var _syncState: SyncState = SyncState()
+    private var _recoveryPrompt: RecoveryPromptState?
+    private var _isVaultUnavailable: Bool = false
+    private var _shouldShowSingleDeviceRecoveryReminder: Bool = false
+    private var singleDeviceCheckDone: Bool = false
     private var pendingChangeNotify: Bool = false
 
     public var logs: [WatchLog] { stateLock.withLock { _logs } }
@@ -40,6 +83,14 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     public var outboxCount: Int { stateLock.withLock { _outboxCount } }
     public var bookClassifications: [String: BookClassificationItemDto] { stateLock.withLock { _bookClassifications } }
     public var syncState: SyncState { stateLock.withLock { _syncState } }
+    /// One-time recovery confirmation to present (new Apple device, transferred settings, or revoked device).
+    public var recoveryPrompt: RecoveryPromptState? { stateLock.withLock { _recoveryPrompt } }
+    /// The OS keychain vault cannot be used here (unsigned build, missing entitlement).
+    public var isVaultUnavailable: Bool { stateLock.withLock { _isVaultUnavailable } }
+    /// This device was unlinked by the server; local records are kept until the user reconnects.
+    public var isAuthRevokedPendingReconnect: Bool { !(prefs.snapshot.authRevokedUserId ?? "").isEmpty }
+    /// Show the one-time recovery card reminder (single linked device only).
+    public var shouldShowSingleDeviceRecoveryReminder: Bool { stateLock.withLock { _shouldShowSingleDeviceRecoveryReminder } }
 
     private let syncLock = NSLock()
     private var isSyncingFlag = false
@@ -87,6 +138,9 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         // Seamless v1 -> v2 migration on first startup
         LegacyIosMigrator.runMigrationIfNeeded(prefs: prefs, db: db)
 
+        // Same-device reinstall restore, update backfill, and new-device / transferred-settings detection (#237)
+        reconcileStartupRecoveryState()
+
         self.api.onAuthRevoked = { [weak self] in
             self?.handleServerDeviceUnlinked()
         }
@@ -113,6 +167,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     public func initializeSessionAndSync() {
         Task {
+            resolveDeferredVaultIfReadable()
             _ = await drainSharedExtensionQueue()
             if !appOpenTracked {
                 appOpenTracked = true
@@ -120,7 +175,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
             if !(prefs.snapshot.userId ?? "").isEmpty && !(prefs.snapshot.deviceId ?? "").isEmpty {
                 _ = await syncOutbox()
-            } else if db.outboxCount() > 0 {
+                await refreshRecoveryHealthIfNeeded()
+            } else if db.outboxCount() > 0 && !isBlockingAnonymousRegistration {
                 _ = try? await ensureAuthenticated()
                 _ = await syncOutbox()
             }
@@ -164,6 +220,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         if let uid = cur.userId, !uid.isEmpty, let did = cur.deviceId, !did.isEmpty {
             return cur
         }
+        // Never create an orphan anonymous account while a recovery decision or vault read is pending.
+        if isBlockingAnonymousRegistration {
+            throw ApiError(statusCode: 0, code: "recovery_pending", message: "Recovery decision pending")
+        }
         let resp = try await api.createAnonymousSession(deviceName: Self.deviceDisplayName())
         prefs.saveAuth(
             userId: resp.userId,
@@ -186,33 +246,55 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     }
 
     public func pairWithCode(_ code: String) async throws -> PairDeviceResponse {
-        if (prefs.snapshot.userId ?? "").isEmpty && (!db.getActiveLogs().isEmpty || db.outboxCount() > 0) {
+        let revokedUserId = prefs.snapshot.authRevokedUserId
+        if revokedUserId == nil,
+           (prefs.snapshot.userId ?? "").isEmpty,
+           !isBlockingAnonymousRegistration,
+           (!db.getActiveLogs().isEmpty || db.outboxCount() > 0) {
             _ = try? await ensureAuthenticated()
         }
-        let oldUserId = prefs.snapshot.userId
+        let oldUserId = prefs.snapshot.userId ?? revokedUserId
         // Push any pending local outbox changes first so server can merge them safely
-        if !(oldUserId ?? "").isEmpty && db.outboxCount() > 0 {
+        if !(prefs.snapshot.userId ?? "").isEmpty && db.outboxCount() > 0 {
             _ = await syncOutbox()
         }
-        let resp = try await api.pairWithCode(code: code, deviceName: Self.deviceDisplayName())
+        // A revoked device reconnects with `{ code }` only so accounts are never merged automatically.
+        let resp = revokedUserId != nil
+            ? try await api.pairWithoutMerge(code: code)
+            : try await api.pairWithCode(code: code, deviceName: Self.deviceDisplayName())
         prefs.saveAuth(
             userId: resp.userId,
             deviceId: resp.deviceId,
             pairingCode: resp.pairingCode,
             nickname: resp.nickname,
-            personaKey: resp.personaKey
+            personaKey: resp.personaKey,
+            allowCloudOverwriteForDifferentUser: true
         )
-        if resp.userId != oldUserId {
+        let sameAccount = oldUserId.map { resp.userId.caseInsensitiveCompare($0) == .orderedSame } ?? false
+        if !sameAccount {
             prefs.setLastSyncSince(nil, userId: nil)
+            prefs.setOutboxOwnerUserId(nil)
             db.clearAllTables()
             reloadFromLocalDb()
+        } else if revokedUserId != nil {
+            prefs.setLastSyncSince(nil, userId: nil)
+            prefs.setPendingFullPull(true)
+            prefs.setReconnectSyncPending(true)
+            if db.outboxCount() > 0, prefs.snapshot.outboxOwnerUserId == nil {
+                prefs.setOutboxOwnerUserId(resp.userId)
+            }
         }
+        setRecoveryPrompt(nil)
 
         if let profile = try? await api.getProfile() {
             prefs.saveProfile(nickname: profile.nickname, personaKey: profile.personaKey)
         }
 
-        try? await pullChangesInternal(forceFullPull: true)
+        if sameAccount && revokedUserId != nil {
+            _ = await syncOutbox()
+        } else {
+            try? await pullChangesInternal(forceFullPull: true)
+        }
         reloadFromLocalDb()
 
         trackEvent("device_pair", properties: ["mergedLogsCount": String(resp.mergedLogsCount ?? 0)])
@@ -273,7 +355,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     deviceId: curDid,
                     pairingCode: code,
                     nickname: prefs.snapshot.nickname ?? handoff.nickname,
-                    personaKey: prefs.snapshot.personaKey ?? handoff.personaKey
+                    personaKey: prefs.snapshot.personaKey ?? handoff.personaKey,
+                    allowCloudOverwriteForDifferentUser: true
                 )
             }
             restoreProfileIfEmpty()
@@ -347,14 +430,17 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 )
             }
             prefs.setLastSyncSince(nil, userId: nil)
+            prefs.setOutboxOwnerUserId(nil)
             db.clearAllTables()
             prefs.saveAuth(
                 userId: uid,
                 deviceId: did,
                 pairingCode: nil,
                 nickname: handoff.nickname,
-                personaKey: handoff.personaKey
+                personaKey: handoff.personaKey,
+                allowCloudOverwriteForDifferentUser: true
             )
+            setRecoveryPrompt(nil)
             restoreProfileIfEmpty(remote: fetchedProfile)
             try? await pullChangesInternal(forceFullPull: true)
             reloadFromLocalDb()
@@ -384,12 +470,412 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         resetLocalData()
     }
 
+    /// 401/403 for the active device: halt sync without deleting local records, outbox, or the cloud key.
     private func handleServerDeviceUnlinked() {
-        db.clearAllTables()
-        prefs.clearAccountSession()
-        SpotlightIndexManager.shared.clearAll()
-        reloadFromLocalDb()
+        let snap = prefs.snapshot
+        guard let uid = snap.userId, !uid.isEmpty else { return }
+        if db.outboxCount() > 0, snap.outboxOwnerUserId == nil {
+            prefs.setOutboxOwnerUserId(uid)
+        }
+        prefs.markAuthRevoked(userId: uid, pairingCode: snap.pairingCode)
+        surfaceRevokedPromptIfNeeded()
         updateSyncState(SyncState(status: .idle))
+        trackEvent("device_recovery_prompt", properties: ["source": RecoveryPromptSource.authRevoked.rawValue])
+    }
+
+    // MARK: - 1b. Reinstall & Device-Change Recovery (#237)
+
+    private static func nonEmpty(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    private static func sameId(_ a: String?, _ b: String?) -> Bool {
+        guard let a = nonEmpty(a), let b = nonEmpty(b) else { return false }
+        return a.caseInsensitiveCompare(b) == .orderedSame
+    }
+
+    private func setRecoveryPrompt(_ next: RecoveryPromptState?) {
+        let changed: Bool = stateLock.withLock {
+            if _recoveryPrompt == next { return false }
+            _recoveryPrompt = next
+            return true
+        }
+        if changed { publishChange() }
+    }
+
+    private func setVaultUnavailable(_ value: Bool) {
+        let changed: Bool = stateLock.withLock {
+            if _isVaultUnavailable == value { return false }
+            _isVaultUnavailable = value
+            return true
+        }
+        if changed { publishChange() }
+    }
+
+    private func setShouldShowSingleDeviceReminder(_ value: Bool) {
+        let changed: Bool = stateLock.withLock {
+            if _shouldShowSingleDeviceRecoveryReminder == value { return false }
+            _shouldShowSingleDeviceRecoveryReminder = value
+            return true
+        }
+        if changed { publishChange() }
+    }
+
+    /// True while anonymous registration must not happen (vault unreadable, recovery choice pending, revoked device).
+    public var isBlockingAnonymousRegistration: Bool {
+        let snap = prefs.snapshot
+        return snap.vaultReadDeferred
+            || recoveryPrompt != nil
+            || Self.nonEmpty(snap.authRevokedUserId) != nil
+            || Self.nonEmpty(snap.recoveryCandidateUserId) != nil
+    }
+
+    /// Startup decision table (spec §3-3 invariant 2): active install → backfill; same-device reinstall → silent
+    /// restore; transferred settings or cloud key on a new device → one-time prompt; revoked device → reconnect prompt.
+    func reconcileStartupRecoveryState() {
+        let snap = prefs.snapshot
+        let activeUid = Self.nonEmpty(snap.userId)
+        let activeDid = Self.nonEmpty(snap.deviceId)
+        let hasActiveSession = activeUid != nil && activeDid != nil
+
+        switch prefs.vault.probeDeviceLocal() {
+        case .unavailable:
+            // Unsigned runners / missing entitlement: keep the existing local-only behavior.
+            setVaultUnavailable(true)
+            if !hasActiveSession {
+                surfaceRevokedPromptIfNeeded()
+            }
+
+        case .temporarilyUnreadable:
+            guard !hasActiveSession else { return }
+            if Self.nonEmpty(snap.authRevokedUserId) != nil {
+                surfaceRevokedPromptIfNeeded()
+            } else if !snap.localResetSuppressed {
+                prefs.setVaultReadDeferred(true)
+            }
+
+        case .found(let local):
+            if snap.vaultReadDeferred { prefs.setVaultReadDeferred(false) }
+            if !hasActiveSession {
+                if snap.localResetSuppressed {
+                    prefs.vault.deleteDeviceLocal()
+                } else if Self.nonEmpty(snap.authRevokedUserId) != nil {
+                    surfaceRevokedPromptIfNeeded()
+                } else {
+                    restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
+                }
+            } else if Self.sameId(local.userId, activeUid) && Self.sameId(local.deviceId, activeDid) {
+                if !snap.vaultBackfillCompleted || (Self.nonEmpty(snap.pairingCode) != nil && local.pairingCode == nil) {
+                    prefs.backfillVaultsFromActiveSession()
+                }
+            } else {
+                // The this-device vault is authoritative; settings that disagree arrived from another device.
+                prefs.quarantineUnverifiedTransferredSession()
+                db.clearAllTables()
+                restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
+            }
+
+        case .notFound:
+            if snap.vaultReadDeferred { prefs.setVaultReadDeferred(false) }
+            if let uid = activeUid, let did = activeDid {
+                let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName)
+                if hasSameDeviceUpgradeEvidence(userId: uid, deviceId: did, legacy: legacy) {
+                    // Existing install updated to 2.0.4+: backfill the vaults without touching records or IDs.
+                    let code = Self.nonEmpty(snap.pairingCode) ?? legacy?.pairingCode
+                    prefs.saveAuth(
+                        userId: uid,
+                        deviceId: did,
+                        pairingCode: code,
+                        nickname: snap.nickname,
+                        personaKey: snap.personaKey
+                    )
+                } else {
+                    // Settings restored from a backup/transfer onto another device: never reuse its deviceId.
+                    let salvagedCode = Self.nonEmpty(snap.pairingCode)
+                    let hadLocalData = !db.getActiveLogs().isEmpty || db.outboxCount() > 0
+                    prefs.quarantineUnverifiedTransferredSession()
+                    prefs.setRecoveryCandidate(userId: uid, pairingCode: salvagedCode)
+                    if hadLocalData, db.outboxCount() > 0 {
+                        prefs.setOutboxOwnerUserId(uid)
+                    }
+                    surfaceCloudPromptIfAvailable()
+                }
+            } else {
+                #if !os(macOS)
+                if !snap.localResetSuppressed,
+                   Self.nonEmpty(snap.authRevokedUserId) == nil,
+                   let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName) {
+                    // Pre-2.0.4 `ThisDeviceOnly` keychain items survived a reinstall on this iPhone/iPad.
+                    restoreSameDeviceSession(userId: legacy.userId, deviceId: legacy.deviceId, pairingCode: legacy.pairingCode)
+                    return
+                }
+                #endif
+                if Self.nonEmpty(snap.authRevokedUserId) != nil {
+                    surfaceRevokedPromptIfNeeded()
+                } else if !snap.localResetSuppressed {
+                    surfaceCloudPromptIfAvailable()
+                }
+            }
+        }
+    }
+
+    private func hasSameDeviceUpgradeEvidence(userId: String, deviceId: String, legacy: LegacyIosCredentials?) -> Bool {
+        #if os(macOS)
+        // macOS never stored credentials in the keychain before 2.0.4. A pre-2.0.4 container that already
+        // holds this account's records is treated as the same Mac; after 2.0.4 the vault is required.
+        let snap = prefs.snapshot
+        return !snap.vaultBackfillCompleted
+            && (!db.getActiveLogs().isEmpty || db.outboxCount() > 0 || Self.nonEmpty(snap.lastSyncSince) != nil)
+        #else
+        guard let legacy else { return false }
+        return Self.sameId(legacy.userId, userId) && Self.sameId(legacy.deviceId, deviceId)
+        #endif
+    }
+
+    private func restoreSameDeviceSession(userId: String, deviceId: String, pairingCode: String?) {
+        let snap = prefs.snapshot
+        prefs.saveAuth(
+            userId: userId,
+            deviceId: deviceId,
+            pairingCode: pairingCode,
+            nickname: snap.nickname,
+            personaKey: snap.personaKey
+        )
+        // Rebuild the timeline from the server: full pull with a valid serverTime before incremental sync.
+        prefs.setLastSyncSince(nil, userId: nil)
+        prefs.setPendingFullPull(true)
+        if db.outboxCount() > 0, prefs.snapshot.outboxOwnerUserId == nil {
+            prefs.setOutboxOwnerUserId(userId)
+        }
+        trackEvent("device_recovery_restore", properties: ["source": "same_device_silent"])
+    }
+
+    private func surfaceCloudPromptIfAvailable() {
+        let snap = prefs.snapshot
+        let cloud: AccountCloudVaultPayload? = {
+            switch prefs.vault.probeAccountCloud() {
+            case .found(let payload):
+                return payload
+            case .temporarilyUnreadable:
+                if Self.nonEmpty(snap.recoveryCandidateUserId) == nil {
+                    prefs.setVaultReadDeferred(true)
+                }
+                return nil
+            case .notFound, .unavailable:
+                return nil
+            }
+        }()
+
+        if let candidate = Self.nonEmpty(snap.recoveryCandidateUserId) {
+            let code = (cloud.flatMap { Self.sameId($0.userId, candidate) ? $0.pairingCode : nil })
+                ?? snap.recoveryCandidatePairingCode
+            setRecoveryPrompt(RecoveryPromptState(source: .cloudNewDevice, candidateUserId: candidate, pairingCode: code))
+            return
+        }
+        guard let cloud, !Self.sameId(snap.dismissedCloudUserId, cloud.userId) else { return }
+        setRecoveryPrompt(RecoveryPromptState(source: .cloudNewDevice, candidateUserId: cloud.userId, pairingCode: cloud.pairingCode))
+        trackEvent("device_recovery_prompt", properties: ["source": RecoveryPromptSource.cloudNewDevice.rawValue])
+    }
+
+    private func surfaceRevokedPromptIfNeeded() {
+        let snap = prefs.snapshot
+        guard let revoked = Self.nonEmpty(snap.authRevokedUserId) else { return }
+        var code = Self.nonEmpty(snap.authRevokedPairingCode)
+        if code == nil, case .found(let cloud) = prefs.vault.probeAccountCloud(), Self.sameId(cloud.userId, revoked) {
+            code = cloud.pairingCode
+        }
+        setRecoveryPrompt(RecoveryPromptState(source: .authRevoked, candidateUserId: revoked, pairingCode: code))
+    }
+
+    /// Shows the reconnect sheet again from My Space for a revoked device.
+    public func reopenAuthRevokedPrompt() {
+        surfaceRevokedPromptIfNeeded()
+    }
+
+    /// Retries a vault read that failed earlier (e.g. device locked at launch) before syncing.
+    func resolveDeferredVaultIfReadable() {
+        let snap = prefs.snapshot
+        guard snap.vaultReadDeferred else { return }
+        if Self.nonEmpty(snap.userId) != nil, Self.nonEmpty(snap.deviceId) != nil {
+            prefs.setVaultReadDeferred(false)
+            return
+        }
+        switch prefs.vault.probeDeviceLocal() {
+        case .found(let local):
+            prefs.setVaultReadDeferred(false)
+            if snap.localResetSuppressed {
+                prefs.vault.deleteDeviceLocal()
+            } else {
+                restoreSameDeviceSession(userId: local.userId, deviceId: local.deviceId, pairingCode: local.pairingCode)
+            }
+        case .notFound:
+            prefs.setVaultReadDeferred(false)
+            #if !os(macOS)
+            if !snap.localResetSuppressed,
+               let legacy = prefs.vault.probeLegacyIosCredentials(service: prefs.keychainServiceName) {
+                restoreSameDeviceSession(userId: legacy.userId, deviceId: legacy.deviceId, pairingCode: legacy.pairingCode)
+                return
+            }
+            #endif
+            if !snap.localResetSuppressed {
+                surfaceCloudPromptIfAvailable()
+            }
+        case .unavailable:
+            prefs.setVaultReadDeferred(false)
+            setVaultUnavailable(true)
+        case .temporarilyUnreadable:
+            break
+        }
+    }
+
+    /// 'Continue my timeline': pair with `{ code }` once, then finish push + full pull before reporting success.
+    @discardableResult
+    public func confirmRecoveryPrompt() async -> Bool {
+        guard var prompt = recoveryPrompt, !prompt.isBusy else { return false }
+        prompt.isBusy = true
+        prompt.errorKind = nil
+        setRecoveryPrompt(prompt)
+
+        func fail(_ kind: RecoveryPromptErrorKind) -> Bool {
+            var next = prompt
+            next.isBusy = false
+            next.errorKind = kind
+            setRecoveryPrompt(next)
+            return false
+        }
+
+        let snap = prefs.snapshot
+        let alreadyPaired = snap.reconnectSyncPending
+            && Self.nonEmpty(snap.userId) != nil
+            && Self.nonEmpty(snap.deviceId) != nil
+            && (prompt.candidateUserId == nil || Self.sameId(snap.userId, prompt.candidateUserId))
+
+        if !alreadyPaired {
+            guard let code = Self.nonEmpty(prompt.pairingCode) else { return fail(.invalidCode) }
+            do {
+                let resp = try await api.pairWithoutMerge(code: code)
+                if let candidate = prompt.candidateUserId, !Self.sameId(resp.userId, candidate) {
+                    return fail(.invalidCode)
+                }
+                let outboxOwner = prefs.snapshot.outboxOwnerUserId
+                prefs.saveAuth(
+                    userId: resp.userId,
+                    deviceId: resp.deviceId,
+                    pairingCode: resp.pairingCode,
+                    nickname: resp.nickname ?? snap.nickname,
+                    personaKey: resp.personaKey ?? snap.personaKey
+                )
+                prefs.setLastSyncSince(nil, userId: nil)
+                prefs.setPendingFullPull(true)
+                prefs.setReconnectSyncPending(true)
+                if db.outboxCount() > 0, outboxOwner == nil {
+                    prefs.setOutboxOwnerUserId(resp.userId)
+                }
+            } catch let error as ApiError where error.statusCode == 400 || error.statusCode == 404 {
+                // The code could not identify an account. Keep the cloud key and every pending edit.
+                return fail(.invalidCode)
+            } catch {
+                return fail(.network)
+            }
+        }
+
+        var ok = await syncOutbox()
+        if !ok, await waitForSyncIdle() {
+            ok = !prefs.snapshot.pendingFullPull && !prefs.snapshot.reconnectSyncPending
+        }
+        let finished = ok
+            && !prefs.snapshot.pendingFullPull
+            && !prefs.snapshot.reconnectSyncPending
+        guard finished else { return fail(.network) }
+
+        setRecoveryPrompt(nil)
+        if let profile = try? await api.getProfile() {
+            prefs.saveProfile(nickname: profile.nickname, personaKey: profile.personaKey)
+        }
+        trackEvent("device_recovery_restore", properties: ["source": prompt.source == .authRevoked ? "auth_revoked_reconnect" : "cloud_pair_confirmed"])
+        return true
+    }
+
+    /// 'Start fresh on this device' keeps the cloud key; a revoked prompt only closes for this session.
+    public func startFreshFromRecoveryPrompt() {
+        guard let prompt = recoveryPrompt, !prompt.isBusy else { return }
+        switch prompt.source {
+        case .cloudNewDevice:
+            prefs.setDismissedCloudUserId(prompt.candidateUserId)
+            if Self.nonEmpty(prefs.snapshot.recoveryCandidateUserId) != nil {
+                // Records that arrived with transferred settings belong to the other account.
+                db.clearAllTables()
+                prefs.setRecoveryCandidate(userId: nil, pairingCode: nil)
+                prefs.setOutboxOwnerUserId(nil)
+                prefs.setPendingFullPull(false)
+                prefs.setLastSyncSince(nil, userId: nil)
+                reloadFromLocalDb()
+            }
+            setRecoveryPrompt(nil)
+            if db.outboxCount() > 0 { triggerSyncAsync() }
+        case .authRevoked:
+            setRecoveryPrompt(nil)
+        }
+    }
+
+    /// Closes the prompt so the user can enter a record connection code in My space.
+    /// Nothing is deleted: local records, pending edits, and the cloud key stay as they are.
+    public func dismissRecoveryPromptForManualLink() {
+        guard let prompt = recoveryPrompt, !prompt.isBusy else { return }
+        if prompt.source == .cloudNewDevice, Self.nonEmpty(prefs.snapshot.recoveryCandidateUserId) == nil {
+            prefs.setDismissedCloudUserId(prompt.candidateUserId)
+        }
+        setRecoveryPrompt(nil)
+    }
+
+    private func waitForSyncIdle(timeoutSeconds: Double = 15) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        var waited = false
+        while Date() < deadline {
+            let busy: Bool = syncLock.withLock { isSyncingFlag }
+            if !busy { return waited }
+            waited = true
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        return false
+    }
+
+    /// After a successful sync: backfill the connection code from the profile and decide the one-time
+    /// recovery card reminder (only when this is the only linked device).
+    public func refreshRecoveryHealthIfNeeded() async {
+        let snap = prefs.snapshot
+        guard let uid = Self.nonEmpty(snap.userId), let did = Self.nonEmpty(snap.deviceId) else { return }
+        if Self.nonEmpty(snap.pairingCode) == nil,
+           let profile = try? await api.getProfile(),
+           let code = Self.nonEmpty(profile.pairingCode),
+           Self.sameId(prefs.snapshot.userId, uid) {
+            prefs.saveAuth(userId: uid, deviceId: did, pairingCode: code)
+        }
+
+        let shouldCheck: Bool = stateLock.withLock {
+            if singleDeviceCheckDone { return false }
+            singleDeviceCheckDone = true
+            return true
+        }
+        guard shouldCheck else { return }
+        let current = prefs.snapshot
+        guard !current.singleDeviceCodeReminderShown,
+              Self.nonEmpty(current.pairingCode) != nil,
+              !db.getActiveLogs().isEmpty,
+              let devices = try? await api.getDevices() else {
+            return
+        }
+        if devices.count > 1 {
+            prefs.markSingleDeviceReminderShown()
+        } else if devices.count == 1 {
+            setShouldShowSingleDeviceReminder(true)
+        }
+    }
+
+    public func dismissSingleDeviceRecoveryReminder() {
+        prefs.markSingleDeviceReminderShown()
+        setShouldShowSingleDeviceReminder(false)
     }
 
     // MARK: - 2. Local-First Recording & Revision History ("낙장불입")
@@ -485,6 +971,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         )
 
         db.upsertWatchLog(updatedLog, updatedAt: now, deletedAt: nil, syncStatus: "PENDING")
+        if prefs.snapshot.outboxOwnerUserId == nil,
+           let owner = Self.nonEmpty(prefs.snapshot.userId) ?? Self.nonEmpty(prefs.snapshot.authRevokedUserId) {
+            prefs.setOutboxOwnerUserId(owner)
+        }
 
         let historyItem = WatchLogHistoryItem(
             id: UUID().uuidString.lowercased(),
@@ -649,6 +1139,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     @discardableResult
     public func syncOutbox() async -> Bool {
+        resolveDeferredVaultIfReadable()
         guard tryAcquireSyncLock() else {
             return false
         }
@@ -660,8 +1151,15 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             if pending.isEmpty && !hasAuth {
                 continue
             }
+            if !hasAuth && isBlockingAnonymousRegistration {
+                // Keep edits buffered until the recovery choice / vault read / reconnect is resolved.
+                updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
+                releaseSyncLock()
+                return false
+            }
 
             updateSyncState(SyncState(status: .syncing, lastSyncedAt: syncState.lastSyncedAt))
+            var inRecoverySync = false
 
             do {
                 let auth = try await ensureAuthenticated()
@@ -671,30 +1169,47 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     return false
                 }
 
-                if !pending.isEmpty {
+                let snap = prefs.snapshot
+                let wasEmptyDbAtSyncStart = db.getActiveLogs().isEmpty
+                inRecoverySync = snap.pendingFullPull
+                    || snap.reconnectSyncPending
+                    || snap.lastSyncUserId != userId
+                    || (wasEmptyDbAtSyncStart && Self.nonEmpty(snap.lastSyncSince) == nil)
+                // Edits are only ever pushed to the account that owns them.
+                let ownsOutbox = snap.outboxOwnerUserId == nil || Self.sameId(snap.outboxOwnerUserId, userId)
+                var rejectedLogIds: Set<String> = []
+
+                if !pending.isEmpty && ownsOutbox {
                     let decoder = JSONDecoder()
                     let titleChanges = pending
                         .filter { $0.entityType == "TITLE" }
                         .compactMap { try? decoder.decode(SyncTitleChange.self, from: Data($0.payloadJson.utf8)) }
-                    let logChanges = pending
+                    let logChangeRows: [(row: OutboxRow, change: SyncLogChange)] = pending
                         .filter { $0.entityType == "LOG" }
-                        .compactMap { try? decoder.decode(SyncLogChange.self, from: Data($0.payloadJson.utf8)) }
+                        .compactMap { row in
+                            (try? decoder.decode(SyncLogChange.self, from: Data(row.payloadJson.utf8))).map { (row, $0) }
+                        }
 
                     let pushReq = SyncPushRequest(
                         userId: userId,
                         deviceId: deviceId,
-                        changes: SyncPushRequest.SyncChanges(titles: titleChanges, logs: logChanges),
+                        changes: SyncPushRequest.SyncChanges(titles: titleChanges, logs: logChangeRows.map(\.change)),
                         clientTime: RecordDate.nowIso()
                     )
                     let pushResp = try await api.syncPush(pushReq)
 
+                    let acceptedSet = Set(pushResp.accepted)
+                    rejectedLogIds = Set(pushResp.rejected.map(\.id))
+                    // Titles referenced by a rejected log (e.g. `title_missing`) stay queued for the retry.
+                    let rejectedTitleIds = Set(
+                        logChangeRows.filter { rejectedLogIds.contains($0.row.entityId) }.compactMap { $0.change.payload?.titleId }
+                    )
+
                     // Delete title outbox rows only if their revision matches the snapshot we pushed
-                    for row in pending where row.entityType == "TITLE" {
+                    for row in pending where row.entityType == "TITLE" && !rejectedTitleIds.contains(row.entityId) {
                         _ = db.deleteOutboxIfRevisionMatches(id: row.id, revision: row.revision)
                     }
 
-                    let acceptedSet = Set(pushResp.accepted)
-                    let rejectedSet = Set(pushResp.rejected.map(\.id))
                     var syncedLogIds: [String] = []
                     for row in pending where row.entityType == "LOG" && acceptedSet.contains(row.entityId) {
                         let deleted = db.deleteOutboxIfRevisionMatches(id: row.id, revision: row.revision)
@@ -703,19 +1218,50 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                         }
                     }
                     db.markLogsSyncStatus(ids: syncedLogIds, status: "SYNCED")
-                    if !rejectedSet.isEmpty {
-                        db.markLogsSyncStatus(ids: Array(rejectedSet), status: "FAILED")
+                    if !rejectedLogIds.isEmpty {
+                        db.markLogsSyncStatus(ids: Array(rejectedLogIds), status: "FAILED")
+                        let retryAt = RecordDate.nowIso()
+                        for titleId in rejectedTitleIds where db.getOutboxById("TITLE:\(titleId)") == nil {
+                            if let title = db.getTitleById(titleId) {
+                                enqueueTitleUpsert(title, updatedAt: retryAt)
+                            }
+                        }
                     }
                 }
 
-                let isNewUserSync = prefs.snapshot.lastSyncUserId != userId
-                try await pullChangesInternal(forceFullPull: isNewUserSync)
+                let remainingOwnedOutbox = ownsOutbox ? db.outboxCount() : 0
+                let hasRemainingOutbox = remainingOwnedOutbox > 0 || !rejectedLogIds.isEmpty
+                let committedValidTime = try await pullChangesInternal(
+                    forceFullPull: inRecoverySync,
+                    deferCursorCommit: inRecoverySync && hasRemainingOutbox
+                )
+
+                var completed = true
+                if inRecoverySync {
+                    if !hasRemainingOutbox && committedValidTime {
+                        prefs.setPendingFullPull(false)
+                        prefs.setReconnectSyncPending(false)
+                    } else {
+                        // Recovery finishes only after every owned edit is accepted and a full pull
+                        // with a valid serverTime is committed. Retry from `since = null` next time.
+                        prefs.setPendingFullPull(true)
+                        prefs.setLastSyncSince(nil, userId: nil)
+                        completed = false
+                    }
+                }
+                if ownsOutbox && db.outboxCount() == 0 && prefs.snapshot.outboxOwnerUserId != nil {
+                    prefs.setOutboxOwnerUserId(nil)
+                }
 
                 let nowIso = RecordDate.nowIso()
                 reloadFromLocalDb()
                 updateSyncState(SyncState(status: .idle, lastSyncedAt: nowIso, errorMessage: nil))
-                lastSucceeded = true
+                lastSucceeded = completed
             } catch {
+                if inRecoverySync {
+                    prefs.setPendingFullPull(true)
+                    prefs.setLastSyncSince(nil, userId: nil)
+                }
                 let pendingIds = pending.filter { $0.entityType == "LOG" }.map(\.entityId)
                 db.markLogsSyncStatus(ids: pendingIds, status: "FAILED")
                 reloadFromLocalDb()
@@ -732,9 +1278,13 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         return lastSucceeded
     }
 
-    public func pullChangesInternal(forceFullPull: Bool) async throws {
+    /// Pulls server changes. Only a strictly valid `serverTime` is stored as the cursor; during recovery the
+    /// cursor commit can be deferred until pending edits are accepted. Returns whether a valid time was seen.
+    @discardableResult
+    public func pullChangesInternal(forceFullPull: Bool, deferCursorCommit: Bool = false) async throws -> Bool {
         let userId = prefs.snapshot.userId
         var cursor: String? = forceFullPull ? nil : prefs.snapshot.lastSyncSince
+        var sawValidServerTime = false
         var loops = 0
         while loops < 10 {
             loops += 1
@@ -749,7 +1299,14 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 applyServerLogPull(logDto)
             }
 
-            if !resp.serverTime.isEmpty {
+            guard RecordDate.isValidServerTimestamp(resp.serverTime) else {
+                if forceFullPull {
+                    throw ApiError(statusCode: 0, code: "invalid_server_time", message: "Invalid serverTime")
+                }
+                break
+            }
+            sawValidServerTime = true
+            if !deferCursorCommit {
                 prefs.setLastSyncSince(resp.serverTime, userId: userId)
             }
             if serverTitles.count + serverLogs.count < 250 || resp.serverTime == cursor {
@@ -757,6 +1314,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
             cursor = resp.serverTime
         }
+        return sawValidServerTime
     }
 
     private func applyServerTitlePull(_ dto: SyncPullTitleDto) {
@@ -981,19 +1539,35 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     public func resetLocalData() {
         db.clearAllTables()
-        prefs.clearAccountSession()
+        prefs.performLocalDeviceReset()
+        setRecoveryPrompt(nil)
+        setShouldShowSingleDeviceReminder(false)
         SpotlightIndexManager.shared.clearAll()
         reloadFromLocalDb()
         updateSyncState(SyncState(status: .idle))
     }
 
     public func deleteServerAccountAndLocalData() async throws {
-        guard !(prefs.snapshot.userId ?? "").isEmpty,
-              !(prefs.snapshot.deviceId ?? "").isEmpty else {
+        let snap = prefs.snapshot
+        guard let userId = Self.nonEmpty(snap.userId), Self.nonEmpty(snap.deviceId) != nil else {
+            // Without a verified account, never clear local records: the server deletion can't be confirmed.
+            if snap.vaultReadDeferred
+                || Self.nonEmpty(snap.authRevokedUserId) != nil
+                || Self.nonEmpty(snap.recoveryCandidateUserId) != nil
+                || recoveryPrompt != nil {
+                throw ApiError(statusCode: 0, code: "unverified_account_state", message: "Account not verified on this device")
+            }
             throw ApiError(statusCode: 0, code: "not_connected", message: "No linked server account")
         }
         try await api.deleteAccount()
-        resetLocalData()
+        // 2xx confirmed for this account: clear local data and this account's recovery keys only.
+        db.clearAllTables()
+        prefs.purgeConfirmedDeletedAccount(deletedUserId: userId)
+        setRecoveryPrompt(nil)
+        setShouldShowSingleDeviceReminder(false)
+        SpotlightIndexManager.shared.clearAll()
+        reloadFromLocalDb()
+        updateSyncState(SyncState(status: .idle))
     }
 
     public func performServerAccountDeletion(locale: String) async -> ServerAccountDeletionOutcome {
@@ -1011,6 +1585,14 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 message: OttlineStrings.tr(
                     "연결된 서버 계정이 없어요. 이 기기의 기록만 비우려면 ‘로컬 데이터 초기화’를 사용해 주세요.",
                     "No server account is linked on this device. Use 'Reset local data' to clear local records.",
+                    locale: locale
+                )
+            )
+        } catch let apiError as ApiError where apiError.code == "unverified_account_state" {
+            return .failed(
+                message: OttlineStrings.tr(
+                    "이 기기의 연결을 먼저 확인해야 해요. 기록을 다시 연결한 뒤 삭제해 주세요. 이 기기의 기록은 그대로 보존됐어요.",
+                    "Reconnect this device before deleting server data. Your records on this device are still safe.",
                     locale: locale
                 )
             )

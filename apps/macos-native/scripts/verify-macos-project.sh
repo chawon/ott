@@ -26,6 +26,11 @@ grep -q '<key>ITSAppUsesNonExemptEncryption</key>' "$ROOT_DIR/Sources/OttlineMac
 grep -q '<key>com.apple.security.app-sandbox</key>' "$ROOT_DIR/Sources/OttlineMacApp/OttlineMacApp.entitlements"
 grep -q '<key>com.apple.security.network.client</key>' "$ROOT_DIR/Sources/OttlineMacApp/OttlineMacApp.entitlements"
 grep -q '<string>3Z9ULN66D4.group.app.ottline</string>' "$ROOT_DIR/Sources/OttlineMacApp/OttlineMacApp.entitlements"
+# Data Protection Keychain access group shared by iPhone, iPad, and Mac for reinstall/device recovery (#237)
+grep -q '<key>keychain-access-groups</key>' "$ROOT_DIR/Sources/OttlineMacApp/OttlineMacApp.entitlements"
+grep -q '<string>$(AppIdentifierPrefix)app.ottline</string>' "$ROOT_DIR/Sources/OttlineMacApp/OttlineMacApp.entitlements"
+test -s "$APPLE_CORE_DIR/Sources/OttlineCore/Data/Local/AppleKeychainVault.swift"
+grep -q 'kSecUseDataProtectionKeychain' "$APPLE_CORE_DIR/Sources/OttlineCore/Data/Local/AppleKeychainVault.swift"
 grep -q '<key>com.apple.security.app-sandbox</key>' "$ROOT_DIR/Sources/OttlineMacWidget/OttlineMacWidget.entitlements"
 grep -q '<string>3Z9ULN66D4.group.app.ottline</string>' "$ROOT_DIR/Sources/OttlineMacWidget/OttlineMacWidget.entitlements"
 

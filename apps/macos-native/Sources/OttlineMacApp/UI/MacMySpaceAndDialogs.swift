@@ -218,6 +218,51 @@ public struct MacMySpaceSpreadView: View {
                 .font(OttlineFont.bold(17))
                 .foregroundStyle(palette.ink)
 
+            if repository.isAuthRevokedPendingReconnect {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(OttlineStrings.tr(
+                        "이 Mac의 연결이 해제돼 동기화를 멈췄어요. 이 Mac의 기록은 그대로 보관 중이고, 다시 연결하면 이어서 동기화해요.",
+                        "This Mac was disconnected, so sync is paused. Your records here are kept safe and sync resumes once you reconnect.",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(13))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        repository.reopenAuthRevokedPrompt()
+                    } label: {
+                        Text(OttlineStrings.tr("다시 연결하기", "Reconnect this Mac", locale: locale))
+                            .font(OttlineFont.semiBold(13.5))
+                            .foregroundStyle(palette.onBrandOrange)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
+                            .background(palette.brandOrange)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.card)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.brandOrange, lineWidth: 1))
+            }
+
+            if repository.isVaultUnavailable, !(snap.pairingCode ?? "").isEmpty {
+                Text(OttlineStrings.tr(
+                    "이 Mac에서는 자동 복구 저장소를 사용할 수 없어요. 앱을 다시 설치하거나 Mac을 바꿀 때를 대비해 복구 카드를 저장해 두세요.",
+                    "Automatic recovery storage isn’t available on this Mac. Save your recovery card in case you reinstall or switch computers.",
+                    locale: locale
+                ))
+                .font(OttlineFont.regular(12.5))
+                .foregroundStyle(palette.mutedInk)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.paperStrong)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let code = snap.pairingCode, !code.isEmpty {
                 Text(code)
                     .font(.system(size: 20, weight: .semibold, design: .monospaced))
@@ -253,10 +298,11 @@ public struct MacMySpaceSpreadView: View {
                             locale: locale
                         )
                         if MacImageExportHelper.savePngWithPanel(image, defaultName: "ottline-recovery-card.png") {
-                            toastMessage = OttlineStrings.tr("보관 카드 이미지를 저장했어요.", "Saved recovery card PNG.", locale: locale)
+                            repository.dismissSingleDeviceRecoveryReminder()
+                            toastMessage = OttlineStrings.tr("복구 카드 이미지를 저장했어요.", "Saved recovery card PNG.", locale: locale)
                         }
                     } label: {
-                        Text(OttlineStrings.tr("보관 카드 PNG 저장…", "Save recovery card PNG…", locale: locale))
+                        Text(OttlineStrings.tr("복구 카드 PNG 저장…", "Save recovery card PNG…", locale: locale))
                             .font(OttlineFont.semiBold(13))
                             .foregroundStyle(palette.primaryAccent)
                             .padding(.horizontal, 12)

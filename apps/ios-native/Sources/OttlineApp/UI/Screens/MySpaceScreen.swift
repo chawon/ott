@@ -464,6 +464,52 @@ public struct MySpaceScreen: View {
     @ViewBuilder
     private func pairingAndDevicesBody(snap: PreferencesSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            if repository.isAuthRevokedPendingReconnect {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(OttlineStrings.tr(
+                        "이 기기의 연결이 해제돼 동기화를 멈췄어요. 이 기기의 기록은 그대로 보관 중이고, 다시 연결하면 이어서 동기화해요.",
+                        "This device was disconnected, so sync is paused. Your records here are kept safe and sync resumes once you reconnect.",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(13))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        repository.reopenAuthRevokedPrompt()
+                    } label: {
+                        Text(OttlineStrings.tr("다시 연결하기", "Reconnect this device", locale: locale))
+                            .font(OttlineFont.semiBold(14))
+                            .foregroundStyle(palette.onBrandOrange)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 48)
+                            .background(palette.brandOrange)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.card)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.brandOrange, lineWidth: 1))
+            }
+
+            if repository.isVaultUnavailable, !(snap.pairingCode ?? "").isEmpty {
+                Text(OttlineStrings.tr(
+                    "이 기기에서는 자동 복구 저장소를 사용할 수 없어요. 앱을 다시 설치하거나 기기를 바꿀 때를 대비해 복구 카드를 저장해 두세요.",
+                    "Automatic recovery storage isn’t available on this device. Save your recovery card in case you reinstall or switch devices.",
+                    locale: locale
+                ))
+                .font(OttlineFont.regular(12.5))
+                .foregroundStyle(palette.mutedInk)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.paperStrong)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let code = snap.pairingCode, !code.isEmpty {
                 Text(OttlineStrings.tr(
                     "다른 기기의 내 공간에서 이 코드를 입력하면 같은 기록을 열 수 있어요.",
@@ -530,12 +576,13 @@ public struct MySpaceScreen: View {
                             locale: locale
                         )
                         CardExporter.saveImageToPhotos(img)
-                        toastMessage = OttlineStrings.tr("보관 카드를 저장했어요.", "Recovery card saved.", locale: locale)
+                        repository.dismissSingleDeviceRecoveryReminder()
+                        toastMessage = OttlineStrings.tr("복구 카드를 저장했어요.", "Recovery card saved.", locale: locale)
                         #endif
                     } label: {
                         HStack(spacing: 6) {
                             OttlineLucideIcon(kind: .download, size: 15, color: palette.ink)
-                            Text(OttlineStrings.tr("보관 카드 저장", "Save recovery card", locale: locale))
+                            Text(OttlineStrings.tr("복구 카드 저장", "Save recovery card", locale: locale))
                                 .font(OttlineFont.semiBold(13.5))
                         }
                         .foregroundStyle(palette.ink)
@@ -626,7 +673,7 @@ public struct MySpaceScreen: View {
                             locale: locale
                         ))
                         Text(OttlineStrings.tr(
-                            "• 저장해 둔 보관 카드 이미지나 복사해 둔 메모가 있는지도 확인해 보세요.",
+                            "• 저장해 둔 복구 카드 이미지나 복사해 둔 메모가 있는지도 확인해 보세요.",
                             "• Look for a saved recovery card image or note.",
                             locale: locale
                         ))
