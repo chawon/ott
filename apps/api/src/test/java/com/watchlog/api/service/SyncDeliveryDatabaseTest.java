@@ -11,6 +11,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -21,6 +22,8 @@ import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -35,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.*;
 
@@ -118,7 +122,7 @@ class SyncDeliveryDatabaseTest {
         var titlePayload = new SyncTitlePayload(TitleType.movie, "Isolated restored title", null, null, null, null,
                 null, null, null, null, null, null, null, "LOCAL", title.toString());
         var logPayload = new SyncLogPayload(title, Status.DONE, null, "Restored local note", false, null,
-                null, null, null, null, null, OLD, null, null);
+                null, null, null, null, null, OLD, null, null, null);
         var request = new SyncPushRequest(user, a.toString(), OLD, new SyncChanges(
                 List.of(new SyncChange<>(log, "upsert", OLD, logPayload)),
                 List.of(new SyncChange<>(title, "upsert", OLD, titlePayload))));
@@ -226,6 +230,61 @@ class SyncDeliveryDatabaseTest {
         assertThat(tx.execute(status -> sync.push(request, "ko")).accepted()).contains(alias);
         assertThat(jdbc.queryForObject("select count(*) from watch_logs where user_id = ? and title_id = ?", Integer.class, user, row.title())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from watch_log_history where log_id = ?", Long.class, row.log())).isEqualTo(histories);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void ratingClearIsDeliveredOnceAndKeepsTheCanonicalId(boolean mergeByTitle) {
+        var row = restore(OLD, "original note");
+        var id = mergeByTitle ? UUID.randomUUID() : row.log();
+        var selectedAt = OLD.plusHours(1);
+        assertThat(pushRatingChange(row, id, selectedAt, """
+                {"rating":4.5,"clearRating":false}
+                """).accepted()).containsExactly(id);
+        assertThat(pushRatingChange(row, id, selectedAt, """
+                {"rating":4.49}
+                """).accepted()).containsExactly(id);
+
+        var legacyAt = selectedAt.plusHours(1);
+        assertThat(pushRatingChange(row, id, legacyAt, """
+                {"rating":null,"note":"Old client edit"}
+                """).accepted()).containsExactly(id);
+        assertThat(history.list(row.log(), 50).getFirst().getRating()).isEqualByComparingTo("4.5");
+        var cursor = readyCursor();
+        var historyBeforeClear = history.list(row.log(), 50).size();
+
+        String clear = """
+                {"rating":null,"clearRating":true}
+                """;
+        assertThat(pushRatingChange(row, id, legacyAt, clear).rejected())
+                .containsExactly(new SyncReject(id, "stale"));
+        assertThat(pushRatingChange(row, id, legacyAt, """
+                {"rating":3.0,"clearRating":true}
+                """).rejected()).containsExactly(new SyncReject(id, "invalid_log_payload"));
+
+        var clearAt = legacyAt.plusHours(1);
+        assertThat(pushRatingChange(row, id, clearAt, clear).accepted()).containsExactly(id);
+        var delivered = pull(cursor);
+        assertThat(delivered.changes().logs()).singleElement().satisfies(log -> {
+            assertThat(log.id()).isEqualTo(row.log());
+            assertThat(log.rating()).isNull();
+        });
+        assertThat(history.list(row.log(), 50)).hasSize(historyBeforeClear + 1);
+        assertThat(history.list(row.log(), 50).getFirst().getRating()).isNull();
+
+        assertThat(pushRatingChange(row, id, clearAt, clear).accepted()).containsExactly(id);
+        assertThat(pushRatingChange(row, id, clearAt, """
+                {"rating":3.0}
+                """).rejected()).containsExactly(new SyncReject(id, "stale"));
+        assertThat(history.list(row.log(), 50)).hasSize(historyBeforeClear + 1);
+        assertThat(pull(delivered.serverTime()).changes().logs()).isEmpty();
+
+        assertThat(pushRatingChange(row, id, clearAt.plusHours(1), """
+                {"note":"Old client edited again"}
+                """).accepted()).containsExactly(id);
+        assertThat(history.list(row.log(), 50).getFirst().getRating()).isNull();
+        assertThat(jdbc.queryForList("select id from watch_logs where user_id = ? and title_id = ?",
+                UUID.class, user, row.title())).containsExactly(row.log());
     }
 
     @Test
@@ -374,6 +433,47 @@ class SyncDeliveryDatabaseTest {
         var next = pull(all.serverTime());
         assertThat(next.changes().logs()).isEmpty();
         assertThat(next.changes().titles()).isEmpty();
+    }
+
+    @Test
+    void restClearWritesANullSnapshotAndOlderPartialEditsPreserveTheCurrentRating() {
+        var service = new LogService(logs, new TitleService(titles, null), history, writes);
+        var mapper = new ObjectMapper();
+        var create = mapper.readValue("""
+                {"titleType":"movie","titleName":"REST rating","status":"DONE","rating":4.5}
+                """, CreateWatchLogRequest.class);
+        UUID id = tx.execute(status -> service.create(create, user, "ko")).getId();
+
+        var legacy = mapper.readValue("""
+                {"rating":null,"note":"Legacy note"}
+                """, UpdateWatchLogRequest.class);
+        var beforeClear = tx.execute(status -> service.update(id, legacy, user));
+        assertThat(beforeClear.getRating()).isEqualByComparingTo("4.5");
+        int historyBeforeClear = history.list(id, 50).size();
+        var cursor = readyCursor();
+
+        var invalid = mapper.readValue("""
+                {"rating":3.0,"clearRating":true,"note":"Must not change"}
+                """, UpdateWatchLogRequest.class);
+        assertThatThrownBy(() -> tx.execute(status -> service.update(id, invalid, user)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(history.list(id, 50)).hasSize(historyBeforeClear);
+
+        var clear = mapper.readValue("""
+                {"rating":null,"clearRating":true}
+                """, UpdateWatchLogRequest.class);
+        var cleared = tx.execute(status -> service.update(id, clear, user));
+        assertThat(cleared.getRating()).isNull();
+        assertThat(cleared.getNote()).isEqualTo("Legacy note");
+        assertThat(history.list(id, 50).getFirst().getRating()).isNull();
+        assertThat(pull(cursor).changes().logs()).singleElement()
+                .satisfies(log -> {
+                    assertThat(log.id()).isEqualTo(id);
+                    assertThat(log.rating()).isNull();
+                });
+
+        var afterClear = tx.execute(status -> service.update(id, legacy, user));
+        assertThat(afterClear.getRating()).isNull();
     }
 
     @Test
@@ -731,7 +831,17 @@ class SyncDeliveryDatabaseTest {
     }
 
     private SyncLogPayload payload(UUID title,String note) {
-        return new SyncLogPayload(title,Status.DONE,null,note,false,null,null,null,null,null,null,OLD,null,null);
+        return new SyncLogPayload(title,Status.DONE,null,note,false,null,null,null,null,null,null,OLD,null,null,null);
+    }
+
+    private SyncPushResponse pushRatingChange(Row row, UUID id, OffsetDateTime at, String json) {
+        var mapper = new ObjectMapper();
+        var fields = (ObjectNode) mapper.readTree(json);
+        fields.put("titleId", row.title().toString()).put("status", "DONE");
+        var payload = mapper.treeToValue(fields, SyncLogPayload.class);
+        var change = new SyncChange<>(id, "upsert", at, payload);
+        var request = new SyncPushRequest(user, a.toString(), at, new SyncChanges(List.of(change), List.of()));
+        return tx.execute(status -> sync.push(request, "ko"));
     }
 
     private record Row(UUID title,UUID log) {}

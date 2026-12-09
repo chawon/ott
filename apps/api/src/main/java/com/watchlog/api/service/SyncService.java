@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -276,10 +275,19 @@ public class SyncService {
                                 UUID reqUserId) {
         if (change == null || change.id() == null || change.updatedAt() == null) return;
         String op = change.op() == null ? "upsert" : change.op();
+        var payload = change.payload();
+        if (payload != null && Boolean.TRUE.equals(payload.clearRating()) && payload.rating() != null) {
+            rejected.add(new SyncReject(change.id(), "invalid_log_payload"));
+            return;
+        }
 
         var existingOpt = watchLogRepository.findById(change.id());
         if (existingOpt.isPresent()) {
             var existing = existingOpt.get();
+            if (!Objects.equals(existing.getUserId(), reqUserId)) {
+                rejected.add(new SyncReject(change.id(), "not_found"));
+                return;
+            }
             if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                 rejected.add(new SyncReject(change.id(), "stale"));
                 return;
@@ -292,12 +300,11 @@ public class SyncService {
                 return;
             }
 
-            var payload = change.payload();
             if (payload != null) {
                 existing.setUpdatedAt(change.updatedAt());
                 existing.setDeletedAt(null);
                 if (payload.status() != null) existing.setStatus(payload.status());
-                if (payload.rating() != null) existing.setRating(BigDecimal.valueOf(payload.rating()));
+                applyRating(existing, payload);
                 if (payload.note() != null) existing.setNote(payload.note());
                 if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
                 if (payload.ott() != null) existing.setOtt(payload.ott());
@@ -320,7 +327,6 @@ public class SyncService {
             return;
         }
 
-        var payload = change.payload();
         if (payload == null || payload.titleId() == null || payload.status() == null) {
             rejected.add(new SyncReject(change.id(), "invalid_log_payload"));
             return;
@@ -347,7 +353,7 @@ public class SyncService {
             existing.setUpdatedAt(change.updatedAt());
             existing.setDeletedAt(null);
             existing.setStatus(payload.status());
-            if (payload.rating() != null) existing.setRating(BigDecimal.valueOf(payload.rating()));
+            applyRating(existing, payload);
             if (payload.note() != null) existing.setNote(payload.note());
             if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
             if (payload.ott() != null) existing.setOtt(payload.ott());
@@ -366,7 +372,7 @@ public class SyncService {
 
         var created = new WatchLogEntity(change.id(), title.get(), payload.status());
         if (userId != null) created.setUserId(userId);
-        if (payload.rating() != null) created.setRating(BigDecimal.valueOf(payload.rating()));
+        applyRating(created, payload);
         if (payload.note() != null) created.setNote(payload.note());
         if (payload.spoiler() != null) created.setSpoiler(payload.spoiler());
         if (payload.ott() != null) created.setOtt(payload.ott());
@@ -411,6 +417,17 @@ public class SyncService {
         return incoming == null || sameTime(stored, incoming);
     }
 
+    private static void applyRating(WatchLogEntity log, SyncLogPayload payload) {
+        if (Boolean.TRUE.equals(payload.clearRating()) || payload.rating() != null) {
+            log.setRating(LogService.toRating(payload.rating()));
+        }
+    }
+
+    private static boolean unchangedRating(SyncLogPayload payload, BigDecimal stored) {
+        if (Boolean.TRUE.equals(payload.clearRating())) return stored == null;
+        return payload.rating() == null || stored != null && stored.compareTo(LogService.toRating(payload.rating())) == 0;
+    }
+
     private boolean handleEqualLog(WatchLogEntity existing, SyncChange<SyncLogPayload> change,
                                    boolean replaceTpo, UUID acceptedId, List<UUID> accepted, List<SyncReject> rejected) {
         if (!sameTime(existing.getUpdatedAt(), change.updatedAt())) return false;
@@ -418,8 +435,7 @@ public class SyncService {
         boolean deleting = "delete".equalsIgnoreCase(change.op());
         boolean same = deleting ? sameTime(existing.getDeletedAt(), change.updatedAt()) : existing.getDeletedAt() == null
                 && (p == null || (unchanged(p.status(), existing.getStatus())
-                && (p.rating() == null || existing.getRating() != null && existing.getRating().compareTo(
-                    BigDecimal.valueOf(p.rating()).setScale(1, RoundingMode.HALF_UP)) == 0)
+                && unchangedRating(p, existing.getRating())
                 && unchanged(p.note(), existing.getNote()) && unchanged(p.spoiler(), existing.isSpoiler())
                 && unchanged(p.ott(), existing.getOtt()) && unchanged(p.seasonNumber(), existing.getSeasonNumber())
                 && unchanged(p.episodeNumber(), existing.getEpisodeNumber())

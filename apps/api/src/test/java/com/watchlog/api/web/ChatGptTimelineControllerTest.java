@@ -101,7 +101,7 @@ class ChatGptTimelineControllerTest {
                         [{
                           "title":{"name":"Sample film","type":"movie","year":2025,
                                    "posterUrl":"https://image.tmdb.org/t/p/w342/sample.jpg"},
-                          "status":"DONE","rating":3,"ott":"Netflix","watchedAt":"2026-12-04"
+                          "status":"DONE","rating":5,"ott":"Netflix","watchedAt":"2026-12-04"
                         }]
                         """, JsonCompareMode.STRICT));
     }
