@@ -125,8 +125,9 @@ fun TogetherScreen(
     var discussions by remember { mutableStateOf<List<DiscussionListItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableStateOf(0) }
 
-    LaunchedEffect(locale) {
+    LaunchedEffect(locale, reloadNonce) {
         loading = true
         loadError = false
         runCatching { repository.api.getDiscussionsAll(100) }
@@ -236,13 +237,8 @@ fun TogetherScreen(
                         }
                     } else if (loadError && discussions.isEmpty()) {
                         item {
-                            Text(
-                                text = tr(
-                                    "함께 화면을 불러오지 못했어요. 네트워크 연결을 확인해 주세요.",
-                                    "Could not load public discussions."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.danger
+                            TogetherLoadErrorCard(
+                                onRetry = { reloadNonce += 1 }
                             )
                         }
                     } else if (filteredDiscussions.isEmpty()) {
@@ -358,13 +354,8 @@ fun TogetherScreen(
                 }
             } else if (loadError && discussions.isEmpty()) {
                 item {
-                    Text(
-                        text = tr(
-                            "함께 화면을 불러오지 못했어요. 네트워크 연결을 확인해 주세요.",
-                            "Could not load public discussions."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.danger
+                    TogetherLoadErrorCard(
+                        onRetry = { reloadNonce += 1 }
                     )
                 }
             } else if (filteredDiscussions.isEmpty()) {
@@ -587,6 +578,48 @@ private fun TogetherFilterControls(
                     selectedBorderWidth = 1.dp
                 )
             )
+        }
+    }
+}
+
+@Composable
+internal fun TogetherLoadErrorCard(
+    isSingleStory: Boolean = false,
+    onRetry: () -> Unit
+) {
+    val palette = LocalOttlinePalette.current
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = if (isSingleStory) {
+                    tr(
+                        "함께 나눈 이야기를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
+                        "Could not load this shared story. Check your connection and try again."
+                    )
+                } else {
+                    tr(
+                        "함께 나눈 이야기를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
+                        "Could not load shared stories. Check your connection and try again."
+                    )
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.mutedInk
+            )
+            OutlinedButton(
+                onClick = onRetry,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(tr("다시 불러오기", "Try again"))
+            }
         }
     }
 }
@@ -1054,9 +1087,10 @@ fun DiscussionDetailScreen(
     var detail by remember(discussionId) { mutableStateOf<DiscussionListItem?>(null) }
     var loading by remember(discussionId) { mutableStateOf(true) }
     var errorMsg by remember(discussionId) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(discussionId) { mutableStateOf(0) }
     val latestDiscussionId by rememberUpdatedState(discussionId)
 
-    LaunchedEffect(discussionId) {
+    LaunchedEffect(discussionId, reloadNonce) {
         val targetId = discussionId
         loading = true
         errorMsg = null
@@ -1099,9 +1133,9 @@ fun DiscussionDetailScreen(
             }
         } else if (errorMsg != null || detail == null) {
             item {
-                Text(
-                    text = errorMsg ?: tr("대화방을 찾을 수 없어요.", "Discussion not found."),
-                    color = palette.danger
+                TogetherLoadErrorCard(
+                    isSingleStory = true,
+                    onRetry = { reloadNonce += 1 }
                 )
             }
         } else {

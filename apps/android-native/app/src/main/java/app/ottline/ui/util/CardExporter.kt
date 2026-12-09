@@ -383,7 +383,7 @@ object CardExporter {
                 subtitle = if (isEn) {
                     "${report.previousWeekLogs} records from last week, gathered into one card."
                 } else {
-                    "지난주 남긴 ${report.previousWeekLogs}개의 기록을 한 장에 모았습니다."
+                    "지난주 남긴 ${report.previousWeekLogs}개의 기록을 한 장에 모았어요."
                 },
                 metrics = listOf(
                     (if (isEn) "Last week's records" else "지난주 기록") to "${report.previousWeekLogs}",
@@ -398,15 +398,15 @@ object CardExporter {
                 headline = if (isEn) "Monthly genre recap" else "이번 달 장르 회고",
                 subtitle = if (topGenre != "-") {
                     if (isEn) {
-                        "Your most logged genre this month is $topGenre, with ${report.monthlyTopGenreCount} records."
+                        "Your most recorded genre this month is $topGenre, with ${report.monthlyTopGenreCount} records."
                     } else {
-                        "이번 달 가장 많이 남긴 장르는 ${topGenre}입니다. 총 ${report.monthlyTopGenreCount}회 기록했어요."
+                        "이번 달 가장 많이 남긴 장르는 ${topGenre}${koreanCopula(topGenre)}. 총 ${report.monthlyTopGenreCount}번 기록했어요."
                     }
                 } else {
                     if (isEn) {
-                        "Log more this month to make your genre card richer."
+                        "Leave more records this month to make your genre card richer."
                     } else {
-                        "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해집니다."
+                        "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해져요."
                     }
                 },
                 metrics = listOf(
@@ -698,7 +698,7 @@ object CardExporter {
             color = Color.parseColor("#76716A")
         }
         canvas.drawText(
-            if (locale == "en") "PRIVATE RECOVERY CARD" else "연결 코드 개인 보관 카드",
+            if (locale == "en") "PRIVATE RECOVERY CARD" else "개인 복구 카드",
             128f,
             232f,
             subPaint
@@ -746,9 +746,9 @@ object CardExporter {
             color = Color.parseColor("#4A4A4A")
         }
         val guideText = if (locale == "en") {
-            "1. Open ottline on your new phone or browser.\n2. Go to My space → Link with code.\n3. Enter the code above to restore your timeline."
+            "1. Open ottline on your new phone or browser.\n2. Go to My space → Link with code.\n3. Enter the record connection code above to restore your timeline."
         } else {
-            "1. 새 휴대폰이나 웹에서 ottline을 열어요.\n2. [내 공간 → 연결 코드로 이어받기]를 선택해요.\n3. 위의 연결 코드를 입력하면 타임라인이 그대로 이어져요."
+            "1. 새 휴대폰이나 웹에서 ottline을 열어요.\n2. [내 공간 → 연결 코드로 이어받기]를 선택해요.\n3. 위의 기록 연결 코드를 입력하면 타임라인이 그대로 이어져요."
         }
         drawMultilineText(canvas, guideText, guidePaint, 128f, 690f, w - 256, 6)
 
@@ -928,6 +928,16 @@ object CardExporter {
             (gSum / count).toInt().coerceIn(0, 255),
             (bSum / count).toInt().coerceIn(0, 255)
         )
+    }
+
+    internal fun koreanCopula(word: String): String {
+        val last = word.trim().lastOrNull { it.isLetterOrDigit() } ?: return "예요"
+        val code = last.code
+        return if (code in 0xAC00..0xD7A3) {
+            if ((code - 0xAC00) % 28 != 0) "이에요" else "예요"
+        } else {
+            "예요"
+        }
     }
 
     internal fun formatShareCardDotDate(iso: String): String {
