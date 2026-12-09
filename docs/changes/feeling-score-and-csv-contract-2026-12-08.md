@@ -27,16 +27,16 @@
      - Android·Windows도 기존 1~13열(`A`~`M`열) 위치를 유지한 채 원시 숫자 `평점` / `Rating`을 마지막 **14번째 열(`N열`)**에 추가하고, Apple은 기존 1~9열(`A`~`I`열) 위치를 유지하면서 `E열`(`평점` / `Rating`)을 원시 숫자로 정상화하고 `F열` 한국어 헤더를 `플랫폼`으로 교정한 뒤 누락됐던 `기록일` / `Date`(`10번째 J열`)와 `느낌` / `Feeling`(`11번째 K열`)을 끝에 추가한다.
      - 4대 플랫폼 문자열 셀 모두 선두 수식 문자(`=`, `+`, `-`, `@`, `\t`, `\r`) 앞에 `'`를 붙여 방어하고, 양수(`0.0 < rating <= 5.0`)만 담는 숫자 `평점` / `Rating` 셀은 숫자 서식을 유지한다.
 - **동작을 확인할 완료 조건 시나리오와 기대 결과**
-  1. **교차 기기 읽기 경계 일치**: `5.0`, `4.5`, 경계 바로 아래 값 `4.49`(및 `4.4`, `4.0`), `3.0`, 경계 바로 아래 값 `2.99`(및 `2.5`, `1.5`, `1.0`, `0.5`), 범위 밖 `0.0`·`5.01`·`null`에 대해 Web·Android·iPhone·iPad·Mac·Windows 화면·CSV와 API `ChatGptTimelineLogDto`가 모두 동일한 버킷 결과를 반환한다.
+  1. **교차 기기 읽기 경계 일치**: `5.0`, `4.5`, 경계 바로 아래 값 `4.49`(및 `4.4`, `4.0`), `3.0`, 경계 바로 아래 값 `2.99`(및 `2.5`, `1.5`, `1.0`, `0.5`), 범위 밖 `0.0`·`5.01`·`null`에 대해 Web·Android·iPhone·iPad·Mac·Windows 화면·CSV와 API `ChatGptTimelineLogDto`가 모두 동일한 버킷 결과를 반환한다. 소수 둘째 자리 사례는 읽기 경계 단위 테스트로 확인하고, DB 왕복은 저장 정밀도에 맞는 `4.4`·`4.5`·`2.9`·`3.0` 등을 사용한다.
   2. **오프라인 느낌 지우기 → 저장 → 연속 편집·재시도 → 타 기기 조회**:
      - 기기 A가 오프라인 상태에서 기존 점수(`4.5` 또는 `5.0`) 기록의 느낌을 지우고 저장하면 로컬 기록과 로컬 수정 이력에 `rating: null`이 즉시 반영되고 outbox에 `rating: null, clearRating: true`가 기록된다.
      - 온라인 전환 전 같은 기록의 메모를 추가로 수정해도 outbox의 `clearRating: true`가 유지되며, 온라인 `sync/push` 및 응답 유실 가정 동일 `updatedAt` 재시도 시 중복 이력 없이 1회 반영된 뒤 기기 B(구 설치판 포함) `sync/pull`과 `GET /api/logs`에서 `rating: null`(느낌 미표시)로 일치한다.
   3. **구버전·미변경 수정의 원점수 보존**:
-     - `clearRating`을 보내지 않는 구버전 클라이언트가 `rating: null`을 포함한 메모·상태 수정(`PATCH /api/logs/{id}` 또는 `POST /api/sync/push`)을 보내거나, 새 클라이언트(Windows 포함)에서 느낌 버튼을 건드리지 않고 메모·장소·`함께` 반응만 갱신하면 서버·로컬의 기존 원점수(`4.5`, `4.0`, `2.0` 등)가 그대로 보존된다.
+     - `clearRating`을 보내지 않는 구버전 클라이언트가 `rating: null`을 포함한 메모·상태 수정(`PATCH /api/logs/{id}` 또는 `POST /api/sync/push`)을 보내거나, 새 클라이언트(Windows 포함)에서 느낌 버튼을 건드리지 않고 메모·장소·`함께` 반응만 갱신하면 기존 원점수(`4.5`, `4.0`, `2.0` 등)를 보존한다. 기기 A가 느낌을 지운 뒤, 변경을 아직 내려받지 않은 기기 B가 메모만 저장해도 서버의 지운 상태가 유지되는지 확인한다.
   4. **Web 및 네이티브 CSV 열 위치·한/영 헤더·숫자 셀 검증**:
      - Web KO/EN CSV에서 `A`~`I`열(특히 `E열 = 평점 / Rating` 원시 숫자 `5`, `4.5`, `4`, `3`, `1.5`, `""`)의 열 번호·헤더명·숫자 정렬 및 `AVERAGE(E2:E10)` 계산이 기존과 동일하게 동작하고, `J열`(`느낌` / `Feeling`)에서 `5.0`과 `4.5`가 모두 `최고예요`(책 `인생책`, 영문 `Excellent` / `Life-changing`)로 출력되며, `=SUM(1,2)` 메모가 `'=SUM(1,2)`로 방어된다.
 - **근거 기간/출처, 대상 사용자, 성공 지표**
-  - **근거 출처**: `2026-12-06`~`2026-12-09` 전 플랫폼·API 정적 소스 및 테스트 감사(`main` `ed62672`~`19af5be`), [#259 본부 2차 검토](https://github.com/chawon/ott/issues/259#issuecomment-7456450985), [PR #270 본부 1차 검토](https://github.com/chawon/ott/pull/270#pullrequestreview-2510878732), [디자인 기준](../../DESIGN.md), [공통 API와 데이터 계약](../product-contracts.md).
+  - **근거 출처**: `2026-12-06`~`2026-12-09` 전 플랫폼·API 정적 소스 및 테스트 감사(`main` `ed62672`~`19af5be`), [#259 본부 2차 검토](https://github.com/chawon/ott/issues/259#issuecomment-7456450985), [PR #270 본부 1차 검토](https://github.com/chawon/ott/pull/270#pullrequestreview-6259100172), [디자인 기준](../../DESIGN.md), [공통 API와 데이터 계약](../product-contracts.md).
   - **대상 사용자**: 다중 기기 동기화 사용자(Windows `2.0.0.0`~`2.0.5.0` 및 구버전 별점 기록 보유자 포함), 기록 느낌 수정·지우기 사용자, CSV 내보내기·스프레드시트 수식 활용 사용자.
   - **성공 지표(계약 정합 지표, 현재값 → 목표값)**:
     - 전 채널(`Web` · `Android` · `Apple` · `Windows` · `API MCP`) 간 읽기 경계 불일치 구간 수: 현재 **3개 구간**(`[2.5, 3.0)`, `[4.0, 4.5)`, `[4.5, 5.0)` 및 Android `4.99`/`2.99` 미세 오차) → 목표 **0개**(전 구간 정확히 `4.5`·`3.0` 일치).
@@ -58,7 +58,7 @@
     - 기존 스프레드시트 수식·매크로가 열 위치(예: Web `E열 = 평점/Rating`)를 참조하는 흐름을 보호하기 위해 각 플랫폼의 기존 열 순서를 그대로 유지하고 새 열은 **오른쪽 끝 열**에 추가한다. 플랫폼별 보조 열(Android `연도`·`저자/제작`·`시즌`·`회차`, Apple `연도`, Windows `시즌`·`회차`·`스포일러`·`수정본`)과 Web 기존 헤더명(`날짜`, `구분`, `누구와` / `Date`, `Category`, `Occasion`) 유지도 **허용된 차이**로 둔다.
   - **구 설치판 혼재 기간 호환**:
     - 구버전 Windows(`2.0.0.0`~`2.0.5.0`)가 보내는 `4.5`·`3.0`·`1.5`는 새 읽기 경계(`>= 4.5` · `>= 3.0` · `> 0.0`)에서 즉시 `최고예요`/`볼만해요`/`아쉬워요`로 표시되고, 새 Windows가 보내는 `5.0`·`3.0`·`1.0`도 구 Windows 설치판(`>= 4.0` · `>= 2.5` · `> 0.0`)에서 동일한 느낌으로 읽힌다.
-    - 구 설치판은 `GET /api/sync/pull` 및 `GET /api/logs` 응답의 `"rating": null`을 이미 로컬 `null`(Windows는 `Rating = null, Reaction = null`)로 반영하므로, 새 기기에서 지운 느낌은 구 설치판에서도 미선택으로 동기화된다. 다만 구 설치판 자체에서 기존 기록의 느낌을 지우는 동작은 해당 앱 업데이트 후부터 서버에 반영된다.
+    - 구 설치판에서도 `GET /api/sync/pull` 및 `GET /api/logs` 응답의 `"rating": null`을 로컬에 적용해 새 기기에서 지운 느낌이 미선택으로 보이는지 확인한다(Windows의 `Rating`과 `Reaction` 모두 `null`). 구 설치판에서 직접 지우는 동작은 앱 업데이트 후부터 서버에 반영된다.
   - **명시적 미지원 / 영향 없음**:
     - **확장 프로그램 (Chrome·Edge·Whale)**: 제목·플랫폼 프리필만 전달하며 `rating` 저장·표시와 CSV 내보내기를 다루지 않는다.
     - **토스 인앱**: 별도 채널 번들 유지 대상으로 CSV 내보내기를 제공하지 않으며, 추후 번들 갱신 시 동일 읽기 경계(`4.5`·`3.0`)와 `clearRating`을 적용한다.
@@ -80,8 +80,10 @@
 | **신규 기록 — 느낌 선택** | 로컬 `rating = 5.0 \| 3.0 \| 1.0`, `clearRating: false`(또는 생략) | 새 행 `setRating(toRating(rating))` | `rating = 5.0 \| 3.0 \| 1.0` 저장·동기화 |
 | **신규 기록 — 느낌 미선택** | 로컬 `rating = null`, `clearRating` 생략/`false` | 새 행 `rating = null` 생성(동일 작품 기존 행이 이미 서버에 있던 `existingByTitle` 병합 시에는 서버의 기존 `rating` 보존) | 신규 기록은 `rating = null`로 저장·동기화 |
 | **기존 기록 — 느낌 새로 선택·변경** | 로컬 `rating = 5.0 \| 3.0 \| 1.0`, `clearRating: false`(또는 생략; 이전에 대기 중이던 `clearRating: true`가 있으면 해제) | `existing.setRating(toRating(rating))` | 새 표준 점수(`5.0`·`3.0`·`1.0`)로 갱신 및 이력 추가 |
-| **기존 기록 — 느낌 미변경 편집** (메모·상태·날짜·TPO 수정, `함께` 반응 갱신, **구버전 클라이언트 요청**) | 새 클라이언트는 기존 원시 `existing.rating`(`4.5`, `4.0`, `2.0`, `5.0`, `null`)을 덮어쓰지 않고 유지하며 `clearRating: false`(또는 생략). 구버전 요청은 `rating: null`, `clearRating` 생략 | `rating != null`이면 동일 원시 점수 유지, `rating == null && !Boolean.TRUE.equals(clearRating)`이면 **`existing.getRating()` 변경 안 함** | 서버·로컬의 기존 원점수(`4.5`, `4.0`, `2.0` 등) 100% 보존 |
+| **기존 기록 — 느낌 미변경 편집** (메모·상태·날짜·TPO 수정, `함께` 반응 갱신, **구버전 클라이언트 요청**) | 새 클라이언트는 로컬의 원점수를 유지한다. 대기 중인 느낌 변경이 없으면 요청의 `rating`과 `clearRating`을 생략하거나 `rating: null, clearRating: false`를 보낸다. 구버전의 `rating` 생략 또는 `null`도 같은 의미다. | `rating == null && !Boolean.TRUE.equals(clearRating)`이면 **서버의 현재 평점을 유지**한다. 구버전 요청에 숫자가 있으면 기존 계약에 따라 그 값을 적용한다. | 메모를 저장해도 타 기기에서 더 최근에 고르거나 지운 느낌을 되돌리지 않는다. |
 | **기존 기록 — 느낌 명시적 지우기** (`느낌 선택 지우기` / `Clear feeling` 또는 선택된 느낌 토글 해제) | 로컬 `rating = null` + 로컬 이력(`rating = null`) 즉시 반영, outbox/요청에 **`rating: null, clearRating: true`** 저장. **오프라인 중 같은 기록의 메모 등을 추가 편집해도 새 느낌을 선택하기 전까지 outbox의 `clearRating: true`를 유지** | `Boolean.TRUE.equals(clearRating) && rating == null`이면 **`existing.setRating(null)`** 적용 (`clearRating == true && rating != null` 모순 입력은 REST `400` / Sync `invalid_log_payload` 거절) | 서버 `watch_logs.rating = null`·`watch_log_history.rating = null` 반영 후 타 기기 `sync/pull`에 `"rating": null` 전달 |
+
+- **오프라인 연속 편집**. 아직 반영이 확인되지 않은 느낌 선택·재선택·지우기는 같은 기록의 후속 메모·상태 수정을 대기열에 합칠 때도 유지한다. 다음 명시적 느낌 변경은 앞선 선택 또는 지우기를 대체한다.
 
 - **동일 시각(`updatedAt`) 멱등 재시도 및 동률 충돌 규칙 ([`SyncService.handleEqualLog`](../../apps/api/src/main/java/com/watchlog/api/service/SyncService.java#L414-L435))**:
   - `Boolean.TRUE.equals(p.clearRating())`: `p.rating() == null && existing.getRating() == null`일 때만 동일 요청 재시도로 수락(추가 행 갱신·이력·전달 receipt 미생성)하고, `existing.getRating() != null`이면 동률 충돌이므로 `stale`로 거절해 커밋된 서버 상태를 보호한다.
@@ -170,7 +172,7 @@
 - **선행 변경과 적용 순서**
   1. 본 작업([#263](https://github.com/chawon/ott/issues/263))은 현재 집행 중인 전 플랫폼 화면 문구 카드([#264](https://github.com/chawon/ott/issues/264)~[#267](https://github.com/chawon/ott/issues/267))와 **별도 후속 트랙**으로 진행한다.
   2. Web과 네이티브 앱의 ‘기존 기록 느낌 지우기 동기화’가 API의 `clearRating` 처리에 의존하므로 반드시 **① API 배포 → 실제 운영 API 검증(지우기 `clearRating: true`, 동일 시각 재시도, 구버전 `rating: null` 미변경 원점수 보존) → ② 같은 검증된 `main` 전체 SHA로 Web/PWA 배포 → ③ Windows · Android · Apple 네이티브 스토어 순차 출시** 순서를 지킨다.
-  3. 네이티브 스토어 심사·업데이트 시차 동안에도 Jackson 기본 역직렬화가 알 수 없는 필드를 무시하고, 구 클라이언트의 `clearRating` 미전송 요청은 서버 원점수를 보존하므로 구/신 바이너리 혼재 구간에서 오류나 점수 유실이 발생하지 않는다.
+  3. 스토어 심사·업데이트 시차에는 구 설치판의 `rating` 생략·`null` 요청이 기존 점수를 유지하고, 새 설치판의 `clearRating: true` 요청이 실제로 서버 값을 지우는지 함께 확인한다.
 - **배포 SHA·스토어 버전·검증 기록란 (구현 후 갱신)**
   - API 운영 배포 SHA 및 검증 기록: 미반영 (구현·검증 후 전체 SHA 기록)
   - Web/PWA 운영 배포 SHA 및 검증 기록: 미반영 (API 검증 완료 후 동일 전체 SHA 기록)
@@ -179,7 +181,7 @@
   - Apple App Store (iOS/iPadOS/macOS) 버전: 미반영
 - **기존 데이터 보존, 되돌리는 조건과 방법, 남은 확인**
   - **데이터 보존**: DB 일괄 마이그레이션이 없으며 구버전 `rating: null` 요청은 기존과 동일하게 원점수를 유지하므로, 배포나 롤백 과정에서 기존 기록·수정 이력·기기 연결 ID 손실이 없다.
-  - **되돌리는 방법**: Web/API 이슈 발생 시 검증된 직전 `main` SHA 이미지로 Web → API 역순(또는 동시) 재배포하며, 네이티브 앱은 해당 커밋 revert 후 다음 스토어 패치로 되돌린다.
+  - **되돌리는 방법**. Web/PWA 또는 네이티브에 이 기능이 공개된 뒤에는 설치된 버전과 오프라인 대기열이 계속 `clearRating: true`를 보낼 수 있다. 이 기간 API는 지우기와 재시도를 처리하는 검증된 버전으로 되돌리거나 그 처리를 유지한 수정판을 배포한다. 그보다 이전 API는 새 요청을 처리하지 못해 지우기가 누락될 수 있다. 공개 전에는 Web/PWA를 먼저 복구한 뒤 API를 이전 검증 버전으로 되돌릴 수 있다. 네이티브 화면 변경은 다음 스토어 패치에 반영한다.
   - **남은 실기기·실사용 확인**: 운영 API 격리 테스트 계정에서 오프라인 느낌 지우기 → 메모 수정 → 재시도 → 타 기기 `sync/pull` 및 구버전 요청 원점수 보존 검증, Excel(Windows/macOS)·Apple Numbers·Google Sheets에서 Web CSV 기존 `E열` 수식 호환·한글 열림·수식 주입 방어 확인.
 
 ## 출시 후 개선 판단
