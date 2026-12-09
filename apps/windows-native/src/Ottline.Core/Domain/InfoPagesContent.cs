@@ -204,7 +204,7 @@ public static class InfoPagesContent
                         "개인 기록이 기본이고, 공유는 선택이에요",
                         new[]
                         {
-                            "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 나누기’를 직접 선택하면 작품과 메모가 ‘함께’ 화면에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
+                            "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 나누기’를 직접 선택하면 작품과 메모가 ‘함께’에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
                             "공유 카드도 원할 때 따로 만들 수 있어요. 나만 다시 읽을 기록은 개인 타임라인에 그대로 두어도 괜찮아요."
                         },
                         Array.Empty<GuideStepItem>()
@@ -451,15 +451,15 @@ public static class InfoPagesContent
         Description: "ottline은 넷플릭스, 티빙, 디즈니+ 같은 OTT의 시청 기록과 영화·시리즈·책 감상 기록을 빠르게 남겨 내 타임라인에 모으는 서비스예요. 번거로운 가입 없이 시작하고, 웹·Android·iPhone·iPad·macOS·Windows 앱과 토스 인앱에서도 같은 기록을 이어볼 수 있어요.",
         PairingTitle: "기록은 한 번 시작하면 계속 이어져요.",
         PairingDescription: "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 기기나 웹의 ‘내 공간’에 같은 코드를 입력하면 타임라인을 그대로 이어볼 수 있어요.",
-        PlatformsTitle: "웹에서 시작해, 더 다양한 곳으로",
+        PlatformsTitle: "어디서든 같은 타임라인으로",
         PlatformsDescription: "기기에 맞는 앱을 고르고, 기록 연결 코드로 같은 타임라인을 이어가세요.",
         Platforms: new[]
         {
             new AboutPlatformCard("01", "웹과 설치형 PWA", "브라우저에서 바로 쓰고, 홈 화면이나 데스크톱에 설치해 앱처럼 다시 열 수 있어요.", "웹에서 열기 ↗", "https://ottline.app/ko"),
-            new AboutPlatformCard("02", "Android 앱", "Google Play에서 설치해 홈 화면, 위젯, 시청 기록 알림 설정으로 더 빠르게 기록 화면에 들어갈 수 있어요.", "Google Play에서 ottline 설치 ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
-            new AboutPlatformCard("03", "iPhone·iPad 앱", "App Store에서 설치해 iPhone과 iPad에서도 같은 기록과 타임라인을 이어가요. iOS·iPadOS 16 이상에서 사용할 수 있어요.", "App Store에서 ottline 설치 ↗", "https://apps.apple.com/app/id6780318110"),
+            new AboutPlatformCard("02", "Android 앱", "Google Play에서 설치해 홈 화면, 위젯, 시청 기록 알림 설정으로 더 빠르게 기록 화면에 들어갈 수 있어요.", "Google Play에서 받기 ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
+            new AboutPlatformCard("03", "iPhone·iPad 앱", "App Store에서 설치해 iPhone과 iPad에서도 같은 기록과 타임라인을 이어가요. iOS·iPadOS 16 이상에서 사용할 수 있어요.", "App Store에서 받기 ↗", "https://apps.apple.com/app/id6780318110"),
             new AboutPlatformCard("04", "macOS 앱", "Mac에서도 영상과 책을 기록하고 돌아보세요. 기록 연결 코드로 iPhone·iPad·웹의 기록을 이어 쓸 수 있어요. macOS 14 이상에서 사용할 수 있어요.", "Mac App Store에서 받기 ↗", "https://apps.apple.com/app/id6780318110?platform=mac"),
-            new AboutPlatformCard("05", "Windows 앱", "기기에 기록을 보관해 오프라인에서도 꺼내 볼 수 있는 Windows 네이티브 앱이에요. Windows 11 위젯과 Ctrl+Shift+O로 빠르게 기록하고, 기록 연결 코드로 기존 기록도 이어가요.", "Microsoft Store ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
+            new AboutPlatformCard("05", "Windows 앱", "기기에 기록을 보관해 오프라인에서도 꺼내 볼 수 있는 Windows 네이티브 앱이에요. Windows 11 위젯과 Ctrl+Shift+O로 빠르게 기록하고, 기록 연결 코드로 기존 기록도 이어가요.", "Microsoft Store에서 받기 ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
             new AboutPlatformCard("06", "토스 인앱", "내 OTT 타임라인을 앱 설치 없이 토스에서 바로 열 수 있어요.", "토스에서 열기 ↗", "https://minion.toss.im/XYvjpUB2")
         },
         CompanionToolsTitle: "보조 도구",
@@ -502,15 +502,15 @@ public static class InfoPagesContent
         Description: "ottline helps you keep OTT watch history from services like Netflix, TVING, and Disney+, along with films, series, and books, on your own timeline. Start without signing up and continue across the web, Android, iPhone, iPad, macOS, Windows, and Toss in-app.",
         PairingTitle: "Once you start recording, your timeline keeps going.",
         PairingDescription: "Find your record connection code in My space on a device that has your records. Enter it in My space on another device or the web to continue the same timeline.",
-        PlatformsTitle: "Started on the web, opened in more places",
+        PlatformsTitle: "One timeline across your devices",
         PlatformsDescription: "Choose the app that fits your device and use your record connection code to continue the same timeline.",
         Platforms: new[]
         {
-            new AboutPlatformCard("01", "Web and installable PWA", "Use it directly in the browser, then install it on your home screen or desktop to reopen it like an app.", "Open the web app ↗", "https://ottline.app/en"),
-            new AboutPlatformCard("02", "Android app", "Install from Google Play to reach the record window from your home screen, widget, or watch reminder settings.", "Install from Google Play ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
-            new AboutPlatformCard("03", "iPhone & iPad app", "Install from the App Store and continue the same records and timeline on iPhone and iPad. Requires iOS or iPadOS 16 or later.", "Download on the App Store ↗", "https://apps.apple.com/app/id6780318110"),
-            new AboutPlatformCard("04", "macOS app", "Record and revisit movies, shows, and books on your Mac. Use your record connection code to continue the same timeline. Requires macOS 14 or later.", "Download on the Mac App Store ↗", "https://apps.apple.com/app/id6780318110?platform=mac"),
-            new AboutPlatformCard("05", "Windows app", "The native Windows app keeps your records on your device for offline viewing. Use Windows 11 widgets or Ctrl+Shift+O to start a record, and connect existing history with your code.", "Microsoft Store ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
+            new AboutPlatformCard("01", "Web and installable PWA", "Use it directly in the browser, then install it on your home screen or desktop to reopen it like an app.", "Open on the web ↗", "https://ottline.app/en"),
+            new AboutPlatformCard("02", "Android app", "Install from Google Play to reach the record window from your home screen, widget, or watch reminder settings.", "Get it on Google Play ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
+            new AboutPlatformCard("03", "iPhone & iPad app", "Install from the App Store and continue the same records and timeline on iPhone and iPad. Requires iOS or iPadOS 16 or later.", "Get it on the App Store ↗", "https://apps.apple.com/app/id6780318110"),
+            new AboutPlatformCard("04", "macOS app", "Record and revisit movies, shows, and books on your Mac. Use your record connection code to continue the same timeline. Requires macOS 14 or later.", "Get it on the Mac App Store ↗", "https://apps.apple.com/app/id6780318110?platform=mac"),
+            new AboutPlatformCard("05", "Windows app", "The native Windows app keeps your records on your device for offline viewing. Use Windows 11 widgets or Ctrl+Shift+O to start a record, and connect existing history with your code.", "Get it from Microsoft Store ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
             new AboutPlatformCard("06", "Toss in-app", "Open your OTT timeline directly inside Toss without installing another app.", "Open in Toss ↗", "https://minion.toss.im/XYvjpUB2")
         },
         CompanionToolsTitle: "Companion tools",
@@ -671,7 +671,7 @@ public static class InfoPagesContent
     );
 
     private static PrivacyPageContent BuildEnglishPrivacy() => new(
-        Title: "Privacy Policy",
+        Title: "Privacy policy",
         LastUpdated: "Last updated: November 8, 2026",
         Intro: "ottline (\"the Service\") values your privacy and complies with relevant laws. This policy guides you through the items of information processed, purposes, storage methods, and user rights.",
         Sections: new[]

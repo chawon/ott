@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using Ottline.App.Services;
@@ -21,9 +22,12 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledException += (_, args) =>
         {
             LogCrash(args.Exception);
+            var isEn = string.Equals(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "en", StringComparison.OrdinalIgnoreCase);
             System.Windows.MessageBox.Show(
-                $"ottline 실행 중 오류가 발생했습니다:\n{args.Exception.Message}\n\n{args.Exception.InnerException?.Message}",
-                "ottline 오류",
+                isEn
+                    ? $"Something went wrong while running ottline. Please restart the app:\n{args.Exception.Message}\n\n{args.Exception.InnerException?.Message}"
+                    : $"ottline을 실행하는 중 문제가 생겼어요. 앱을 다시 열어 주세요:\n{args.Exception.Message}\n\n{args.Exception.InnerException?.Message}",
+                isEn ? "ottline error" : "ottline 오류",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
             );
@@ -68,9 +72,12 @@ public partial class App : System.Windows.Application
         catch (Exception ex)
         {
             LogCrash(ex);
+            var isEn = string.Equals(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "en", StringComparison.OrdinalIgnoreCase);
             System.Windows.MessageBox.Show(
-                $"ottline 시작 오류:\n{ex.Message}\n\n{ex.InnerException?.Message}",
-                "ottline 시작 실패",
+                isEn
+                    ? $"Could not start ottline. Please try opening the app again:\n{ex.Message}\n\n{ex.InnerException?.Message}"
+                    : $"ottline을 시작하지 못했어요. 앱을 다시 열어 주세요:\n{ex.Message}\n\n{ex.InnerException?.Message}",
+                isEn ? "Could not start ottline" : "ottline 시작 실패",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
             );

@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-09 AlternativeTo 외부 디렉터리 등재 (#190)
+
+00:11 KST에 영문 소프트웨어 디렉터리 [AlternativeTo](https://alternativeto.net/software/ottline/about/) 등재와 주요 대안 서비스(`Letterboxd`, `Goodreads`, `The StoryGraph`, `Serializd`, `Sequel`) 연결을 확인했다. 디렉터리 정책에 따라 공식 웹사이트 링크는 UTM 없는 정식 URL로 등록했으며, 유입·첫 기록 전환은 자체 `acquisition`의 `bySource`(`alternativeto.net`, `referral`) 기준으로 분리 추적한다. [GEO/SEO](pages/architecture/geo-seo.md) · [#190](https://github.com/chawon/ott/issues/190)
+
 ## 2026-12-08 Windows 2.0.5.0 공개 확인 및 Store 업데이트 백필 검증 (#238)
 
 20:56 KST에 Partner Center Submission ID `1152921505702614581`(`main` `66d9700`, [PR #252](https://github.com/chawon/ott/pull/252), [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848))의 `Published` 전환과 한국(`ko-KR`)·미국(`en-US`) Microsoft Store 카탈로그의 Windows `2.0.5.0`(`x64`·`arm64`) 및 한·영 제품 제목 `ottline`(정책 `10.1.1.1` 조치) 반영을 확인했다. ARM64 실기기 Store 정식 설치판(`ChawonLee.ottline` `2.0.5.0`, `Arm64`, `SignatureKind: Store`, `Status: Ok`)에서 `2.0.4.0 → 2.0.5.0` 업데이트 후 로컬 DB 보존과 Windows 자격 증명 관리자(`ottline:vault.device_local`, 사용자 SID·`pairingCode` 포함) 자동 백필을 비파괴로 확인했으며, 같은 PC 삭제·재설치 및 브라우저 `Windows ↔ Web` 교차 동기화 검증은 [#238](https://github.com/chawon/ott/issues/238)에서 계속 진행한다. [Microsoft Store](pages/platforms/ms-store.md) · [플랫폼 현황](../docs/platforms.md) · [#238](https://github.com/chawon/ott/issues/238)

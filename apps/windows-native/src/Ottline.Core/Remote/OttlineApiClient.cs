@@ -1335,10 +1335,10 @@ public sealed class OttlineApiClient : IDisposable
             {
                 return null;
             }
-            _userId = userId.Trim();
-            _deviceId = deviceId.Trim();
+            var trimmedUserId = userId.Trim();
+            var trimmedDeviceId = deviceId.Trim();
             var issuedAt = GetStringOrDefault(root, "issuedAt", DateTimeOffset.UtcNow.ToString("O"));
-            return (_userId, _deviceId, code.Trim(), issuedAt);
+            return (trimmedUserId, trimmedDeviceId, code.Trim(), issuedAt);
         }
         catch
         {

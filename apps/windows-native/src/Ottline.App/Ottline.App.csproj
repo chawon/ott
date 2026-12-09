@@ -12,6 +12,7 @@
     <RootNamespace>Ottline.App</RootNamespace>
     <StartupObject>Ottline.App.Program</StartupObject>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <UseCurrentRuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">true</UseCurrentRuntimeIdentifier>
     <EnableDefaultWindowsAppSdkContentItems>false</EnableDefaultWindowsAppSdkContentItems>
     <EnableDefaultWindowsAppSdkPRIResourceItems>false</EnableDefaultWindowsAppSdkPRIResourceItems>
     <Version>2.0.5.0</Version>
