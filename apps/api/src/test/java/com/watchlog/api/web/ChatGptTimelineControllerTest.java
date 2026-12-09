@@ -16,6 +16,8 @@ import com.watchlog.api.service.ChatGptTokenService;
 import com.watchlog.api.service.LogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.json.JsonCompareMode;
@@ -32,12 +34,14 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.equalTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ChatGptTimelineControllerTest {
@@ -111,6 +115,28 @@ class ChatGptTimelineControllerTest {
         when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
         http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read"))))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+            "null,null", "-1.0,null", "0.0,null", "0.1,1", "2.99,1",
+            "3.0,3", "4.49,3", "4.5,5", "5.0,5", "5.01,null"
+    })
+    void serializesTheFeelingBucketAtTheExactBoundaries(String rating, Integer expected) throws Exception {
+        var title = new TitleEntity(UUID.randomUUID(), TitleType.movie, "Feeling boundary");
+        var log = new WatchLogEntity(UUID.randomUUID(), title, Status.DONE);
+        log.setRating(rating == null ? null : new BigDecimal(rating));
+
+        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
+        when(logs.findFiltered(USER, null, "DONE", null, null, null, null,
+                null, null, null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
+
+        var ratingField = jsonPath("$[0].rating");
+        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read")))
+                        .queryParam("status", "DONE"))
+                .andExpect(status().isOk())
+                .andExpect(ratingField.hasJsonPath())
+                .andExpect(ratingField.value(equalTo(expected)));
     }
 
     @Test
