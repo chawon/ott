@@ -201,6 +201,30 @@ async function browserProfile(browser, lang) {
   return context;
 }
 
+async function checkApprovalLanguage() {
+  const cases = [
+    { ui: ["fr en-GB ko"], accept: "ko-KR", expected: "en", valid: true,
+      copy: "Connect your timeline to Fixture AI?" },
+    { ui: ["ko-KR en"], accept: "en-US", expected: "ko", valid: true,
+      copy: "내 타임라인을 ‘Fixture AI’에 연결할까요?" },
+    { ui: [], accept: "en-US", expected: "en", valid: false,
+      copy: "We couldn’t confirm the connection request" },
+    { ui: ["fr", "en"], accept: "ko-KR", expected: "ko", valid: false,
+      copy: "연결 요청을 확인하지 못했어요" },
+  ];
+  for (const { ui, accept, expected, valid, copy } of cases) {
+    const url = new URL(valid ? authorizeUrl(expected) : issuer + "/authorize");
+    url.searchParams.delete("ui_locales");
+    for (const hint of ui) url.searchParams.append("ui_locales", hint);
+    const response = await fetch(url, { headers: { "accept-language": accept } });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, new RegExp(`<html[^>]*lang="${expected}"`));
+    assert.ok(html.includes(copy), `Expected server-rendered ${expected} approval copy`);
+  }
+  console.log("PASS approval document and copy agree for Korean, English and invalid requests");
+}
+
 async function mountWidget(page, lang, html) {
   await page.evaluate(({ lang, html }) => {
     const iframe = document.createElement("iframe");
@@ -239,6 +263,7 @@ async function driveFirstRecord(browser, lang) {
   const page = await context.newPage();
   try {
     await page.goto(authorizeUrl(lang));
+    assert.equal(await page.locator("html").getAttribute("lang"), lang);
     const consent = page.getByRole("checkbox");
     assert.equal(await consent.isChecked(), false);
     const begin = page.getByRole("button", { name: lang === "ko" ? "새 타임라인 만들고 바로 연결하기" : "Start a new timeline and connect" });
@@ -408,6 +433,7 @@ try {
   assert.equal((await fetch(resource)).status, 401);
   const metadata = await (await fetch(origin + "/.well-known/oauth-authorization-server/ai/oauth")).json();
   assert.equal(metadata.issuer, issuer);
+  await checkApprovalLanguage();
   browser = await chromium.launch();
   for (const lang of ["ko", "en"]) await driveFirstRecord(browser, lang);
   await driveExistingOptions(browser);

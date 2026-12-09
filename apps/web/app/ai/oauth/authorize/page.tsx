@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { prepareAiApproval } from "@/lib/ai/approvalBackend";
 import { authorizationRequest, preparedApproval } from "@/lib/ai/approvalContract";
 import { approvalCopy } from "@/lib/ai/approvalCopy";
-import { resolveChatGptLocale } from "@/lib/chatgpt/copy";
+import { aiApprovalLocale } from "@/lib/ai/approvalLocale";
 
 import ApprovalForm from "./ApprovalForm";
 
@@ -13,8 +13,7 @@ export default async function AuthorizeAiPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [query, requestHeaders] = await Promise.all([searchParams, headers()]);
-  const locale = resolveChatGptLocale(requestHeaders.get("accept-language"),
-    typeof query.ui_locales === "string" ? query.ui_locales : undefined);
+  const locale = aiApprovalLocale(requestHeaders);
   const copy = approvalCopy[locale];
   const authorization = authorizationRequest.safeParse(query);
   let error = copy.invalidRequest;

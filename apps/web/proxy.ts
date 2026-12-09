@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import createMiddleware from "next-intl/middleware";
 
 import { routing } from "./i18n/routing";
+import { AI_APPROVAL_LOCALE_HEADER } from "./lib/ai/approvalLocale";
+import { resolveChatGptLocale } from "./lib/chatgpt/copy";
 import {
   CloudflareAccessConfigurationError,
   isAdminPath,
@@ -81,6 +83,17 @@ export default async function proxy(request: NextRequest) {
 
   if (pathname === "/chatgpt" || pathname.startsWith("/chatgpt/")) {
     return NextResponse.next();
+  }
+  if (pathname === "/ai/oauth/authorize") {
+    // The root layout cannot read search params. Pass the resolved locale to both renderers.
+    const requested = request.nextUrl.searchParams.getAll("ui_locales");
+    const locale = resolveChatGptLocale(
+      request.headers.get("accept-language"),
+      requested.length === 1 ? requested[0] : undefined,
+    );
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set(AI_APPROVAL_LOCALE_HEADER, locale);
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
   if (pathname === "/mcp" || pathname.startsWith("/ai/oauth/")) {
     return NextResponse.next();
