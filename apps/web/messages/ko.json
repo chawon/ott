@@ -393,6 +393,22 @@
     "errorMessage": "리액션을 남기지 못했어요.",
     "editLink": "내 기록 보기"
   },
+  "AiTimelineCopy": {
+    "title": "AI 추천 질문 복사",
+    "description": "이 기기의 기록으로 추천 질문을 만들어요. 복사한 뒤 ChatGPT, Claude, Gemini 중 원하는 채팅에 붙여넣으세요.",
+    "contextLabel": "메모·장소·상황도 포함하기",
+    "action": "추천 질문 복사",
+    "loading": "이 기기의 기록을 불러오고 있어요.",
+    "unavailable": "이 기기의 기록을 열지 못했어요. 내 공간을 다시 열어 주세요.",
+    "empty": "기록을 하나 남기면 추천 질문을 만들 수 있어요.",
+    "copied": "복사했어요. 원하는 AI 채팅에 붙여넣으세요.",
+    "copyFailed": "클립보드에 복사하지 못했어요. 다시 시도하거나 아래 질문을 직접 복사해 주세요.",
+    "manualCopy": "직접 복사할 질문",
+    "question": "아래는 내가 ottline에 남긴 영화·시리즈·책 기록이야. 감상이나 독서를 마친 작품은 새 추천 목록에서 빼고, 상태와 느낌을 참고해 아직 보거나 읽지 않은 작품을 이유와 함께 추천해 줘.",
+    "place": "장소 {value}",
+    "occasion": "상황 {value}",
+    "note": "메모 {value}"
+  },
   "Account": {
     "titleModern": "내 공간",
     "descriptionModern": "내 프로필과 기록, 기기 연결을 한곳에서 살펴봐요.",

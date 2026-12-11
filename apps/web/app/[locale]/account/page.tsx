@@ -12,10 +12,12 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import styles from "@/components/AccountSpace.module.css";
+import AiTimelineCopySection from "@/components/AiTimelineCopySection";
 import ProfileAvatar from "@/components/ProfileAvatar";
 import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
 import { Link as IntlLink } from "@/i18n/routing";
+import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
 import { api } from "@/lib/api";
 import { pairWithCode } from "@/lib/auth";
@@ -67,6 +69,7 @@ export default function AccountPage() {
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState(false);
   const [logs, setLogs] = useState<WatchLog[]>([]);
+  const [localRecords, setLocalRecords] = useState<"loading" | "ready" | "unavailable">("loading");
   const [exportRange, setExportRange] = useState<"ALL" | "video" | "book">(
     "ALL",
   );
@@ -99,6 +102,7 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
+    let readVersion = 0;
     function refreshAccount() {
       setUserId(getUserId());
       setDeviceId(getDeviceId());
@@ -106,12 +110,21 @@ export default function AccountPage() {
       setShowAndroidAppSection(isGooglePlayTwaContext());
       setInitializing(false);
       void loadDevices();
-      void listAllLogsLocal().then(setLogs);
+      const version = ++readVersion;
+      void listAllLogsLocal().then((records) => {
+        if (version !== readVersion) return;
+        setLogs(records);
+        setLocalRecords("ready");
+      }, () => {
+        if (version !== readVersion) return;
+        setLocalRecords("unavailable");
+      });
     }
     refreshAccount();
     for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
       window.addEventListener(event, refreshAccount);
     return () => {
+      readVersion++;
       for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
         window.removeEventListener(event, refreshAccount);
     };
@@ -698,6 +711,22 @@ export default function AccountPage() {
           )}
         </div>
       </div>
+      <section className={styles.panel} aria-labelledby="ai-connection-title">
+        <h2 id="ai-connection-title">{copy("AI와 내 타임라인 연결하기", "Use your timeline with AI")}</h2>
+        <p>{copy("사용 중인 AI에서 ottline에 남긴 영화·시리즈·독서 기록을 불러올 수 있어요.", "Read the movies, series, and books you logged in ottline from your AI.")}</p>
+        <IntlLink className={styles.button} href="/ai/connect">
+          {copy("연결 안내 보기", "View connection instructions")}
+          <ArrowRight aria-hidden="true" size={17} />
+        </IntlLink>
+      </section>
+      <AiTimelineCopySection
+        logs={logs}
+        state={localRecords}
+        emptyAction={<QuickLogAction className={styles.button} />}
+        onCopy={(result) => {
+          if (navigator.onLine) void trackEvent("ai_prompt_copy", result);
+        }}
+      />
       <div className={styles.lowerGrid}>
         <section className={styles.panel}>
           <h2>{tAccount("exportTitle")}</h2>
