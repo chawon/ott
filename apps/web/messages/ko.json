@@ -869,7 +869,8 @@
     "place": "장소",
     "occasion": "누구와",
     "platform": "플랫폼",
-    "note": "메모"
+    "note": "메모",
+    "feeling": "느낌"
   },
   "Feedback": {
     "title": "내 문의함",

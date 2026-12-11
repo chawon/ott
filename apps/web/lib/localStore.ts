@@ -1,7 +1,7 @@
 import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type LocalWatchLog, type OutboxItem } from "./db";
 import type { Title, UserProfile, WatchLog, WatchLogHistory } from "./types";
-import { safeUUID } from "./utils";
+import { type FeelingScore, safeUUID } from "./utils";
 
 const PROFILE_CACHE_KEY = "watchlog.profile.v1";
 const PROFILE_PROMPT_DISMISSED_KEY = "watchlog.profilePromptDismissed";
@@ -490,8 +490,9 @@ export async function enqueueCreateLog(
 
 async function enqueueUpdateLog(
   logId: string,
-  payload: Record<string, unknown>,
+  payload: LogEditChange,
   followup: boolean,
+  createdAt: string,
 ) {
   const item: OutboxItem = {
     id: safeUUID(),
@@ -502,50 +503,58 @@ async function enqueueUpdateLog(
     payload: {
       log: payload,
     },
-    createdAt: nowIso(),
+    createdAt,
     attempts: 0,
     lastError: null,
   };
   await db.outbox.put(item);
 }
 
+type LogEditChange = Record<string, unknown> & {
+  updatedAt: string;
+  payload: Record<string, unknown>;
+};
+
+type QueuedLogPayload = Record<string, unknown> & { log?: LogEditChange };
+type FeelingChange = { rating: number | null; clearRating: boolean };
+
+function queuedLogPayload(item: OutboxItem): QueuedLogPayload | undefined {
+  if (!item.payload || typeof item.payload !== "object") return undefined;
+  return item.payload as QueuedLogPayload;
+}
+
+function queuedFeeling(change?: LogEditChange): FeelingChange | undefined {
+  const { rating, clearRating } = change?.payload ?? {};
+  if (clearRating === true && rating === null) return { rating, clearRating };
+  // Older queues also contain rating snapshots on unrelated edits.
+  if (clearRating === false && typeof rating === "number") {
+    return { rating, clearRating };
+  }
+}
+
+function afterTimestamp(timestamp: string, previous?: string) {
+  const previousMs = Date.parse(previous ?? "");
+  return previousMs >= Date.parse(timestamp)
+    ? new Date(previousMs + 1).toISOString()
+    : timestamp;
+}
+
 async function updatePendingCreatePayload(
-  localLogId: string,
-  payload: Record<string, unknown>,
+  pending: OutboxItem | undefined,
+  change: LogEditChange,
   followup: boolean,
 ) {
-  const pending = await db.outbox
-    .filter(
-      (item) =>
-        item.type === "create_log" &&
-        item.localLogId === localLogId &&
-        (!item.userId || item.userId === getUserId()),
-    )
-    .first();
-  if (pending?.type !== "create_log") return false;
-  if (typeof pending.payload !== "object" || pending.payload === null)
-    return false;
-  type SyncLogPayload = Record<string, unknown> & {
-    payload?: Record<string, unknown>;
-  };
-  type PendingCreatePayload = Record<string, unknown> & {
-    log?: SyncLogPayload;
-  };
-  const prev = pending.payload as PendingCreatePayload;
-  const nextLog: SyncLogPayload = { ...payload };
-  const prevTitleId = prev.log?.payload?.titleId;
-  if (prevTitleId && !nextLog?.payload?.titleId) {
-    nextLog.payload = {
-      ...(nextLog.payload ?? {}),
-      titleId: prevTitleId,
-    };
+  if (!pending) return false;
+  const previous = queuedLogPayload(pending);
+  if (!previous) return false;
+  const fields = previous.log?.payload;
+  const payload = { ...change.payload };
+  if (fields?.titleId && !payload.titleId) payload.titleId = fields.titleId;
+  if (fields?.rating !== undefined && payload.rating === undefined) {
+    payload.rating = fields.rating;
   }
-  const next = {
-    ...prev,
-    log: nextLog,
-  };
   await db.outbox.update(pending.id, {
-    payload: next,
+    payload: { ...previous, log: { ...change, payload } },
     phase: followup ? "followup" : undefined,
   });
   return true;
@@ -555,35 +564,86 @@ async function updatePendingCreatePayload(
 // A pull in another tab can observe either side of a save, never half of it.
 export async function saveLogEdit(
   log: WatchLog,
-  change: Record<string, unknown> & { updatedAt: string },
+  change: LogEditChange,
   history: WatchLogHistory,
+  feeling?: FeelingScore | null,
 ) {
   const userId = getUserId();
-  await db.transaction(
+  return db.transaction(
     "rw",
     db.titles,
     db.logs,
     db.outbox,
     db.history,
     async () => {
-      const followup = !!(await db.outbox
+      const legacyOwner =
+        typeof localStorage === "undefined"
+          ? userId
+          : (localStorage.getItem("watchlog.lastSyncUserId") ?? userId);
+      const pending = await db.outbox
+        .orderBy("createdAt")
         .filter(
           (row) =>
-            row.userId === userId && outboxLogId(row) === log.id && !!row.phase,
+            (row.userId ?? legacyOwner) === userId && outboxLogId(row) === log.id,
         )
-        .first());
+        .toArray();
+      const last = pending.at(-1);
+      const followup = pending.some((row) => !!row.phase);
+      let intent: FeelingChange | undefined =
+        feeling === undefined
+          ? undefined
+          : { rating: feeling, clearRating: feeling === null };
+      if (intent) {
+        // Keep the exact payload of an operation that may already have reached the server.
+        for (const row of pending) {
+          if (row.type !== "update_log" || row.phase || row.attempts) continue;
+          const previous = queuedLogPayload(row);
+          const previousLog = previous?.log;
+          if (!previousLog || !queuedFeeling(previousLog)) continue;
+          const payload = { ...previousLog.payload };
+          delete payload.rating;
+          delete payload.clearRating;
+          await db.outbox.update(row.id, {
+            payload: { ...previous, log: { ...previousLog, payload } },
+          });
+        }
+      } else {
+        const latest = pending.findLast((row) =>
+          queuedFeeling(queuedLogPayload(row)?.log),
+        );
+        intent = latest && queuedFeeling(queuedLogPayload(latest)?.log);
+      }
+      const next = intent
+        ? {
+            ...change,
+            updatedAt: afterTimestamp(
+              change.updatedAt,
+              last && queuedLogPayload(last)?.log?.updatedAt,
+            ),
+            payload: { ...change.payload, ...intent },
+          }
+        : change;
+      const current = await db.logs.get(log.id);
+      const rating = feeling !== undefined ? feeling : current ? current.rating : log.rating;
+      const saved = { ...log, rating, updatedAt: next.updatedAt };
       await upsertTitleLocal(log.title);
       await db.logs.put({
-        ...log,
+        ...saved,
         titleId: log.title.id,
-        updatedAt: change.updatedAt,
       });
-      if (!(await updatePendingCreatePayload(log.id, change, followup))) {
-        await enqueueUpdateLog(log.id, change, followup);
+      const create = pending.find((row) => row.type === "create_log");
+      if (!(await updatePendingCreatePayload(create, next, followup))) {
+        await enqueueUpdateLog(
+          log.id,
+          next,
+          followup,
+          afterTimestamp(nowIso(), last?.createdAt),
+        );
       }
-      await upsertHistoryLocal([history]);
+      await upsertHistoryLocal([{ ...history, rating }]);
       if (getUserId() !== userId)
         throw new Error("The active account changed during save");
+      return saved;
     },
   );
 }

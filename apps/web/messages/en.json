@@ -869,7 +869,8 @@
     "place": "Place",
     "occasion": "Occasion",
     "platform": "Platform",
-    "note": "Note"
+    "note": "Note",
+    "feeling": "Feeling"
   },
   "Feedback": {
     "title": "My inbox",
