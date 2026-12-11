@@ -13,6 +13,7 @@ public record ChatGptTimelineLogDto(
         Title title, Status status, Integer rating, String ott, LocalDate watchedAt
 ) {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final BigDecimal TOP_FEELING_THRESHOLD = BigDecimal.valueOf(4.5);
 
     public static ChatGptTimelineLogDto from(WatchLogEntity log) {
         var title = log.getTitle();
@@ -26,8 +27,8 @@ public record ChatGptTimelineLogDto(
     }
 
     private static Integer feeling(BigDecimal rating) {
-        if (rating == null || rating.signum() <= 0) return null;
-        if (rating.compareTo(BigDecimal.valueOf(5)) >= 0) return 5;
+        if (rating == null || rating.signum() <= 0 || rating.compareTo(BigDecimal.valueOf(5)) > 0) return null;
+        if (rating.compareTo(TOP_FEELING_THRESHOLD) >= 0) return 5;
         return rating.compareTo(BigDecimal.valueOf(3)) >= 0 ? 3 : 1;
     }
 

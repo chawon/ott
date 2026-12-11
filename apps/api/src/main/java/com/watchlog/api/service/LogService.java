@@ -237,6 +237,10 @@ public class LogService {
 
     @Transactional
     public WatchLogEntity update(UUID id, UpdateWatchLogRequest req, UUID userId) {
+        boolean clearRating = Boolean.TRUE.equals(req.clearRating());
+        if (clearRating && req.rating() != null) {
+            throw new IllegalArgumentException("rating and clearRating cannot be provided together");
+        }
         writeLock.acquire(userId);
         var log = watchLogRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Log not found: " + id));
@@ -245,7 +249,7 @@ public class LogService {
         }
 
         if (req.status() != null) log.setStatus(req.status());
-        if (req.rating() != null) log.setRating(toRating(req.rating()));
+        if (clearRating || req.rating() != null) log.setRating(toRating(req.rating()));
         if (req.note() != null) log.setNote(req.note().trim().isEmpty() ? null : req.note().trim());
         if (req.ott() != null) log.setOtt(req.ott().trim().isEmpty() ? null : req.ott().trim());
         if (req.spoiler() != null) log.setSpoiler(req.spoiler());
@@ -264,8 +268,8 @@ public class LogService {
         return log;
     }
 
-    private static BigDecimal toRating(Double v) {
-        if (v == null) return null;
-        return BigDecimal.valueOf(v).setScale(1, RoundingMode.HALF_UP);
+    static BigDecimal toRating(Double rating) {
+        if (rating == null) return null;
+        return BigDecimal.valueOf(rating).setScale(1, RoundingMode.HALF_UP);
     }
 }

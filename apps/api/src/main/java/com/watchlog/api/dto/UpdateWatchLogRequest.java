@@ -20,5 +20,6 @@ public record UpdateWatchLogRequest(
         LogOrigin origin,
         OffsetDateTime watchedAt,
         Place place,
-        Occasion occasion
+        Occasion occasion,
+        Boolean clearRating
 ) {}

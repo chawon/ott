@@ -71,7 +71,7 @@ class BookProviderMigrationTest {
                 null, null, null, null, "8983921986", null, null, provider,
                 provider.equals("GOOGLE_BOOKS") ? "google-volume" : "8983921986");
         var logPayload = new SyncLogPayload(incomingId, Status.DONE, null, "My note", false, null,
-                null, null, null, null, null, timestamp, null, null);
+                null, null, null, null, null, timestamp, null, null, null);
         var request = new SyncPushRequest(null, "test-device", timestamp,
                 new SyncChanges(List.of(new SyncChange<>(incomingLogId, "upsert", timestamp, logPayload)),
                         List.of(new SyncChange<>(incomingId, "upsert", timestamp, payload))));
