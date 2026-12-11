@@ -1,4 +1,4 @@
-import { Occasion, Place, Status, Title, WatchLog } from "./types";
+import type { Occasion, Place, Status, Title, WatchLog } from "./types";
 export function cn(...inputs: Array<string | undefined | null | false>) {
   return inputs.filter(Boolean).join(" ");
 }
@@ -133,33 +133,26 @@ export function tmdbResize(url: string, size = "w185") {
   return url;
 }
 
-const VIDEO_RATING_OPTIONS = [
-  { value: 5, label: "😍 Amazing!" },
-  { value: 3, label: "🙂 Good" },
-  { value: 1, label: "😕 Disappointing" },
-];
+const VIDEO_FEELINGS = [
+  { value: 5, emoji: "😍", label: "Excellent", message: "ratingBestModern" },
+  { value: 3, emoji: "🙂", label: "Worth watching", message: "ratingSosoModern" },
+  { value: 1, emoji: "😕", label: "Disappointing", message: "ratingBadModern" },
+] as const;
 
-const BOOK_RATING_OPTIONS = [
-  { value: 5, label: "📚 Life-changing" },
-  { value: 3, label: "🙂 Worth reading" },
-  { value: 1, label: "😕 Disappointing" },
-];
+const BOOK_FEELINGS = [
+  { value: 5, emoji: "📚", label: "Life-changing", message: "ratingBestBookModern" },
+  { value: 3, emoji: "🙂", label: "Not bad", message: "ratingSosoBookModern" },
+  { value: 1, emoji: "😕", label: "Disappointing", message: "ratingBadBook" },
+] as const;
+
+export type FeelingScore = (typeof VIDEO_FEELINGS)[number]["value"];
 
 export function ratingOptionsForType(type?: Title["type"], t?: any) {
-  if (t) {
-    return type === "book"
-      ? [
-          { value: 5, label: "📚 " + t("ratingBestBookModern") },
-          { value: 3, label: "🙂 " + t("ratingSosoBookModern") },
-          { value: 1, label: "😕 " + t("ratingBadBook") },
-        ]
-      : [
-          { value: 5, label: "😍 " + t("ratingBestModern") },
-          { value: 3, label: "🙂 " + t("ratingSosoModern") },
-          { value: 1, label: "😕 " + t("ratingBadModern") },
-        ];
-  }
-  return type === "book" ? BOOK_RATING_OPTIONS : VIDEO_RATING_OPTIONS;
+  const options = type === "book" ? BOOK_FEELINGS : VIDEO_FEELINGS;
+  return options.map(({ value, label, message }) => ({
+    value,
+    label: t ? t(message) : label,
+  }));
 }
 
 export function ratingDisplay(
@@ -167,27 +160,16 @@ export function ratingDisplay(
   titleType?: Title["type"],
   t?: any,
 ) {
-  if (typeof rating !== "number") return null;
-  if (t) {
-    if (titleType === "book") {
-      if (rating >= 5)
-        return { emoji: "📚", label: t("ratingBestBookModern"), value: 5 };
-      if (rating >= 3)
-        return { emoji: "🙂", label: t("ratingSosoBookModern"), value: 3 };
-      return { emoji: "😕", label: t("ratingBadBook"), value: 1 };
-    }
-    if (rating >= 5)
-      return { emoji: "😍", label: t("ratingBestModern"), value: 5 };
-    if (rating >= 3)
-      return { emoji: "🙂", label: t("ratingSosoModern"), value: 3 };
-    return { emoji: "😕", label: t("ratingBadModern"), value: 1 };
+  if (
+    typeof rating !== "number" ||
+    !Number.isFinite(rating) ||
+    rating <= 0 ||
+    rating > 5
+  ) {
+    return null;
   }
-  if (titleType === "book") {
-    if (rating >= 5) return { emoji: "📚", label: "Life-changing", value: 5 };
-    if (rating >= 3) return { emoji: "🙂", label: "Worth reading", value: 3 };
-    return { emoji: "😕", label: "Disappointing", value: 1 };
-  }
-  if (rating >= 5) return { emoji: "😍", label: "Amazing!", value: 5 };
-  if (rating >= 3) return { emoji: "🙂", label: "Good", value: 3 };
-  return { emoji: "😕", label: "Disappointing", value: 1 };
+  const options = titleType === "book" ? BOOK_FEELINGS : VIDEO_FEELINGS;
+  const bucket = rating >= 4.5 ? 0 : rating >= 3 ? 1 : 2;
+  const { value, emoji, label, message } = options[bucket];
+  return { value, emoji, label: t ? t(message) : label };
 }

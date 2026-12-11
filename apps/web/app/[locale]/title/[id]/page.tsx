@@ -43,6 +43,7 @@ import type {
   WatchLogHistory,
 } from "@/lib/types";
 import {
+  type FeelingScore,
   formatNoteInline,
   OCCASION_LABELS,
   occasionLabel,
@@ -203,7 +204,7 @@ export default function TitlePage() {
   const [err, setErr] = useState<string | null>(null);
 
   const [status, setStatus] = useState<Status>("IN_PROGRESS");
-  const [rating, setRating] = useState<number | "">("");
+  const [ratingDraft, setRatingDraft] = useState<FeelingScore | null>();
   const [ott, setOtt] = useState("");
   const [ottSelect, setOttSelect] = useState<string>("");
   const [note, setNote] = useState("");
@@ -356,9 +357,6 @@ export default function TitlePage() {
       applied = true;
       setLog(localCurrent);
       setStatus(localCurrent.status);
-      setRating(
-        typeof localCurrent.rating === "number" ? localCurrent.rating : "",
-      );
       setOtt(localCurrent.ott ?? "");
       setOttSelect("");
       setNote(localCurrent.note ?? "");
@@ -420,7 +418,6 @@ export default function TitlePage() {
       }
 
       setStatus(current.status);
-      setRating(typeof current.rating === "number" ? current.rating : "");
       setOtt(current.ott ?? "");
       setOttSelect("");
       setNote(current.note ?? "");
@@ -461,6 +458,7 @@ export default function TitlePage() {
   }, [titleId, loadLocalOnly, tDetail]);
 
   useEffect(() => {
+    setRatingDraft(undefined);
     void reloadAll();
   }, [reloadAll]);
 
@@ -558,7 +556,6 @@ export default function TitlePage() {
 
   const isDirty = useMemo(() => {
     if (!log) return false;
-    const baselineRating = typeof log.rating === "number" ? log.rating : null;
     const baselineOtt = log.ott ?? "";
     const baselineNote = log.note ?? "";
     const baselinePlace = log.place ?? "";
@@ -572,7 +569,7 @@ export default function TitlePage() {
       typeof log.seasonYear === "number" ? log.seasonYear : null;
     return (
       status !== log.status ||
-      (rating === "" ? null : rating) !== baselineRating ||
+      ratingDraft !== undefined ||
       ott.trim() !== baselineOtt ||
       note.trim() !== baselineNote ||
       place !== baselinePlace ||
@@ -585,7 +582,7 @@ export default function TitlePage() {
   }, [
     log,
     status,
-    rating,
+    ratingDraft,
     ott,
     note,
     place,
@@ -627,7 +624,6 @@ export default function TitlePage() {
         updatedAt: now,
         payload: {
           status,
-          rating: rating === "" ? null : rating,
           ott: ott.trim() ? ott.trim() : null,
           note: note.trim() ? note.trim() : null,
           seasonNumber: selectedSeason === "" ? null : selectedSeason,
@@ -644,7 +640,7 @@ export default function TitlePage() {
       const updatedLocal: WatchLog = {
         ...log,
         status,
-        rating: rating === "" ? null : rating,
+        rating: ratingDraft === undefined ? log.rating : ratingDraft,
         ott: ott.trim() ? ott.trim() : null,
         note: note.trim() ? note.trim() : null,
         seasonNumber: selectedSeason === "" ? null : selectedSeason,
@@ -659,13 +655,12 @@ export default function TitlePage() {
         watchedAt: pickedWatchedAt ?? log.watchedAt,
       };
 
-      setLog(updatedLocal);
       const historyEntry: WatchLogHistory = {
         id: safeUUID(),
         logId: log.id,
         recordedAt: now,
         status,
-        rating: rating === "" ? null : rating,
+        rating: updatedLocal.rating,
         note: note.trim() ? note.trim() : null,
         spoiler: false,
         ott: ott.trim() ? ott.trim() : null,
@@ -678,8 +673,10 @@ export default function TitlePage() {
         place: place || null,
         occasion: occasion || null,
       };
-      setHistory((prev) => [historyEntry, ...prev]);
-      await saveLogEdit(updatedLocal, payload, historyEntry);
+      const saved = await saveLogEdit(updatedLocal, payload, historyEntry, ratingDraft);
+      setLog(saved);
+      setHistory((prev) => [{ ...historyEntry, rating: saved.rating }, ...prev]);
+      setRatingDraft(undefined);
       await syncOutbox();
       setEditOpen(false);
     } catch (error) {
@@ -992,9 +989,9 @@ export default function TitlePage() {
 
                 <div className="md:col-span-2">
                   <RecordFeelings
-                    value={rating}
+                    value={ratingDraft === undefined ? log?.rating : ratingDraft}
                     type={title.type}
-                    onChange={setRating}
+                    onChange={setRatingDraft}
                   />
                 </div>
 

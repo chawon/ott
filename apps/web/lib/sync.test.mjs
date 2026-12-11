@@ -482,6 +482,96 @@ async function seed(h, row = operation("update_log", "operation")) {
   return local;
 }
 
+async function saveFeelingDraft(h, note, feeling) {
+  const local = await h.db.logs.get("record");
+  return h.store.saveLogEdit(
+    { ...local, note, syncStatus: "pending" },
+    { id: local.id, op: "upsert", updatedAt: sentAt, payload: { titleId: title.id, status: "DONE", note } },
+    history(note, note),
+    feeling,
+  );
+}
+
+test("an untouched edit keeps the raw score locally without updating a peer's feeling", async () => {
+  const h = await harness({
+    pull: async () => serverPull([serverRow({ rating: null, note: "memo" })]),
+  });
+  await h.store.upsertLogLocal({ ...serverRow({ rating: 4.5 }), title });
+  const saved = await saveFeelingDraft(h, "memo");
+  assert.equal(saved.rating, 4.5);
+  assert.equal((await h.db.history.get("memo")).rating, 4.5);
+  await h.sync();
+  const fields = h.requests.find((row) => row.log).log.payload;
+  assert.ok(!Object.hasOwn(fields, "rating") && !Object.hasOwn(fields, "clearRating"));
+  assert.equal((await h.db.logs.get("record")).rating, null);
+});
+
+for (const creating of [false, true]) {
+  for (const feeling of [null, 5]) {
+    test(`${creating ? "pending create" : "existing record"} keeps an explicit ${feeling === null ? "clear" : "selection"} across a later memo, restart and lost acknowledgement`, async () => {
+      const indexedDB = new IDBFactory();
+      const before = await harness({ indexedDB });
+      before.online.onLine = false;
+      if (creating) await seed(before, operation("create_log", "create"));
+      await before.store.upsertLogLocal({ ...serverRow({ rating: 4.5, updatedAt: sentAt }), title });
+      await saveFeelingDraft(before, "feeling", feeling);
+      await saveFeelingDraft(before, "memo");
+      assert.equal((await before.db.logs.get("record")).rating, feeling);
+      assert.equal((await before.db.history.get("feeling")).rating, feeling);
+      assert.equal((await before.db.history.get("memo")).rating, feeling);
+      before.db.close();
+
+      let committed = serverRow({ rating: 4.5 });
+      let loseResponse = true;
+      const after = await harness({
+        indexedDB,
+        push: (log) => {
+          committed = { ...committed, updatedAt: log.updatedAt, note: log.payload.note };
+          if (log.payload.clearRating || typeof log.payload.rating === "number") {
+            committed.rating = log.payload.rating;
+          }
+          if (loseResponse) {
+            loseResponse = false;
+            throw new TypeError("Acknowledgement lost");
+          }
+        },
+        pull: async () => serverPull([committed]),
+      });
+      const queued = await after.queue();
+      const latest = queued.at(-1).payload.log;
+      assert.equal(latest.payload.note, "memo");
+      assert.equal(latest.payload.rating, feeling);
+      assert.equal(latest.payload.clearRating, feeling === null);
+      await after.sync();
+      assert.equal((await after.queue()).length, queued.length);
+      await after.sync();
+      assert.equal((await after.queue()).length, 0);
+      const pushed = after.requests.flatMap((request) => request.log ? [request.log] : []);
+      assert.deepEqual(pushed[0], pushed[1], "retry preserves the original wire operation");
+      assert.equal(committed.note, "memo");
+      const other = await harness({ pull: async () => serverPull([committed]) });
+      await other.sync();
+      assert.equal((await other.db.logs.get("record")).rating, feeling);
+    });
+  }
+}
+
+test("a subsequent explicit selection supersedes earlier unsent clears", async () => {
+  const h = await harness();
+  await h.store.upsertLogLocal({ ...serverRow({ rating: 4.5, updatedAt: sentAt }), title });
+  await saveFeelingDraft(h, "clear", null);
+  await saveFeelingDraft(h, "memo");
+  await saveFeelingDraft(h, "reselect", 3);
+
+  const staged = Array.from(await h.queue(), (row) => row.payload.log);
+  assert.deepEqual(staged.map((log) => log.payload.note), ["clear", "memo", "reselect"]);
+  assert.ok(staged.slice(0, -1).every(({ payload }) => !Object.hasOwn(payload, "clearRating") && !Object.hasOwn(payload, "rating")));
+  assert.equal(staged.at(-1).payload.rating, 3);
+  assert.equal(staged.at(-1).payload.clearRating, false);
+  assert.equal((await h.db.history.get("clear")).rating, null);
+  assert.equal((await h.db.logs.get("record")).rating, 3);
+});
+
 test("recovery reads from the rejected change version and accepts sub-millisecond server proof before later create and update", async () => {
   const h = await harness({
     push: async (log) => (log.id === "record" ? stale(log) : undefined),

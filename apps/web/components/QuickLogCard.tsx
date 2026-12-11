@@ -51,6 +51,7 @@ import type {
 } from "@/lib/types";
 import { yearEndRecordIssue, type YearEndRecapPeriod } from "@/lib/yearEndRecap";
 import {
+  type FeelingScore,
   OCCASION_LABELS,
   placeOptionsForType,
   safeUUID,
@@ -202,7 +203,7 @@ export default function QuickLogCard({
   const [pendingStatus, setPendingStatus] = useState<Status | null>(
     highlightedStatus ?? null,
   );
-  const [rating, setRating] = useState<number | "">("");
+  const [ratingDraft, setRatingDraft] = useState<FeelingScore | null>();
   const [note, setNote] = useState("");
   const [ott, setOtt] = useState("");
   const [ottSelect, setOttSelect] = useState<string>("");
@@ -415,6 +416,7 @@ export default function QuickLogCard({
     setSavedRecord(null);
     setStoreSave(null);
     setEditing(false);
+    setRatingDraft(undefined);
     setSaveError(null);
     setPendingShare(null);
     setLocalLogId(null);
@@ -539,6 +541,7 @@ export default function QuickLogCard({
     setSavedRecord(null);
     setStoreSave(null);
     setEditing(false);
+    setRatingDraft(undefined);
     setSaveError(null);
     setPendingShare(null);
     setLocalLogId(null);
@@ -955,14 +958,14 @@ export default function QuickLogCard({
         recordTimeZone,
       );
 
-      const updatedLog: WatchLog = {
+      const draft: WatchLog = {
         id: currentLogId,
         title: {
           ...current.title,
           updatedAt: now,
         },
         status,
-        rating: rating === "" ? null : rating,
+        rating: ratingDraft === undefined ? current.rating : ratingDraft,
         note: note.trim() ? note.trim() : null,
         ott: ott.trim() ? ott.trim() : null,
         seasonNumber: selectedSeason === "" ? null : selectedSeason,
@@ -986,39 +989,39 @@ export default function QuickLogCard({
         payload: {
           titleId: currentTitleId,
           status,
-          rating: updatedLog.rating,
-          note: updatedLog.note,
-          ott: updatedLog.ott,
-          seasonNumber: updatedLog.seasonNumber,
-          episodeNumber: updatedLog.episodeNumber,
-          seasonPosterUrl: updatedLog.seasonPosterUrl,
-          seasonYear: updatedLog.seasonYear,
+          note: draft.note,
+          ott: draft.ott,
+          seasonNumber: draft.seasonNumber,
+          episodeNumber: draft.episodeNumber,
+          seasonPosterUrl: draft.seasonPosterUrl,
+          seasonYear: draft.seasonYear,
           origin: "LOG",
           spoiler: false,
           watchedAt: pickedWatchedAt,
-          place: updatedLog.place,
-          occasion: updatedLog.occasion,
+          place: draft.place,
+          occasion: draft.occasion,
         },
       };
-      await saveLogEdit(updatedLog, payload, {
+      const updatedLog = await saveLogEdit(draft, payload, {
         id: safeUUID(),
         logId: currentLogId,
         recordedAt: now,
-        status: updatedLog.status,
-        rating: updatedLog.rating,
-        note: updatedLog.note,
-        ott: updatedLog.ott,
-        seasonNumber: updatedLog.seasonNumber,
-        episodeNumber: updatedLog.episodeNumber,
-        seasonPosterUrl: updatedLog.seasonPosterUrl,
-        seasonYear: updatedLog.seasonYear,
-        origin: updatedLog.origin,
-        spoiler: updatedLog.spoiler,
-        watchedAt: updatedLog.watchedAt,
-        place: updatedLog.place,
-        occasion: updatedLog.occasion,
-      });
+        status: draft.status,
+        rating: draft.rating,
+        note: draft.note,
+        ott: draft.ott,
+        seasonNumber: draft.seasonNumber,
+        episodeNumber: draft.episodeNumber,
+        seasonPosterUrl: draft.seasonPosterUrl,
+        seasonYear: draft.seasonYear,
+        origin: draft.origin,
+        spoiler: draft.spoiler,
+        watchedAt: draft.watchedAt,
+        place: draft.place,
+        occasion: draft.occasion,
+      }, ratingDraft);
       setSavedRecord(updatedLog);
+      setRatingDraft(undefined);
       setEditing(false);
       onCreated(updatedLog);
 
@@ -1050,7 +1053,6 @@ export default function QuickLogCard({
   function handleCancel() {
     clearSelectedTitleState();
     setStatus("IN_PROGRESS");
-    setRating("");
     setNote("");
     setOtt("");
     setOttSelect("");
@@ -1062,9 +1064,9 @@ export default function QuickLogCard({
   }
 
   function cancelEdit() {
+    setRatingDraft(undefined);
     if (savedRecord) {
       setStatus(savedRecord.status);
-      setRating(savedRecord.rating ?? "");
       setNote(savedRecord.note ?? "");
       setOtt(savedRecord.ott ?? "");
       setOttSelect(
@@ -1535,9 +1537,9 @@ export default function QuickLogCard({
                   {contextFields}
                 </section>
                 <RecordFeelings
-                  value={rating}
+                  value={ratingDraft === undefined ? savedRecord?.rating : ratingDraft}
                   type={selected.type}
-                  onChange={setRating}
+                  onChange={setRatingDraft}
                 />
                 <label className={styles.field}>
                   <span>
