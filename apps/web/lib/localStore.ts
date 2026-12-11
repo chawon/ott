@@ -423,10 +423,11 @@ export async function findTitleByProvider(
   providerId: string,
   edition: Pick<Title, "isbn10" | "isbn13"> = {},
 ) {
+  // Keep each initial-sync lookup limited to rows with the requested provider ID.
   const exact = await db.titles
-    .where("provider")
-    .equals(provider)
-    .and((t) => t.providerId === providerId)
+    .where("providerId")
+    .equals(providerId)
+    .and((title) => title.provider === provider)
     .first();
   if (
     exact ||

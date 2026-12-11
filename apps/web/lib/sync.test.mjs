@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { createContext, SourceTextModule, SyntheticModule } from "node:vm";
 import Dexie from "dexie";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBCursor, IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 function deferred() {
   let resolve;
@@ -147,6 +147,35 @@ function assertState(h, status, failure = null) {
   assert.deepEqual({ ...h.state() }, { status, failure });
   assert.equal(h.state(), h.state(), "unchanged snapshots must be stable");
 }
+
+test("title lookup limits cursor work to the provider ID and keeps ISBN matching", async (t) => {
+  const h = await harness();
+  const movie = { type: "movie", provider: "TMDB", name: "Fixture movie" };
+  const book = { type: "book", name: "Fixture book" };
+  const isbn13 = "9788983921987";
+  await h.db.titles.bulkPut([
+    ...Array.from({ length: 40 }, (_, index) => ({
+      ...movie,
+      id: `movie-${index}`,
+      providerId: String(800000 + index),
+    })),
+    { ...movie, id: "movie-primary", providerId: "27205" },
+    { ...movie, id: "movie-secondary", providerId: "27205" },
+    { ...book, id: "book-id-collision", provider: "GOOGLE_BOOKS", providerId: "27205" },
+    { ...book, id: "book-isbn", provider: "NAVER", providerId: isbn13, isbn13 },
+  ]);
+  const advances = t.mock.method(IDBCursor.prototype, "continue");
+
+  const exact = await h.store.findTitleByProvider("TMDB", "27205");
+  assert.equal(exact?.id, "movie-primary");
+  assert.ok(advances.mock.callCount() <= 2, "lookup should skip unrelated TMDB titles");
+
+  const edition = await h.store.findTitleByProvider("KAKAO", "27205", { isbn13 });
+  assert.equal(edition?.id, "book-isbn");
+  const unrelated = await h.store.findTitleByProvider("LOCAL", "27205");
+  assert.equal(unrelated, undefined);
+});
+
 let sequence = 0;
 function item(id) {
   return {
