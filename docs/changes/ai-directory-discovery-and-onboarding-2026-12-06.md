@@ -150,6 +150,15 @@
 
 ---
 
+### 12월 11일 운영 인수
+
+- API #232와 Web #233을 병합한 `96ce950db28ddfbf4af7520168674073f8bded2b`의 두 CI가 통과했다. 운영 API의 실제 권한별 응답을 확인한 뒤 같은 커밋의 Web을 배포했다. Argo CD 동기화, 이미지, 양쪽 앱 버전과 Pod 준비 상태를 확인했다. [API CI](https://github.com/chawon/ott/actions/runs/48784504835) · [Web CI](https://github.com/chawon/ott/actions/runs/48784476968) · [API 배포](https://github.com/chawon/ott/actions/runs/48785524138) · [Web 배포](https://github.com/chawon/ott/actions/runs/48786095163)
+- 운영 임시 계정에서 기본 동의는 메모·장소·상황을 제외하고 선택 동의는 해당 값을 반환했다. 갱신한 연결을 해제한 직후 조회는 401이었고, 원래 브라우저와 다른 연결에서 같은 기록을 읽었다. 기존 ChatGPT 제출판의 인증 메타데이터, 두 MCP 버전, 다섯 가지 도구 입력, 위젯 주소·형식·보안 설정은 배포 전과 일치했다. [본부 검증](https://github.com/chawon/ott/issues/223#issuecomment-7620907671)
+- 운영 데스크톱 Chromium에서 새 타임라인 승인, 첫 기록 링크, 작품 저장 후 같은 연결에서 재조회, 기존 브라우저 재승인, 한·영 오프라인 클립보드 복사를 확인했다. 공개 주소에서 로컬 전용 합성 기록을 연결해 원래 기록·이력 ID와 선택 동의 메모를 확인했다. 별도 브라우저에서는 연결 코드로 같은 작품의 기본 필드를 읽었다. 설치형 Chromium의 완전 종료 후 오프라인 재실행과 대기열 보존은 같은 소스의 격리 환경에서 확인했다. [한국어 안내](https://ottline.app/ai/connect) · [English guide](https://ottline.app/en/ai/connect)
+- 새 브라우저에서 첫 동기화가 작품 목록을 처리하는 동안 첫 저장이 대기하는 사례를 확인했다. 작품의 제공자 ID 인덱스를 사용하는 #282를 병합했다. 합성 작품 1,800편 조건에서 저장 버튼을 누른 뒤 같은 연결에서 읽기까지 70.26초에서 3.29초로 줄었다. [수정 및 측정](https://github.com/chawon/ott/pull/282) · [최종 API CI](https://github.com/chawon/ott/actions/runs/48794562283) · [최종 Web CI](https://github.com/chawon/ott/actions/runs/48794539315)
+- 최종 `88d3bd6ae3233051ac280e6ba1ef25b55691c5f0`으로 운영 API의 권한별 조회·갱신·해제를 다시 확인한 뒤 Web을 반영했다. 운영 데스크톱 Chromium의 새 프로필에서 저장 버튼을 누른 뒤 8초 안에 같은 MCP 연결로 같은 작품을 읽었다. 서버 기록 한 건과 빈 대기열을 확인하고 임시 계정을 정리했다. 양쪽 Pod가 각각 1/1이었고 재시작은 0회였다. [최종 API 배포](https://github.com/chawon/ott/actions/runs/48798604500) · [최종 Web 배포](https://github.com/chawon/ott/actions/runs/48799153659)
+- 제품 오너의 요청으로 로그인한 Claude 클라우드의 연결·갱신과 휴대폰에서 첫 기록을 저장한 뒤 같은 대화에서 재조회하는 확인은 다음 실기기 점검 때 본부가 이어간다. 마케팅은 한·영 자료와 측정 기준을 인계했다. 디렉터리 접수·게시 결과는 채널별 이슈에서 관리한다. [본부 인수 #223](https://github.com/chawon/ott/issues/223) · [마케팅 자료 #262](https://github.com/chawon/ott/pull/262) · [Claude #242](https://github.com/chawon/ott/issues/242) · [카탈로그 #243](https://github.com/chawon/ott/issues/243)
+
 ## 6. 출시 후 개선 판단
 
 - **확인 구간 및 제외 기준**: 외부 디렉터리 등록 및 무코드 승인 배포 후 완료 28일(KST) 동안 운영자·QA·각 스토어 심사 데모 계정을 제외하고 확인한다.
