@@ -116,5 +116,6 @@ public class WatchLogEntity {
     public void setPlace(Place place) { this.place = place; }
     public void setOccasion(Occasion occasion) { this.occasion = occasion; }
     public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
     public void setDeletedAt(OffsetDateTime deletedAt) { this.deletedAt = deletedAt; }
 }

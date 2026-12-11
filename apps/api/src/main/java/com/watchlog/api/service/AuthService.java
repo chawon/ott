@@ -81,6 +81,13 @@ public class AuthService {
 
     @Transactional
     public AuthRegisterResponse register(String userAgent, String clientPlatform) {
+        var registered = registerEmpty(userAgent, clientPlatform);
+        watchLogRepository.assignUserToOrphanLogs(registered.userId());
+        return registered;
+    }
+
+    @Transactional
+    public AuthRegisterResponse registerEmpty(String userAgent, String clientPlatform) {
         String code = generateCode();
         while (userRepository.findByPairingCode(code).isPresent()) {
             code = generateCode();
@@ -92,7 +99,6 @@ public class AuthService {
         var device = new UserDeviceEntity(UUID.randomUUID(), user);
         applyAgentInfo(device, userAgent, clientPlatform);
         userDeviceRepository.save(device);
-        watchLogRepository.assignUserToOrphanLogs(user.getId());
 
         return new AuthRegisterResponse(user.getId(), device.getId(), code);
     }
@@ -104,11 +110,7 @@ public class AuthService {
 
     @Transactional
     public AuthPairResponse pair(String code, java.util.UUID oldUserId, String userAgent, String clientPlatform) {
-        if (code == null || code.trim().isEmpty()) {
-            throw new IllegalArgumentException("Pairing code is required");
-        }
-        var user = userRepository.findByPairingCode(code.trim())
-                .orElseThrow(() -> new IllegalArgumentException("Invalid pairing code"));
+        var user = findPairingUser(code);
 
         var device = new UserDeviceEntity(UUID.randomUUID(), user);
         applyAgentInfo(device, userAgent, clientPlatform);
@@ -121,6 +123,47 @@ public class AuthService {
         return new AuthPairResponse(user.getId(), device.getId(), user.getPairingCode());
     }
 
+    @Transactional
+    public AuthPairResponse pairAiWithCode(String code, String clientId, String userAgent) {
+        UUID userId = findPairingUser(code).getId();
+        writeLock.acquire(userId);
+        var user = findPairingUser(code);
+        if (!userId.equals(user.getId())) {
+            throw new IllegalArgumentException("Invalid pairing code");
+        }
+        return connectAiDevice(user, clientId, userAgent);
+    }
+
+    @Transactional
+    public AuthPairResponse connectAiFromBrowser(UUID userId, UUID deviceId, String clientId, String userAgent) {
+        requireActiveDevice(userId, deviceId);
+        writeLock.acquire(userId);
+        requireActiveDevice(userId, deviceId);
+        var user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Active device is required"));
+        return connectAiDevice(user, clientId, userAgent);
+    }
+
+    private AuthPairResponse connectAiDevice(UserEntity user, String clientId, String userAgent) {
+        var active = userDeviceRepository.findChatGptDevices(user.getId(), clientId);
+        var device = active.stream().findFirst().orElseGet(() -> new UserDeviceEntity(UUID.randomUUID(), user));
+        active.stream().skip(1).forEach(this::unlinkDevice);
+        device.setUserAgent(userAgent);
+        device.setOs("AI");
+        device.setBrowser("AI chat");
+        device.touch();
+        userDeviceRepository.save(device);
+        return new AuthPairResponse(user.getId(), device.getId(), user.getPairingCode());
+    }
+
+    private UserEntity findPairingUser(String code) {
+        if (code == null || code.trim().isEmpty()) {
+            throw new IllegalArgumentException("Pairing code is required");
+        }
+        return userRepository.findByPairingCode(code.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Invalid pairing code"));
+    }
+
     @Transactional(readOnly = true)
     public java.util.List<com.watchlog.api.domain.UserDeviceEntity> listDevices(java.util.UUID userId) {
         return userDeviceRepository.findByUser_IdOrderByCreatedAtAsc(userId);
@@ -128,15 +171,21 @@ public class AuthService {
 
     @Transactional
     public void revokeDevice(java.util.UUID userId, java.util.UUID deviceId) {
+        writeLock.acquire(userId);
         var device = userDeviceRepository.findByIdAndUser_Id(deviceId, userId)
                 .orElseThrow(() -> new IllegalArgumentException("Device not found"));
-        androidReminderService.revokeByDevice(userId, deviceId);
+        unlinkDevice(device);
+    }
+
+    private void unlinkDevice(UserDeviceEntity device) {
+        androidReminderService.revokeByDevice(device.getUser().getId(), device.getId());
         userDeviceRepository.delete(device);
     }
 
     @Transactional
     public void revokeAllDevices(java.util.UUID userId) {
         if (userId == null) return;
+        writeLock.acquire(userId);
         androidReminderService.revokeByUser(userId);
         userDeviceRepository.deleteByUser_Id(userId);
     }
