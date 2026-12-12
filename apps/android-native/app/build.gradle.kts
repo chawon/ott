@@ -109,10 +109,10 @@ ksp {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     constraints {
-        implementation("androidx.fragment:fragment:1.8.6") {
+        implementation(libs.androidx.fragment) {
             because("Upgrade transitive androidx.fragment:fragment:1.1.0 flagged by Google Play SDK Index")
         }
     }
@@ -156,5 +156,5 @@ dependencies {
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.work.testing)
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("org.xerial:sqlite-jdbc:3.47.2.0")
+    testImplementation(libs.sqlite.jdbc)
 }
