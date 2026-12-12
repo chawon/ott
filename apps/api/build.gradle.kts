@@ -4,7 +4,7 @@ plugins {
 	java
 	id("org.springframework.boot") version "4.2.0"
 	id("io.spring.dependency-management") version "1.1.7"
-	id("org.hibernate.orm") version "7.4.15.Final"
+	id("org.hibernate.orm") version "7.4.18.Final"
 	id("org.graalvm.buildtools.native") version "1.1.21"
 }
 
