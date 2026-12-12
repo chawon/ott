@@ -2,7 +2,6 @@ FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json ./apps/web/package.json
-COPY apps/native/package.json ./apps/native/package.json
 RUN npm ci --workspace ott --include-workspace-root=false --no-audit --no-fund \
     && mkdir -p apps/web/node_modules
 

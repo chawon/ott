@@ -2,7 +2,7 @@ import Foundation
 import Security
 import SQLite3
 
-/// Seamlessly migrates v1 Expo React Native (`apps/native`) credentials and local SQLite data
+/// Seamlessly migrates v1 Expo React Native (`archive/ios-expo`) credentials and local SQLite data
 /// into v2 Swift Native (`apps/ios-native`) on first launch after an App Store update.
 public enum LegacyIosMigrator {
     public struct MigrationSummary: Equatable, Sendable {
@@ -13,7 +13,7 @@ public enum LegacyIosMigrator {
         public var migratedOutboxCount: Int = 0
     }
 
-    // Legacy ExpoSecureStore Keychain keys from `apps/native/lib/secureStore.ts`
+    // Legacy ExpoSecureStore Keychain keys from `archive/ios-expo/lib/secureStore.ts`
     private static let legacyUserIdKey = "ottline.native.userId"
     private static let legacyDeviceIdKey = "ottline.native.deviceId"
     private static let legacyPairingCodeKey = "ottline.native.pairingCode"

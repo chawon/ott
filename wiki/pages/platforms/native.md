@@ -28,9 +28,9 @@
 
 ## 이전 Expo 설치판
 
-[apps/native](../../../apps/native/)는 이전 Expo React Native 앱의 소스다. `1.0.4 (24)`의 EAS 제출 기록과 데이터 이전 근거를 보존한다. 현재 SwiftUI 앱의 빌드·배포 시작점은 위 가이드를 따른다.
+[archive/ios-expo](../../../archive/ios-expo/)는 이전 Expo React Native 앱의 소스다. `1.0.4 (24)`의 EAS 제출 기록과 데이터 이전 근거를 보존한다. 현재 SwiftUI 앱의 빌드·배포 시작점은 위 가이드를 따른다.
 
-- [Expo 개발·배포 가이드](../../../apps/native/DEVELOPMENT.md) · [EAS 빌드 24](https://expo.dev/accounts/ergate23/projects/ottline/builds/057972ad-3c10-4a59-9e5b-ef051c1a160d)
+- [Expo 개발·배포 가이드](../../../archive/ios-expo/DEVELOPMENT.md) · [EAS 빌드 24](https://expo.dev/accounts/ergate23/projects/ottline/builds/057972ad-3c10-4a59-9e5b-ef051c1a160d)
 - [카카오 도서 검색 및 iOS 1.0.4 배포 기록](../../../docs/native-kakao-books.md) · [영어 도서 검색의 기존 앱 호환](../../../docs/google-books-en-search.md)
 - [1.0 출시 체크리스트](../../../docs/archive/ios/ios-app-store-launch-checklist.md) · [초기 Expo TestFlight 제출 이력](../../../docs/archive/ios/ios-testflight-review-notes.md)
 

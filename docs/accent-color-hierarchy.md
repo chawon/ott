@@ -27,8 +27,8 @@
 - 웹 첫 기록과 기록 흐름: `apps/web/components/FirstLogActivationPanel.tsx`, `apps/web/components/QuickLogCard.tsx`
 - 웹 반복 정보와 리포트: `apps/web/components/LogCard.tsx`, `apps/web/components/SeasonalRecapNotice.tsx`, `apps/web/app/[locale]/me/report/page.tsx`
 - 웹 계정과 서비스 소개: `apps/web/app/[locale]/account/page.tsx`, `apps/web/app/[locale]/about/page.tsx`
-- 네이티브 공통 토큰과 탐색: `apps/native/constants/colors.ts`, `apps/native/app/(tabs)/_layout.tsx`
-- 네이티브 기록 선택과 리포트: `apps/native/components/LogFormControls.tsx`, `apps/native/app/(tabs)/log/index.tsx`, `apps/native/app/me/report.tsx`
+- 네이티브 공통 토큰과 탐색: `archive/ios-expo/constants/colors.ts`, `archive/ios-expo/app/(tabs)/_layout.tsx`
+- 네이티브 기록 선택과 리포트: `archive/ios-expo/components/LogFormControls.tsx`, `archive/ios-expo/app/(tabs)/log/index.tsx`, `archive/ios-expo/app/me/report.tsx`
 
 ## 검증 시나리오
 

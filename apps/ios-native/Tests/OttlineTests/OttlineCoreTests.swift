@@ -138,7 +138,7 @@ final class OttlineCoreTests: XCTestCase {
         let legacyDbPath = tempDir.appendingPathComponent("ottline-native.db").path
         let v2DbPath = tempDir.appendingPathComponent("ottline_v2.db").path
 
-        // Build a real legacy v1 SQLite database matching `apps/native/lib/localDb.ts`
+        // Build a real legacy v1 SQLite database matching `archive/ios-expo/lib/localDb.ts`
         var legacyConn: OpaquePointer?
         XCTAssertEqual(sqlite3_open(legacyDbPath, &legacyConn), SQLITE_OK)
         let setupSql = """

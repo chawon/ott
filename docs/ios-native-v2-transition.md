@@ -2,12 +2,12 @@
 
 ## 1. 목적 및 배경
 
-1. **기존 iOS 앱(`apps/native`) 현황**
+1. **이전 iOS 앱([Expo 보관 소스](../archive/ios-expo/)) 현황**
    - Expo SDK 53 / React Native 0.79 기반 v1 앱(`1.0.3`, build `23` 출시 / `1.0.4`, build `24` 준비).
    - `ottline v2` 대규모 개편(`apps/web` v2 및 `apps/android-native` v2 배포 완료) 이후, 기존 React Native 코드베이스는 구버전 4탭 IA·별점 입력·구버전 색상/컴포넌트에 머물러 있음.
    - Expo EAS Build 무료 플랜의 월간 빌드 횟수/대기열 제약과 RN 브릿지 오버헤드가 존재함.
 2. **순수 iOS Native(`Swift + SwiftUI`, `apps/ios-native`) 전환 목표**
-   - **iOS 17.0+** 타깃의 순수 `Swift 5.10 + SwiftUI` 네이티브 앱(`apps/ios-native`)을 신설하고, 기존 `apps/native`는 레퍼런스로 보존한다.
+   - **iOS 17.0+** 타깃의 순수 `Swift 5.10 + SwiftUI` 네이티브 앱(`apps/ios-native`)을 신설하고, 기존 Expo 앱은 `archive/ios-expo`에 보존한다.
    - 웹 v2(`apps/web`) 및 Android Native v2(`apps/android-native`)와 **100% 동일한 경험·카피·디자인 시스템(`DESIGN.md`)·오프라인 우선 동기화 계약**을 제공한다.
    - 기존 App Store 설치 사용자(`app.ottline`, Apple ID `6780318110`)가 **2.0.0 업데이트 즉시 기존 계정(`userId`, `deviceId`, `pairingCode`)과 로컬 SQLite 기록(`ottline-native.db`)을 손실 없이 자동 승계**하도록 구현한다.
    - **WidgetKit 홈 화면 위젯(`QuickLogWidget`)**을 포함해 빠른 기록·영상·책·이어보기 진입과 월간 기록 수 요약을 제공한다.
@@ -32,7 +32,7 @@
 
 ## 3. 기존 React Native(v1) → Swift Native(v2) 무손실 자동 마이그레이션 설계
 
-기존 `apps/native` 사용자가 App Store에서 `2.0.0`으로 업데이트할 때 재로그인이나 연결 코드 재입력 없이 즉시 기존 타임라인과 오프라인 대기 기록을 이어받는다.
+기존 Expo 앱 사용자가 App Store에서 `2.0.0`으로 업데이트할 때 재로그인이나 연결 코드 재입력 없이 즉시 기존 타임라인과 오프라인 대기 기록을 이어받는다.
 
 ### 3.1 Keychain (`ExpoSecureStore`) 인증·설정 승계 (`LegacyIosMigrator`)
 - `expo-secure-store`(`SecureStoreModule.swift`)는 iOS Keychain의 `kSecClassGenericPassword`에 다음 속성으로 값을 저장함:

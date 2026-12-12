@@ -18,7 +18,7 @@
 - [App Store 출시 체크리스트](ios/ios-app-store-launch-checklist.md)
 - [TestFlight 제출 문구와 이력](ios/ios-testflight-review-notes.md)
 
-현재 소스와 출시 절차는 [iOS 개발 가이드](../../apps/native/DEVELOPMENT.md)를 참고합니다.
+이전 버전은 [Expo iOS 보관 소스와 재현 절차](../../archive/ios-expo/DEVELOPMENT.md)를, 현재 빌드와 출시는 [SwiftUI 개발 가이드](../../apps/ios-native/DEVELOPMENT.md)를 참고합니다.
 
 ## 데스크톱과 확장
 
