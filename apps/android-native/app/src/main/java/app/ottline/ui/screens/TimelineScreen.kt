@@ -346,9 +346,9 @@ fun TimelineScreen(
                     text = if (futureMode) {
                         tr("미래의 타임라인", "Future timeline")
                     } else if (!prefsSnapshot.nickname.isNullOrBlank()) {
-                        tr("${prefsSnapshot.nickname}님의 타임라인", "${prefsSnapshot.nickname}'s Timeline")
+                        tr("${prefsSnapshot.nickname}님의 타임라인", "${prefsSnapshot.nickname}'s timeline")
                     } else {
-                        tr("나의 타임라인", "My Timeline")
+                        tr("나의 타임라인", "My timeline")
                     },
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.ink

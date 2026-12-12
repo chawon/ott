@@ -1694,7 +1694,7 @@ fun QuickRecordDialog(
                                         )
                                     }
 
-                                    // `.shareChoices` (`함께 화면에도 나누기` + `공유 카드 만들기`)
+                                    // `.shareChoices` (`함께 나누기` + `공유 카드 만들기`)
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1721,7 +1721,7 @@ fun QuickRecordDialog(
                                                 )
                                             )
                                             Text(
-                                                text = tr("함께 화면에도 나누기", "Also share in Together"),
+                                                text = tr("함께 나누기", "Share in Together"),
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                                 color = palette.ink
                                             )
@@ -1780,8 +1780,8 @@ fun QuickRecordDialog(
 
                                 // Sticky bottom `.actions` bar (`recording.module.css` lines 608-617)
                                 val togetherFailMsg = tr(
-                                    "타임라인에는 보관했어요. 함께 화면에는 아직 올리지 못했어요. 다시 시도해 주세요.",
-                                    "Kept on your timeline, but sharing did not finish. Please try again."
+                                    "타임라인에는 보관했어요. 함께 나누기는 아직 마치지 못했어요. 다시 시도해 주세요.",
+                                    "Kept on your timeline, but sharing in Together did not finish. Please try again."
                                 )
                                 Surface(
                                     color = palette.card,
@@ -2221,7 +2221,7 @@ private fun MomentContextFieldsGrid(
                     )
                 }
                 val platformDisplay = when {
-                    draft.customPlatformMode -> tr("직접 입력", "Custom Input")
+                    draft.customPlatformMode -> tr("직접 입력", "Custom input")
                     draft.selectedPlatform.isNotBlank() -> draft.selectedPlatform
                     else -> noneLabel
                 }
@@ -2274,7 +2274,7 @@ private fun MomentContextFieldsGrid(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = tr("내 입력", "My Input"),
+                                        text = tr("내 입력", "My input"),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = palette.mutedInk
                                     )
@@ -2297,7 +2297,7 @@ private fun MomentContextFieldsGrid(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = tr("직접 입력", "Custom Input"),
+                                    text = tr("직접 입력", "Custom input"),
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.brandNavy
                                 )

@@ -216,14 +216,17 @@ fun MySpaceScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = tr("나만의 수첩 설정", "PERSONAL NOTEBOOK"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.mutedInk
-                )
-                Text(
                     text = tr("내 공간", "My space"),
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.ink
+                )
+                Text(
+                    text = tr(
+                        "내 프로필과 기록, 기기 연결을 한곳에서 살펴봐요.",
+                        "Manage your profile, records, and linked devices in one place."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.mutedInk
                 )
             }
         }
@@ -399,7 +402,7 @@ fun MySpaceScreen(
                         Icon(Icons.Outlined.Key, contentDescription = null, tint = palette.brandNavy)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = tr("내 기록 이어보기 · 연결 코드", "Continue your timeline · Code"),
+                            text = tr("내 기록 이어보기 · 기록 연결 코드", "Continue your timeline · Record connection code"),
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.ink
                         )
@@ -407,8 +410,8 @@ fun MySpaceScreen(
 
                     Text(
                         text = tr(
-                            "이메일이나 비밀번호 없이 연결 코드 하나로 휴대폰·태블릿·웹을 이어줘요. 코드는 혼자만 보관해 주세요.",
-                            "Link your phones and browsers with a single private code—no email sign-up required."
+                            "이메일이나 비밀번호 없이 기록 연결 코드 하나로 휴대폰·태블릿·웹을 이어줘요. 코드는 혼자만 보관해 주세요.",
+                            "Link your phones and browsers with a single private record connection code—no email sign-up required."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.mutedInk
@@ -544,7 +547,7 @@ fun MySpaceScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 46.dp)
                         ) {
-                            Text(tr("내 연결 코드 발급받기", "Generate my connection code"))
+                            Text(tr("내 기록 연결 코드 발급받기", "Generate my record connection code"))
                         }
                     }
 
@@ -671,8 +674,8 @@ fun MySpaceScreen(
                                 ) {
                                     Text(
                                         text = tr(
-                                            "이전에 로그인해 둔 웹 브라우저(ottline.app/account)나 다른 기기가 남아 있다면 그곳에서 동일한 연결 코드를 다시 확인할 수 있어요. 모든 기기 기록이 지워졌다면 내 문의함으로 알려주세요.",
-                                            "If you still have an active browser session (ottline.app/account) or tablet, open My Space there to view the same code—or reach out via Feedback."
+                                            "이전에 연결해 둔 웹 브라우저(ottline.app/account)나 다른 기기가 남아 있다면 내 공간에서 같은 기록 연결 코드를 다시 확인할 수 있어요. 모든 기기 기록이 지워졌다면 내 문의함으로 알려주세요.",
+                                            "If you still have an active browser session (ottline.app/account) or another device, open My space there to view the same record connection code—or reach out via Feedback."
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.mutedInk
@@ -681,7 +684,7 @@ fun MySpaceScreen(
                                         onClick = onOpenFeedback,
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text(tr("내 문의함 열기", "Open Support"), color = palette.brandNavy)
+                                        Text(tr("내 문의함 열기", "Open support"), color = palette.brandNavy)
                                     }
                                 }
                             }
@@ -805,31 +808,31 @@ fun MySpaceScreen(
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     NavRowItem(
                         icon = Icons.Outlined.BarChart,
-                        title = tr("내 이용 리포트", "My Timeline Report"),
+                        title = tr("내 이용 리포트", "My usage report"),
                         subtitle = tr("주간·월간 리캡 스토리 카드와 감상 통계", "Weekly & monthly recap cards and stats"),
                         onClick = onOpenReport
                     )
                     NavRowItem(
                         icon = Icons.Outlined.AutoStories,
-                        title = tr("내 서가", "My Bookshelf"),
+                        title = tr("내 서가", "My bookshelf"),
                         subtitle = tr("KDC 십진분류로 정리된 나만의 책장", "Books organized by KDC subjects"),
                         onClick = onOpenBookshelf
                     )
                     NavRowItem(
                         icon = Icons.Outlined.NotificationsActive,
-                        title = tr("감상 후 기록 알림", "Post-watch Reminder"),
+                        title = tr("감상 후 기록 알림", "Post-watch reminder"),
                         subtitle = tr("넷플릭스·티빙 등 감상 직후 부드러운 알림", "Gentle prompt after watching on OTT apps"),
                         onClick = onOpenWatchReminder
                     )
                     NavRowItem(
                         icon = Icons.Outlined.MailOutline,
-                        title = tr("내 문의함", "Feedback & Support"),
+                        title = tr("내 문의함", "Feedback & support"),
                         subtitle = tr("의견 남기기 · 신고 접수 · 운영팀 답변 확인", "Questions, ideas, and support replies"),
                         onClick = onOpenFeedback
                     )
                     NavRowItem(
                         icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                        title = tr("기록 가이드 · 서비스 안내", "Guides & Privacy"),
+                        title = tr("기록 가이드 · 서비스 안내", "Guides & privacy"),
                         subtitle = tr("오프라인 보관 원리와 개인정보 처리 안내", "How local-first sync & privacy work"),
                         onClick = onOpenGuides
                     )
@@ -856,7 +859,7 @@ fun MySpaceScreen(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = tr("알림 및 데이터 설정", "Notifications & Data"),
+                        text = tr("알림 및 데이터 설정", "Notifications & data"),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.ink
                     )
@@ -1063,7 +1066,7 @@ fun MySpaceScreen(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = tr("데이터 초기화 및 계정 삭제", "Reset & Account Deletion"),
+                        text = tr("데이터 초기화 및 계정 삭제", "Reset & account deletion"),
                         style = MaterialTheme.typography.titleSmall,
                         color = palette.ink
                     )
