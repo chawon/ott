@@ -133,6 +133,7 @@ class OttlineApiClient(
         encodeDefaults = true
         explicitNulls = false
         isLenient = true
+        coerceInputValues = true
     }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -280,8 +281,17 @@ class OttlineApiClient(
         executeJson<Unit>("/auth/devices/all", method = "DELETE", includeAuth = true)
     }
 
-    suspend fun deleteAccount() {
-        executeJson<Unit>("/auth/account", method = "DELETE", includeAuth = true)
+    suspend fun deleteAccount(
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
+    ) {
+        executeJson<Unit>(
+            "/auth/account",
+            method = "DELETE",
+            includeAuth = true,
+            userIdOverride = userIdOverride,
+            deviceIdOverride = deviceIdOverride
+        )
     }
 
     suspend fun getProfile(): UserProfile =

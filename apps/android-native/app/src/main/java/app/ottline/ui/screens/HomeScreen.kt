@@ -665,8 +665,8 @@ fun HomeScreen(
                         }
                         Text(
                             text = tr(
-                                "별도 회원가입 없이 쓰기 때문에, 기기를 바꿀 때를 대비해 연결 코드 보관 카드를 한 번 저장해 두면 안심할 수 있어요.",
-                                "Save a private recovery card once so you never lose your timeline when switching devices."
+                                "별도 회원가입 없이 쓰기 때문에, 기기를 바꿀 때를 대비해 연결 코드 복구 카드를 한 번 저장해 두면 안심할 수 있어요.",
+                                "Save a recovery card once so you never lose your timeline when switching devices."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.mutedInk
@@ -683,7 +683,7 @@ fun HomeScreen(
                                 },
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text(tr("보관 카드 저장하러 가기", "Save recovery card"))
+                                Text(tr("복구 카드 저장하러 가기", "Save recovery card"))
                             }
                             TextButton(
                                 onClick = {

@@ -702,7 +702,7 @@ object CardExporter {
             color = Color.parseColor("#76716A")
         }
         canvas.drawText(
-            if (locale == "en") "PRIVATE RECOVERY CARD" else "연결 코드 개인 보관 카드",
+            if (locale == "en") "PRIVATE RECOVERY CARD" else "연결 코드 복구 카드",
             128f,
             232f,
             subPaint
