@@ -249,9 +249,9 @@ class SyncDeliveryDatabaseTest {
         assertThat(pushRatingChange(row, id, legacyAt, """
                 {"rating":null,"note":"Old client edit"}
                 """).accepted()).containsExactly(id);
-        assertThat(history.list(row.log(), 50).getFirst().getRating()).isEqualByComparingTo("4.5");
+        assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isEqualByComparingTo("4.5");
         var cursor = readyCursor();
-        var historyBeforeClear = history.list(row.log(), 50).size();
+        var historyBeforeClear = history.list(row.log(), user, 50).size();
 
         String clear = """
                 {"rating":null,"clearRating":true}
@@ -269,20 +269,20 @@ class SyncDeliveryDatabaseTest {
             assertThat(log.id()).isEqualTo(row.log());
             assertThat(log.rating()).isNull();
         });
-        assertThat(history.list(row.log(), 50)).hasSize(historyBeforeClear + 1);
-        assertThat(history.list(row.log(), 50).getFirst().getRating()).isNull();
+        assertThat(history.list(row.log(), user, 50)).hasSize(historyBeforeClear + 1);
+        assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isNull();
 
         assertThat(pushRatingChange(row, id, clearAt, clear).accepted()).containsExactly(id);
         assertThat(pushRatingChange(row, id, clearAt, """
                 {"rating":3.0}
                 """).rejected()).containsExactly(new SyncReject(id, "stale"));
-        assertThat(history.list(row.log(), 50)).hasSize(historyBeforeClear + 1);
+        assertThat(history.list(row.log(), user, 50)).hasSize(historyBeforeClear + 1);
         assertThat(pull(delivered.serverTime()).changes().logs()).isEmpty();
 
         assertThat(pushRatingChange(row, id, clearAt.plusHours(1), """
                 {"note":"Old client edited again"}
                 """).accepted()).containsExactly(id);
-        assertThat(history.list(row.log(), 50).getFirst().getRating()).isNull();
+        assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isNull();
         assertThat(jdbc.queryForList("select id from watch_logs where user_id = ? and title_id = ?",
                 UUID.class, user, row.title())).containsExactly(row.log());
     }
@@ -449,7 +449,7 @@ class SyncDeliveryDatabaseTest {
                 """, UpdateWatchLogRequest.class);
         var beforeClear = tx.execute(status -> service.update(id, legacy, user));
         assertThat(beforeClear.getRating()).isEqualByComparingTo("4.5");
-        int historyBeforeClear = history.list(id, 50).size();
+        int historyBeforeClear = history.list(id, user, 50).size();
         var cursor = readyCursor();
 
         var invalid = mapper.readValue("""
@@ -457,7 +457,7 @@ class SyncDeliveryDatabaseTest {
                 """, UpdateWatchLogRequest.class);
         assertThatThrownBy(() -> tx.execute(status -> service.update(id, invalid, user)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(history.list(id, 50)).hasSize(historyBeforeClear);
+        assertThat(history.list(id, user, 50)).hasSize(historyBeforeClear);
 
         var clear = mapper.readValue("""
                 {"rating":null,"clearRating":true}
@@ -465,7 +465,7 @@ class SyncDeliveryDatabaseTest {
         var cleared = tx.execute(status -> service.update(id, clear, user));
         assertThat(cleared.getRating()).isNull();
         assertThat(cleared.getNote()).isEqualTo("Legacy note");
-        assertThat(history.list(id, 50).getFirst().getRating()).isNull();
+        assertThat(history.list(id, user, 50).getFirst().getRating()).isNull();
         assertThat(pull(cursor).changes().logs()).singleElement()
                 .satisfies(log -> {
                     assertThat(log.id()).isEqualTo(id);
