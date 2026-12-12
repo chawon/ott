@@ -12,7 +12,6 @@
 .next/
 .npm-cache/
 node_modules/
-.expo/
 build/
 ott.iml
 apps/twa/*.keystore
@@ -22,6 +21,7 @@ archive/android-twa/keystore.properties
 
 # App-specific local content
 apps/mobile/
+apps/native/
 apps/web/.env.local
 apps/web/.next/
 apps/web/.granite/
