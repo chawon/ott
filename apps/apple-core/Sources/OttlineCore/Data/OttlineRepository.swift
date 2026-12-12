@@ -555,7 +555,23 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         let activeDid = Self.nonEmpty(snap.deviceId)
         let hasActiveSession = activeUid != nil && activeDid != nil
 
-        switch prefs.vault.probeDeviceLocal() {
+        let deviceVault = prefs.vault.probeDeviceLocal()
+        // The transferred database still belongs to the pending account, even after relaunch.
+        // Neither this device's keychain nor legacy iOS credentials may select a different owner.
+        if !hasActiveSession, !snap.localResetSuppressed,
+           Self.nonEmpty(snap.authRevokedUserId) == nil,
+           Self.nonEmpty(snap.recoveryCandidateUserId) != nil {
+            if case .temporarilyUnreadable = deviceVault {
+                prefs.setVaultReadDeferred(true)
+                return
+            }
+            if case .unavailable = deviceVault { setVaultUnavailable(true) }
+            if snap.vaultReadDeferred { prefs.setVaultReadDeferred(false) }
+            surfaceCloudPromptIfAvailable()
+            return
+        }
+
+        switch deviceVault {
         case .unavailable:
             // Unsigned runners / missing entitlement: keep the existing local-only behavior.
             setVaultUnavailable(true)
@@ -896,10 +912,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             if Self.nonEmpty(prefs.snapshot.recoveryCandidateUserId) != nil {
                 // Records that arrived with transferred settings belong to the other account.
                 db.clearAllTables()
-                prefs.setRecoveryCandidate(userId: nil, pairingCode: nil)
-                prefs.setOutboxOwnerUserId(nil)
-                prefs.setPendingFullPull(false)
-                prefs.setLastSyncSince(nil, userId: nil)
+                // Do not silently sign back into a previous device-local account on the next launch.
+                prefs.performLocalDeviceReset()
                 reloadFromLocalDb()
             }
             setRecoveryPrompt(nil)
