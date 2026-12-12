@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-12 이전 Expo iOS 앱 보관
+
+SwiftUI 업데이트에 필요한 [Expo 소스와 재현 절차](../archive/ios-expo/DEVELOPMENT.md)를 보관하고 루트 npm 설치에서 분리했다. 이전 기록의 `apps/native`는 당시 작업 경로다. [작업 이슈 #284](https://github.com/chawon/ott/issues/284)
+
 ## 2026-12-09 AlternativeTo 외부 디렉터리 등재 (#190)
 
 00:11 KST에 영문 소프트웨어 디렉터리 [AlternativeTo](https://alternativeto.net/software/ottline/about/) 등재와 주요 대안 서비스(`Letterboxd`, `Goodreads`, `The StoryGraph`, `Serializd`, `Sequel`) 연결을 확인했다. 디렉터리 정책에 따라 공식 웹사이트 링크는 UTM 없는 정식 URL로 등록했으며, 유입·첫 기록 전환은 자체 `acquisition`의 `bySource`(`alternativeto.net`, `referral`) 기준으로 분리 추적한다. [GEO/SEO](pages/architecture/geo-seo.md) · [#190](https://github.com/chawon/ott/issues/190)

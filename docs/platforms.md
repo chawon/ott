@@ -41,7 +41,7 @@
 
 - Android Bubblewrap TWA는 `1.0.19 (23)`까지의 배포 계열이다. 현재 Android 앱은 같은 Play 패키지를 이어받는다. 기존 설치 토큰으로 세션을 복구하거나, 호환 브라우저의 웹 세션과 로컬 기록을 핸드오프로 이어받는 경로를 유지한다. [Android 전환](android-native-v2-transition.md)
 - Windows의 이전 Microsoft Store PWABuilder 패키지는 동일 스토어 제품의 네이티브 MSIX로 전환됐다. 브라우저/PWA의 계정과 기록 복구, `ottline://` 연결은 [데스크톱 계약](desktop-protocol-and-extension-bridge-plan-2026-11-18.md)을 따른다.
-- iPhone·iPad는 같은 App Store 앱의 Expo `1.0.4 (24)`에서 SwiftUI v2로 전환됐다. 이전 [apps/native](../apps/native)와 [Expo 개발·배포 기록](../apps/native/DEVELOPMENT.md)은 데이터 이전·업데이트 검증을 위해 보존한다.
+- iPhone·iPad는 같은 App Store 앱의 Expo `1.0.4 (24)`에서 SwiftUI v2로 전환됐다. 이전 [Expo 소스](../archive/ios-expo/)와 [개발·배포 기록](../archive/ios-expo/DEVELOPMENT.md)은 데이터 이전·업데이트 검증을 위해 보존한다.
 - ChatGPT 커넥터의 읽기 전용 운영 서버(Web `bf35c34` · API `6c174df`)로 12월 5일 22:41 KST에 OpenAI 재심사를 접수해 심사 대기(디렉터리 미게시) 상태다. 승인일과 디렉터리 공개 주소는 승인 후 별도 확인한다. [연결 계약](product-contracts.md#chatgpt-app) · [재심사 #227](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
 
 [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md)에 각 채널의 다음 작업과 출시 판단 기준을 기록한다.

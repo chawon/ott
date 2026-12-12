@@ -12,6 +12,7 @@
 .next/
 .npm-cache/
 node_modules/
+.expo/
 build/
 ott.iml
 apps/twa/*.keystore

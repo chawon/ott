@@ -14,14 +14,15 @@
 | [apps/ios-native](../apps/ios-native) | App Store에 출시된 SwiftUI iPhone·iPad 앱 |
 | [apps/macos-native](../apps/macos-native) | Mac App Store에 출시된 SwiftUI macOS 앱 |
 | [apps/apple-core](../apps/apple-core) | iOS·iPadOS·macOS 공용 저장·동기화·API 패키지 |
-| [apps/native](../apps/native) | 이전 Expo React Native iOS 앱과 v2 업데이트 시 데이터 이전 참고 소스 |
 | [apps/windows-native](../apps/windows-native) | .NET WPF Windows 앱 |
 | [apps/browser-extension](../apps/browser-extension) | Chrome·Edge·Whale에서 빠른 기록으로 연결하는 확장 |
-| [shared](../shared) | Web과 Expo iOS에서 사용하는 도서 플랫폼 데이터 |
+| [shared](../shared) | Web과 보관된 Expo iOS 앱이 참조하는 도서 플랫폼 데이터 |
 | [deploy/oke](../deploy/oke) | 운영 Web/API의 GitOps 설정 |
-| [archive](../archive) | 구형 Android TWA 소스·종료된 Actions와 초기 v2 디자인 시안 |
+| [archive](../archive) | [이전 Expo iOS 소스와 데이터 이전 검증](../archive/ios-expo/DEVELOPMENT.md), 구형 Android TWA 소스, 종료된 Actions와 초기 v2 디자인 시안 |
 
 ## 개발 시작
+
+루트에서 `npm ci`를 실행하면 Web 워크스페이스와 개발 도구가 설치된다. Next.js 빌드는 Web의 TypeScript 7을, VS Code의 Next.js 플러그인은 루트의 TypeScript 5.9를 사용한다.
 
 | 대상 | 시작점 |
 | --- | --- |
