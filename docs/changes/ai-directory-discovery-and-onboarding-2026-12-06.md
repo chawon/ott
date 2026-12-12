@@ -159,6 +159,10 @@
 - 최종 `88d3bd6ae3233051ac280e6ba1ef25b55691c5f0`으로 운영 API의 권한별 조회·갱신·해제를 다시 확인한 뒤 Web을 반영했다. 운영 데스크톱 Chromium의 새 프로필에서 저장 버튼을 누른 뒤 8초 안에 같은 MCP 연결로 같은 작품을 읽었다. 서버 기록 한 건과 빈 대기열을 확인하고 임시 계정을 정리했다. 양쪽 Pod가 각각 1/1이었고 재시작은 0회였다. [최종 API 배포](https://github.com/chawon/ott/actions/runs/48798604500) · [최종 Web 배포](https://github.com/chawon/ott/actions/runs/48799153659)
 - 제품 오너의 요청으로 로그인한 Claude 클라우드의 연결·갱신과 휴대폰에서 첫 기록을 저장한 뒤 같은 대화에서 재조회하는 확인은 다음 실기기 점검 때 본부가 이어간다. 마케팅은 한·영 자료와 측정 기준을 인계했다. 디렉터리 접수·게시 결과는 채널별 이슈에서 관리한다. [본부 인수 #223](https://github.com/chawon/ott/issues/223) · [마케팅 자료 #262](https://github.com/chawon/ott/pull/262) · [Claude #242](https://github.com/chawon/ott/issues/242) · [카탈로그 #243](https://github.com/chawon/ott/issues/243)
 
+### 12월 12일 Claude 커스텀 커넥터 확인
+
+제품 오너가 운영 Claude에서 ottline 커스텀 커넥터를 연결하고 목록이 표시되는 것을 확인했다. 당시 운영 버전은 `88d3bd6`이다. 목록이 표시된 화면과 대화에서의 기록 조회 여부는 추가 확인 항목이다. Claude에서 권한 만료 후 갱신과 연결 해제, 휴대폰에서 첫 기록을 남긴 뒤 같은 대화에서 다시 읽는 과정은 다음 실기기 점검에서 확인한다. [본부 인수 기록](https://github.com/chawon/ott/issues/223#issuecomment-7620907671) · [Claude 제출 추적 #242](https://github.com/chawon/ott/issues/242)
+
 ## 6. 출시 후 개선 판단
 
 - **확인 구간 및 제외 기준**: 외부 디렉터리 등록 및 무코드 승인 배포 후 완료 28일(KST) 동안 운영자·QA·각 스토어 심사 데모 계정을 제외하고 확인한다.
