@@ -749,25 +749,69 @@ extension OttlineMacTests {
             )),
             encoding: .utf8
         )!
+        let seedTransferredRecords: (OttlineDatabase) -> Void = { db in
+            db.upsertTitle(title, updatedAt: "2026-12-01T00:00:00Z")
+            db.upsertWatchLog(syncedLog, updatedAt: "2026-12-01T00:00:00Z", syncStatus: "SYNCED")
+            db.insertHistory(WatchLogHistoryItem(
+                id: "hist-mac-1",
+                logId: syncedLog.id,
+                recordedAt: "2026-12-01T00:00:00Z",
+                status: .done,
+                note: "initial note",
+                watchedAt: "2026-12-01T00:00:00Z"
+            ))
+            db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
+            db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
+            _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
+        }
+        // The destination keychain belongs to another account. Relaunch before accepting migration.
+        let destinationVault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-other", deviceId: "d-other", pairingCode: "OTHERKEY"),
+            accountCloud: AccountCloudVaultPayload(userId: "u-other", pairingCode: "OTHERKEY")
+        )
+        let firstLaunch = launchMacInstall(
+            vault: destinationVault, protocolClass: MacRecoveryMockProtocol.self,
+            seedDb: seedTransferredRecords
+        ) { defaults in
+            defaults.set("u-mac", forKey: "ottline.v2.user_id")
+            defaults.set("d-mac-old", forKey: "ottline.v2.device_id")
+        }
+        defer { firstLaunch.cleanUp() }
+        XCTAssertEqual(firstLaunch.repo.recoveryPrompt?.candidateUserId, "u-mac")
+        let relaunched = launchMacInstall(
+            vault: destinationVault, suiteName: firstLaunch.suite, dbPath: firstLaunch.dbPath,
+            protocolClass: MacRecoveryMockProtocol.self
+        )
+        XCTAssertNil(relaunched.prefs.snapshot.userId)
+        XCTAssertNil(relaunched.prefs.snapshot.deviceId)
+        XCTAssertEqual(relaunched.repo.recoveryPrompt?.candidateUserId, "u-mac")
+        XCTAssertTrue(relaunched.repo.recoveryPrompt?.canResolveCodeOnline == true)
+        XCTAssertEqual(relaunched.prefs.snapshot.recoveryCandidateLookupDeviceId, "d-mac-old")
+        XCTAssertEqual(relaunched.prefs.snapshot.outboxOwnerUserId, "u-mac")
+        let syncBeforeChoice = await relaunched.repo.syncOutbox()
+        XCTAssertFalse(syncBeforeChoice)
+        XCTAssertTrue(MacRecoveryMockProtocol.recorded.isEmpty)
+        XCTAssertEqual(relaunched.repo.logs.count, 2)
+        XCTAssertEqual(relaunched.repo.db.getHistoryForLog(syncedLog.id).first?.id, "hist-mac-1")
+        XCTAssertNotNil(relaunched.repo.db.getOutboxById("LOG:log-mac-pending"))
+        XCTAssertEqual(destinationVault.storedDeviceLocal?.deviceId, "d-other")
+
+        // Starting fresh must not revive the destination keychain either.
+        relaunched.repo.startFreshFromRecoveryPrompt()
+        let freshLaunch = launchMacInstall(
+            vault: destinationVault, suiteName: firstLaunch.suite, dbPath: firstLaunch.dbPath,
+            protocolClass: MacRecoveryMockProtocol.self
+        )
+        XCTAssertNil(freshLaunch.prefs.snapshot.userId)
+        XCTAssertNil(freshLaunch.repo.recoveryPrompt)
+        XCTAssertTrue(freshLaunch.repo.logs.isEmpty)
+        XCTAssertEqual(destinationVault.storedAccountCloud?.userId, "u-other")
+
         let pre204 = launchMacInstall(
             vault: migratedPre204Vault,
             hardwareId: "mac-hw-new",
             protocolClass: MacRecoveryMockProtocol.self,
-            seedDb: { db in
-                db.upsertTitle(title, updatedAt: "2026-12-01T00:00:00Z")
-                db.upsertWatchLog(syncedLog, updatedAt: "2026-12-01T00:00:00Z", syncStatus: "SYNCED")
-                db.insertHistory(WatchLogHistoryItem(
-                    id: "hist-mac-1",
-                    logId: syncedLog.id,
-                    recordedAt: "2026-12-01T00:00:00Z",
-                    status: .done,
-                    note: "initial note",
-                    watchedAt: "2026-12-01T00:00:00Z"
-                ))
-                db.upsertTitle(pendingTitle, updatedAt: "2026-12-02T00:00:00Z")
-                db.upsertWatchLog(pendingLog, updatedAt: "2026-12-02T00:00:00Z", syncStatus: "PENDING")
-                _ = db.enqueueOutbox(entityType: "LOG", entityId: pendingLog.id, op: "UPSERT", payloadJson: pendingPayload, updatedAt: "2026-12-02T00:00:00Z")
-            },
+            seedDb: seedTransferredRecords,
             seed: { d in
                 d.set("u-mac", forKey: "ottline.v2.user_id")
                 d.set("d-mac-old", forKey: "ottline.v2.device_id")

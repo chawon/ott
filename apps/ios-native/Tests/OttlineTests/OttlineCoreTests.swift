@@ -2981,6 +2981,32 @@ extension OttlineCoreTests {
         XCTAssertEqual(destVault.storedDeviceLocal?.deviceId, "d-dest-existing")
         XCTAssertEqual(prefs2.snapshot.boundHardwareId, "hw-source")
         XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+
+        // After the vault unlocks, the user's transferred account still needs confirmation.
+        destVault.deviceLocalOverride = nil
+        let afterUnlock = await repo2.syncOutbox()
+        XCTAssertFalse(afterUnlock)
+        XCTAssertEqual(repo2.recoveryPrompt?.candidateUserId, "u-copied")
+        RecoveryMockURLProtocol.reset()
+        for legacyOnly in [false, true] {
+            if legacyOnly {
+                _ = destVault.deleteDeviceLocal()
+                destVault.legacyIosPayload = LegacyIosCredentials(
+                    userId: "u-dest-existing", deviceId: "d-dest-existing", pairingCode: "DESTCODE"
+                )
+            }
+            let (reopened, stored) = install2.launch(hardwareId: "hw-dest")
+            XCTAssertNil(stored.snapshot.userId)
+            XCTAssertNil(stored.snapshot.deviceId)
+            XCTAssertEqual(reopened.recoveryPrompt?.candidateUserId, "u-copied")
+            XCTAssertEqual(reopened.recoveryPrompt?.pairingCode, "COPYCODE")
+            let result = await reopened.syncOutbox()
+            XCTAssertFalse(result)
+            XCTAssertTrue(RecoveryMockURLProtocol.seen.isEmpty)
+            XCTAssertEqual(reopened.logs.count, 2)
+            XCTAssertEqual(reopened.db.getHistoryForLog("log-def-keep").first?.id, "hist-def-1")
+            XCTAssertNotNil(reopened.db.getOutboxById("LOG:log-def-unsent"))
+        }
     }
 
     func testLocalResetVsServerDeletionAndSingleDeviceReminder() async throws {
