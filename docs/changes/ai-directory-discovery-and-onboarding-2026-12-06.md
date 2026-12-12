@@ -161,7 +161,11 @@
 
 ### 12월 12일 Claude 커스텀 커넥터 확인
 
-제품 오너가 운영 Claude에서 ottline 커스텀 커넥터를 연결하고 목록이 표시되는 것을 확인했다. 당시 운영 버전은 `88d3bd6`이다. 목록이 표시된 화면과 대화에서의 기록 조회 여부는 추가 확인 항목이다. Claude에서 권한 만료 후 갱신과 연결 해제, 휴대폰에서 첫 기록을 남긴 뒤 같은 대화에서 다시 읽는 과정은 다음 실기기 점검에서 확인한다. [본부 인수 기록](https://github.com/chawon/ott/issues/223#issuecomment-7620907671) · [Claude 제출 추적 #242](https://github.com/chawon/ott/issues/242)
+운영 Web `88d3bd6`에서 최초 연결 확인 후 한 시간 이상 지난 뒤 제품 오너가 Claude 커스텀 커넥터로 ottline 기록을 다시 조회했다. 도구 실행을 계속 허용한 상태에서 ottline 로그인이나 연결 동의 화면을 다시 거치지 않고 결과를 받았다. 다음 실기기 점검에서는 Claude 연결 해제 뒤 이전 권한으로 조회·갱신이 거부되는지, 휴대폰에서 첫 기록을 저장한 뒤 같은 대화에서 다시 읽을 수 있는지 확인한다. [본부 인수 기록](https://github.com/chawon/ott/issues/223#issuecomment-7620907671) · [Claude 제출 추적 #242](https://github.com/chawon/ott/issues/242)
+
+### 12월 12일 Web 보안 패치
+
+Web `2008029`에 Zod `4.6.6`과 `source-map-js` `1.2.2`를 배포했다. 격리 환경에서 공용 MCP의 한·영 승인과 첫 저장 후 같은 연결로 다시 읽기, ChatGPT 제출판의 읽기 권한과 해제 처리를 확인했다. 운영 Web 컨테이너에서 두 패키지 버전을 대조했다. 운영에서는 두 경로의 OAuth 메타데이터, 인증 없는 기록 조회 거부, ChatGPT 두 프로토콜 버전의 읽기 도구 목록과 한·영 연결 안내를 확인했다. [패치 #283](https://github.com/chawon/ott/pull/283) · [Web CI](https://github.com/chawon/ott/actions/runs/48949933272) · [운영 배포](https://github.com/chawon/ott/actions/runs/48950422479)
 
 ## 6. 출시 후 개선 판단
 
