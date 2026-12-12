@@ -1,5 +1,13 @@
 # Wiki Log
 
+## 2026-12-12 공통 API와 Web/PWA 라이브러리 업데이트
+
+[라이브러리 업데이트 #286](https://github.com/chawon/ott/issues/286)를 반영한 `main` 커밋 [`54375ef0d36488c3347a97e3eabd762605a39c46`](https://github.com/chawon/ott/commit/54375ef0d36488c3347a97e3eabd762605a39c46)은 [API 검증](https://github.com/chawon/ott/actions/runs/48961655081)과 [Web 검증](https://github.com/chawon/ott/actions/runs/48962920802)을 통과했다. API를 먼저 배포하고 기존 Web과의 호환성을 확인한 뒤 같은 커밋으로 Web을 배포했다.
+
+- [공통 API 배포](https://github.com/chawon/ott/actions/runs/48963370608) 후 Spring Boot `4.2.0` 기동, 영화 검색, 한·영 ‘함께’ 조회와 기존 Web을 통한 DB 조회를 확인했다. 공용 AI와 ChatGPT 모두 인증 없이 타임라인을 요청하면 401을 반환했다.
+- [Web/PWA 배포](https://github.com/chawon/ott/actions/runs/48963636542) 후 Next.js `16.5.1`, React `19.3.1`, MCP 클라이언트·서버 `2.5.0` 등 패키지 11개의 설치 버전이 잠금 파일과 일치했다. 공개 사이트에서 한·영 AI 연결 안내와 OAuth 메타데이터, ChatGPT 읽기 전용 도구 목록을 확인했다. 운영 Web에서 공유 카드 PNG(1080×1920)를 생성했다.
+- 두 서비스의 운영 이미지와 `APP_VERSION`이 일치하고 Argo CD가 동기화됐다. DB 스키마 변경과 네이티브 앱 스토어 출시는 없었다.
+
 ## 2026-12-12 이전 Expo iOS 앱 보관
 
 SwiftUI 업데이트에 필요한 [Expo 소스와 재현 절차](../archive/ios-expo/DEVELOPMENT.md)를 보관하고 루트 npm 설치에서 분리했다. 이전 기록의 `apps/native`는 당시 작업 경로다. [작업 이슈 #284](https://github.com/chawon/ott/issues/284)

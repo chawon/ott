@@ -36,5 +36,5 @@
 
 - [공통 API와 데이터 계약](../docs/product-contracts.md)
 - [다국어](pages/architecture/i18n.md) · [GEO·SEO](pages/architecture/geo-seo.md)
-- [GitOps](pages/processes/gitops.md) · [스테이징과 수동 배포](pages/processes/staging.md) · [보안](pages/processes/security.md)
+- [GitOps](pages/processes/gitops.md) · [스테이징과 수동 배포](pages/processes/staging.md) · [보안](pages/processes/security.md) · [라이브러리 버전 관리](../docs/development.md#라이브러리-버전-관리)
 - [UX 문구](pages/processes/ux-copy.md)
