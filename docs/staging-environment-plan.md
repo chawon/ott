@@ -65,7 +65,7 @@ ArgoCD는 `deploy/oke/`만 production source of truth로 본다.
 
 ## 배포 버전 확인
 
-Web/API Deployment에서 컨테이너 이미지 태그의 전체 SHA와 `APP_VERSION`의 짧은 SHA를 배포 워크플로우에 입력한 커밋과 비교한다. ArgoCD 적용 상태와 Pod readiness를 함께 확인한다.
+Web/API Deployment에서 컨테이너 이미지 태그의 전체 SHA와 `APP_VERSION`의 짧은 SHA를 배포 워크플로우에 입력한 커밋과 비교한다. ArgoCD 적용 상태와 Pod readiness를 함께 확인한다. API는 [기동 준비 검사](../deploy/oke/api-deployment.yaml)에서 `/actuator/health/readiness`에 성공한 뒤 새 Pod로 트래픽을 전달한다. 이미지 교체 후에는 실제 기능 주소도 확인한다.
 
 ## On-demand Staging
 

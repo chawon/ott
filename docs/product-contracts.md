@@ -35,6 +35,9 @@
 3. `POST /api/logs` (헤더에 따른 다국어 타이틀 정보 자동 생성)
 4. `PATCH /api/logs/{id}`
 5. `GET /api/logs/{id}/history?limit=`
+   1. `X-User-Id`와 `X-Device-Id`로 활성 기기를 확인한다. 기기 연결이 없거나 해제됐으면 401을 반환한다.
+   2. 해당 타임라인에 남아 있는 기록만 조회한다. 조회 대상에 해당하지 않거나 수정 이력이 없으면 빈 목록을 반환한다.
+   3. `recordedAt` 내림차순으로 정렬하고 시각이 같으면 이력 ID 내림차순으로 정렬한다. 기본값은 50건이다. `limit`이 1보다 작으면 1건, 200보다 크면 200건으로 제한한다. 재설치 후 전체 이력 복원은 [#280](https://github.com/chawon/ott/issues/280)에서 추적한다.
 6. 로그 주요 필드
    1. `status`, `rating`, `note`, `ott`, `watchedAt`, `place`, `occasion`, `updatedAt`
    2. `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`

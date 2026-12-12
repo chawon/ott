@@ -1,5 +1,13 @@
 # Wiki Log
 
+## 2026-12-12 기록 수정 이력 조회
+
+[공통 API #292](https://github.com/chawon/ott/pull/292)의 [main 병합본 `146aab6`](https://github.com/chawon/ott/commit/146aab6b744e639779e5a993493ec0e1ec314f6f)이 [CI](https://github.com/chawon/ott/actions/runs/48968882788)를 통과했다. 같은 커밋으로 이미지를 다시 빌드해 [운영에 배포했다](https://github.com/chawon/ott/actions/runs/48976022566/attempts/2). [배포 설정](https://github.com/chawon/ott/commit/1656cf4940a436bbf8f5a73a3c68dc60fe58175e)과 실제 이미지, `APP_VERSION`이 일치했다. Web/PWA는 `54375ef`를 유지했다.
+
+- 활성 기기에서 해당 타임라인에 남아 있는 기록의 수정 이력을 조회한다. [정렬과 조회 범위](../docs/product-contracts.md#logs) · [전체 이력 복원 후속 #280](https://github.com/chawon/ott/issues/280)
+- [기동 준비 검사 #294](https://github.com/chawon/ott/pull/294)를 추가했다. 새 Pod가 준비되는 동안 기존 Pod가 요청을 처리했다. 전환 중 보낸 미인증 요청 세 건 모두 예상대로 401을 받았다. 교체 후 운영에서 미인증 이력 요청의 401 응답, 한·영 작품 검색, 영화 상세와 시즌 목록을 확인했다.
+- 운영 Pod의 실행 파일과 동일한 사본을 별도 PostgreSQL에서 구동했다. 합성 계정의 조회·기기 해제·계정 분리, 동일 시각의 수정 이력 순서와 조회 한도를 확인했다. 기존 설치판의 실기기 확인은 남아 있다.
+
 ## 2026-12-12 공통 API와 Web/PWA 라이브러리 업데이트
 
 [라이브러리 업데이트 #286](https://github.com/chawon/ott/issues/286)를 반영한 `main` 커밋 [`54375ef0d36488c3347a97e3eabd762605a39c46`](https://github.com/chawon/ott/commit/54375ef0d36488c3347a97e3eabd762605a39c46)은 [API 검증](https://github.com/chawon/ott/actions/runs/48961655081)과 [Web 검증](https://github.com/chawon/ott/actions/runs/48962920802)을 통과했다. API를 먼저 배포하고 기존 Web과의 호환성을 확인한 뒤 같은 커밋으로 Web을 배포했다.
