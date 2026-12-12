@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +77,10 @@ import app.ottline.data.local.TwaBrowserBridge
 import app.ottline.domain.BookshelfBuilder
 import app.ottline.domain.PersonalReportBuilder
 import app.ottline.domain.RecordDate
+import app.ottline.domain.YearEndRecapBuilder
+import app.ottline.domain.YearEndRecapPeriod
+import app.ottline.domain.YearEndRecapSource
+import app.ottline.domain.YearEndRecordIssue
 import app.ottline.model.BookClassification
 import app.ottline.model.FeedbackCategory
 import app.ottline.model.FeedbackAuthorRole
@@ -95,9 +100,18 @@ import app.ottline.ui.layout.LocalAdaptiveLayoutMetrics
 import app.ottline.ui.theme.LocalOttlinePalette
 import app.ottline.ui.util.CardExporter
 import app.ottline.ui.util.RecapCardKind
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class CachedServerReport(
+    val report: PersonalReport,
+    val digest: String,
+    val period: YearEndRecapPeriod?,
+    val userId: String,
+    val deviceId: String
+)
 
 // ============================================================================
 // 1. PERSONAL REPORT SCREEN (`/me/report` parity + Recap Share Card)
@@ -109,7 +123,10 @@ fun ReportScreen(
     prefsSnapshot: PreferencesSnapshot,
     repository: OttlineRepository,
     onBack: () -> Unit,
-    onOpenTitleDetail: (String) -> Unit
+    onOpenTitleDetail: (String) -> Unit,
+    outboxCount: Int = 0,
+    onOpenQuickRecord: (QuickRecordRequest) -> Unit = {},
+    nowProvider: () -> Instant = { Instant.now() }
 ) {
     val context = LocalContext.current
     val locale = LocalAppLocale.current
@@ -117,12 +134,59 @@ fun ReportScreen(
     val metrics = LocalAdaptiveLayoutMetrics.current
     val scope = rememberCoroutineScope()
 
-    val localReport = remember(allLogs) { PersonalReportBuilder.build(allLogs) }
-    var report by remember(localReport) { mutableStateOf(localReport) }
+    val liveNow = rememberLiveYearEndNow(triggerKey = allLogs, clock = nowProvider)
+    val yearEndPeriod = remember(liveNow) { YearEndRecapBuilder.period(liveNow) }
+    val liveKstDate = remember(liveNow) { liveNow.atZone(YearEndRecapBuilder.KST_ZONE).toLocalDate() }
+    val localReport = remember(allLogs, liveKstDate) {
+        PersonalReportBuilder.build(allLogs, today = liveKstDate)
+    }
+    var cachedServerReport by remember(prefsSnapshot.userId, prefsSnapshot.deviceId) {
+        mutableStateOf<CachedServerReport?>(null)
+    }
+    var postSaveYearEndGuidance by remember(prefsSnapshot.userId) { mutableStateOf<String?>(null) }
+    val hasPendingSync = outboxCount > 0 || allLogs.any { it.syncStatus == "pending" || it.syncStatus == "failed" }
+    val yearEndLogsDigest = remember(allLogs, yearEndPeriod) {
+        YearEndRecapBuilder.logsDigest(allLogs, yearEndPeriod)
+    }
+    val latestLogsDigest by rememberUpdatedState(yearEndLogsDigest)
+    val latestHasPendingSync by rememberUpdatedState(hasPendingSync)
+    val latestPeriod by rememberUpdatedState(yearEndPeriod)
+
+    val serverReportFresh = cachedServerReport != null &&
+        cachedServerReport?.userId == prefsSnapshot.userId &&
+        cachedServerReport?.deviceId == prefsSnapshot.deviceId &&
+        cachedServerReport?.digest == yearEndLogsDigest &&
+        cachedServerReport?.period == yearEndPeriod
+    val activeServerReport = cachedServerReport?.takeIf {
+        it.userId == prefsSnapshot.userId && it.deviceId == prefsSnapshot.deviceId
+    }?.report
+
+    val resolvedYearEnd = remember(yearEndPeriod, allLogs, hasPendingSync, activeServerReport, serverReportFresh) {
+        yearEndPeriod?.let { period ->
+            YearEndRecapBuilder.resolveRecap(
+                period = period,
+                localLogs = allLogs,
+                hasPendingSync = hasPendingSync,
+                serverReport = activeServerReport,
+                serverReportFresh = serverReportFresh
+            )
+        }
+    }
+    val isH1Visible = remember(liveNow) { PersonalReportBuilder.isH1RecapVisible(liveNow) }
+    val report = remember(localReport, activeServerReport, serverReportFresh, hasPendingSync, allLogs.isEmpty(), yearEndPeriod, isH1Visible) {
+        val remote = activeServerReport?.takeIf { serverReportFresh && !hasPendingSync }
+        if (remote != null && (remote.totalLogs > 0 || allLogs.isEmpty())) {
+            val keepSeasonal = (yearEndPeriod != null && remote.seasonalRecap?.key == YearEndRecapBuilder.RECAP_KEY) ||
+                (isH1Visible && remote.seasonalRecap?.key == "2026-H1")
+            if (keepSeasonal) remote else remote.copy(seasonalRecap = null)
+        } else {
+            localReport
+        }
+    }
     var selectedRecapKind by rememberSaveable { mutableStateOf(RecapCardKind.WEEKLY) }
     var exportingRecap by remember { mutableStateOf(false) }
 
-    val thisMonthKey = remember { RecordDate.monthKey(null) }
+    val thisMonthKey = remember(liveNow) { RecordDate.monthKey(liveNow.toString()) }
     val thisMonthPosters = remember(allLogs, thisMonthKey) {
         allLogs
             .filter { RecordDate.monthKey(it.watchedAt) == thisMonthKey }
@@ -155,18 +219,52 @@ fun ReportScreen(
             .map { it.first }
     }
 
-    val isH1Visible = remember { PersonalReportBuilder.isH1RecapVisible() }
-    val showH1Recap = isH1Visible && (report.seasonalRecap?.totalLogs ?: 0) > 0
+    val showH1Recap = isH1Visible && (report.seasonalRecap?.key == "2026-H1") && (report.seasonalRecap?.totalLogs ?: 0) > 0
 
-    LaunchedEffect(prefsSnapshot.userId, allLogs.size) {
+    LaunchedEffect(Unit) {
         repository.trackEvent("report_open")
-        if (!prefsSnapshot.userId.isNullOrBlank()) {
-            runCatching { repository.api.getMyReport() }
-                .onSuccess { remote ->
-                    if (remote.totalLogs > 0 || allLogs.isEmpty()) {
-                        report = if (isH1Visible) remote else remote.copy(seasonalRecap = null)
-                    }
-                }
+    }
+
+    LaunchedEffect(prefsSnapshot.userId, prefsSnapshot.deviceId, yearEndPeriod, yearEndLogsDigest, hasPendingSync) {
+        val reqUid = prefsSnapshot.userId?.takeIf { it.isNotBlank() }
+        val reqDid = prefsSnapshot.deviceId?.takeIf { it.isNotBlank() }
+        if (reqUid == null || reqDid == null) {
+            cachedServerReport = null
+            return@LaunchedEffect
+        }
+        if (hasPendingSync) {
+            return@LaunchedEffect
+        }
+        val alreadyFresh = cachedServerReport != null &&
+            cachedServerReport?.userId == reqUid &&
+            cachedServerReport?.deviceId == reqDid &&
+            cachedServerReport?.digest == yearEndLogsDigest &&
+            cachedServerReport?.period == yearEndPeriod
+        if (alreadyFresh) {
+            return@LaunchedEffect
+        }
+        runCatching {
+            repository.api.getMyReport(
+                recap = if (yearEndPeriod != null) YearEndRecapBuilder.RECAP_KEY else null,
+                userIdOverride = reqUid,
+                deviceIdOverride = reqDid
+            )
+        }.onSuccess { remote ->
+            val cur = repository.prefs.current
+            if (cur.userId == reqUid &&
+                cur.deviceId == reqDid &&
+                latestLogsDigest == yearEndLogsDigest &&
+                latestPeriod == yearEndPeriod &&
+                !latestHasPendingSync
+            ) {
+                cachedServerReport = CachedServerReport(
+                    report = remote,
+                    digest = yearEndLogsDigest,
+                    period = yearEndPeriod,
+                    userId = reqUid,
+                    deviceId = reqDid
+                )
+            }
         }
     }
 
@@ -187,6 +285,62 @@ fun ReportScreen(
                     text = tr("내 이용 리포트", "My Timeline Report"),
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink
+                )
+            }
+        }
+
+        // 2026 Year-End Recap & Stateless B/C Share Card Studio (#199)
+        if (yearEndPeriod != null && resolvedYearEnd != null) {
+            item {
+                val wishlistGuidance = tr(
+                    "보고 싶어요 목록에 담아두었어요. 올해 본 작품으로 상태를 바꾸거나 다른 감상 작품을 남기면 연말 카드를 만들 수 있어요.",
+                    "Saved to your wishlist. Change its status to watched/read or add another 2026 title to create your year-end card."
+                )
+                val newYearGuidance = tr(
+                    "2027년 새해 기록으로 타임라인에 남았어요. 2026년 결산 카드에 담으려면 상세에서 감상 날짜를 2026년으로 고쳐 주세요.",
+                    "Saved as a 2027 record. Change the date to 2026 in details to include it in your 2026 recap."
+                )
+                val outsideYearGuidance = tr(
+                    "2026년 감상 날짜로 남긴 기록부터 연말 결산 카드에 담겨요.",
+                    "Records dated in 2026 appear in your 2026 recap card."
+                )
+                YearEndRecapSection(
+                    period = yearEndPeriod,
+                    resolved = resolvedYearEnd,
+                    prefsSnapshot = prefsSnapshot,
+                    repository = repository,
+                    postSaveGuidance = postSaveYearEndGuidance,
+                    onOpenTitleDetail = onOpenTitleDetail,
+                    onStartFirstRecord = {
+                        onOpenQuickRecord(
+                            QuickRecordRequest(
+                                selectSource = "year_end_recap",
+                                autoFocusSearch = true,
+                                autoExpandMoment = yearEndPeriod.isJanuary,
+                                showJanuaryYearEndDateHint = yearEndPeriod.isJanuary,
+                                onSavedLogCallback = { saved ->
+                                    when (YearEndRecapBuilder.recordIssue(saved, yearEndPeriod)) {
+                                        YearEndRecordIssue.WISHLIST -> postSaveYearEndGuidance = wishlistGuidance
+                                        YearEndRecordIssue.NEW_YEAR -> postSaveYearEndGuidance = newYearGuidance
+                                        YearEndRecordIssue.OUTSIDE_YEAR -> postSaveYearEndGuidance = outsideYearGuidance
+                                        null -> {
+                                            postSaveYearEndGuidance = null
+                                            val summary = YearEndRecapBuilder.summarizeLogs(listOf(saved), yearEndPeriod).recap
+                                            repository.trackEvent(
+                                                "year_end_recap_first_record",
+                                                mapOf(
+                                                    "recapKey" to YearEndRecapBuilder.RECAP_KEY,
+                                                    "source" to YearEndRecapSource.LOCAL.wireValue,
+                                                    "totalLogs" to (summary?.totalLogs ?: 1),
+                                                    "posterCount" to (summary?.posters?.size ?: 1)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        )
+                    }
                 )
             }
         }

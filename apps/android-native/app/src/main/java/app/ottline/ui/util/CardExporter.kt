@@ -1,8 +1,12 @@
 package app.ottline.ui.util
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -828,6 +832,34 @@ object CardExporter {
             }
         }
 
+    suspend fun savePngBytesToGallery(context: Context, pngBytes: ByteArray, fileNamePrefix: String): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(pngBytes.isNotEmpty()) { "Empty PNG payload" }
+                val fileName = "${fileNamePrefix}_${System.currentTimeMillis()}.png"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ottline")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("MediaStore insert failed")
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(pngBytes)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    uri
+                } else {
+                    writePngBytesToShareCache(context, pngBytes, fileNamePrefix)
+                }
+            }
+        }
+
     suspend fun shareBitmap(context: Context, bitmap: Bitmap, fileNamePrefix: String, chooserTitle: String) {
         val uri = withContext(Dispatchers.IO) {
             writeBitmapToShareCache(context, bitmap, fileNamePrefix)
@@ -838,6 +870,58 @@ object CardExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /**
+     * Shares raw server-rendered PNG bytes via Android Chooser with a `PendingIntent` callback so
+     * [onTargetChosen] runs ONLY when the user selects a share target (not when canceling the sheet).
+     */
+    suspend fun sharePngBytesWithCompletion(
+        context: Context,
+        pngBytes: ByteArray,
+        fileNamePrefix: String,
+        chooserTitle: String,
+        shareText: String? = null,
+        onTargetChosen: (() -> Unit)? = null
+    ) {
+        val uri = withContext(Dispatchers.IO) {
+            writePngBytesToShareCache(context, pngBytes, fileNamePrefix)
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!shareText.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = if (onTargetChosen != null) {
+            val token = YearEndShareCompletionRegistry.register(onTargetChosen)
+            val callbackIntent = Intent(context, YearEndShareChosenReceiver::class.java).apply {
+                putExtra(YearEndShareChosenReceiver.EXTRA_TOKEN, token)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                token.hashCode(),
+                callbackIntent,
+                flags
+            )
+            Intent.createChooser(sendIntent, chooserTitle, pendingIntent.intentSender)
+        } else {
+            Intent.createChooser(sendIntent, chooserTitle)
+        }
+        context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun writePngBytesToShareCache(context: Context, pngBytes: ByteArray, prefix: String): Uri {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "${prefix}_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { out ->
+            out.write(pngBytes)
+        }
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
     suspend fun shareCsvText(context: Context, csvContent: String, fileName: String, chooserTitle: String) {
@@ -1179,5 +1263,37 @@ object CardExporter {
                 canvas.drawPath(frownPath, strokePaint)
             }
         }
+    }
+}
+
+object YearEndShareCompletionRegistry {
+    private val callbacks = ConcurrentHashMap<String, () -> Unit>()
+
+    fun register(onChosen: () -> Unit): String {
+        val token = UUID.randomUUID().toString()
+        callbacks[token] = onChosen
+        return token
+    }
+
+    fun consume(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val cb = callbacks.remove(token) ?: return false
+        cb()
+        return true
+    }
+
+    fun clearForTest() {
+        callbacks.clear()
+    }
+}
+
+class YearEndShareChosenReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val token = intent?.getStringExtra(EXTRA_TOKEN)
+        YearEndShareCompletionRegistry.consume(token)
+    }
+
+    companion object {
+        const val EXTRA_TOKEN = "app.ottline.extra.YEAR_END_SHARE_TOKEN"
     }
 }
