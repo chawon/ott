@@ -282,7 +282,7 @@ fun ReportScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
                 }
                 Text(
-                    text = tr("내 이용 리포트", "My Timeline Report"),
+                    text = tr("내 이용 리포트", "My usage report"),
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink
                 )
@@ -420,7 +420,7 @@ fun ReportScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = tr("리캡 스토리 카드 (9:16)", "Recap Story Cards (9:16)"),
+                                text = tr("리캡 스토리 카드 (9:16)", "Recap story cards (9:16)"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.ink
                             )
@@ -455,7 +455,7 @@ fun ReportScreen(
                                     selected = activeRecapKind == RecapCardKind.HALF_YEAR,
                                     onClick = { selectedRecapKind = RecapCardKind.HALF_YEAR },
                                     shape = RoundedCornerShape(8.dp),
-                                    label = { Text(tr("상반기 결산", "H1 Recap")) }
+                                    label = { Text(tr("상반기 결산", "H1 recap")) }
                                 )
                             }
                         }
@@ -559,7 +559,7 @@ fun ReportScreen(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = tr("나의 감상 결", "Your Story Habits"),
+                        text = tr("나의 감상 결", "Your story habits"),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.brandNavy
                     )
@@ -613,7 +613,7 @@ fun ReportScreen(
                         modifier = Modifier.padding(16.dp)
                     ) {
                         Text(
-                            text = tr("2026 상반기 결산 (${h1.totalLogs}편)", "2026 H1 Recap (${h1.totalLogs})"),
+                            text = tr("2026 상반기 결산 (${h1.totalLogs}편)", "2026 H1 recap (${h1.totalLogs})"),
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.ink
                         )
@@ -757,7 +757,7 @@ fun BookshelfScreen(
                 }
                 Column {
                     Text(
-                        text = tr("내 서가", "My Bookshelf"),
+                        text = tr("내 서가", "My bookshelf"),
                         style = MaterialTheme.typography.titleLarge,
                         color = palette.ink
                     )
@@ -798,7 +798,7 @@ fun BookshelfScreen(
                                 contentColor = Color(0xFF0F0F0F)
                             )
                         ) {
-                            Text(tr("책 기록 남기기", "Log a book"), fontWeight = FontWeight.Bold)
+                            Text(tr("책 기록 남기기", "Record a book"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -984,7 +984,7 @@ fun FeedbackScreen(
                     text = if (activeDetail != null) {
                         activeDetail?.subject ?: tr("문의 상세", "Thread detail")
                     } else {
-                        tr("내 문의함", "Feedback & Support")
+                        tr("내 문의함", "Feedback & support")
                     },
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink
@@ -1004,7 +1004,7 @@ fun FeedbackScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = if (isAdmin) tr("ottline 운영팀", "ottline Team") else tr("내가 남긴 글", "You"),
+                            text = if (isAdmin) tr("ottline 운영팀", "ottline team") else tr("내가 남긴 글", "You"),
                             style = MaterialTheme.typography.labelMedium,
                             color = palette.brandNavy
                         )
@@ -1224,7 +1224,7 @@ fun WatchReminderScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
                 }
                 Text(
-                    text = tr("감상 후 기록 알림", "Post-watch Reminder"),
+                    text = tr("감상 후 기록 알림", "Post-watch reminder"),
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink
                 )
@@ -1476,16 +1476,16 @@ fun GuideInfoScreen(
             "Tap Watched, Watching, or Want to watch and your record is saved immediately on-device. Details of the moment are always optional."
         ),
         tr("오프라인에서도 끊기지 않는 보관", "Offline-first & calm sync") to tr(
-            "지하철이나 비행기 안에서도 기록을 남길 수 있어요. 기기 내부 데이터베이스(Room)와 동기화 보관함(Outbox)에 먼저 담은 뒤 연결이 돌아오면 자동으로 맞춰둬요.",
-            "Log stories on subways or flights. Everything is stored locally first and synced automatically once you're back online."
+            "지하철이나 비행기 안에서도 기록을 남길 수 있어요. 이 기기에 먼저 보관해 두었다가 연결이 돌아오면 자동으로 맞춰둬요.",
+            "Leave records on subways or flights. Everything is stored on this device first and synced automatically once you're back online."
         ),
         tr("비공개가 기본인 기록", "Private by default") to tr(
-            "남겨둔 날짜, 장소, 메모는 오직 내 타임라인에만 남아요. ‘함께 화면에도 나누기’를 직접 체크했을 때만 공개 대화방에 생각이 공유돼요.",
-            "Your timeline notes and moments are private unless you explicitly check 'Also share in Together'."
+            "남겨둔 날짜, 장소, 메모는 오직 내 타임라인에만 남아요. ‘함께 나누기’를 직접 선택했을 때만 공개 이야기에 생각이 공유돼요.",
+            "Your timeline notes and moments are private unless you explicitly choose 'Share in Together'."
         ),
-        tr("개인정보 및 권한 안내", "Privacy & Permissions") to tr(
-            "이메일·전화번호를 수집하지 않으며 연결 코드로만 기기를 이어줘요. ‘감상 후 기록 알림’을 켰을 때 조회하는 앱 사용 시간 역시 오직 기기 내부에서만 계산되고 외부로 전송되지 않아요.",
-            "No email or phone number is collected. Optional Android Usage Stats for post-watch reminders never leave your device."
+        tr("개인정보 및 권한 안내", "Privacy & permissions") to tr(
+            "이메일·전화번호를 수집하지 않으며 기록 연결 코드로만 기기를 이어줘요. ‘감상 후 기록 알림’을 켰을 때 조회하는 앱 사용 시간 역시 오직 기기 내부에서만 계산되고 외부로 전송되지 않아요.",
+            "No email or phone number is collected—devices link only with your record connection code. Optional Android Usage Stats for post-watch reminders never leave your device."
         )
     )
 
@@ -1500,7 +1500,7 @@ fun GuideInfoScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
                 }
                 Text(
-                    text = tr("기록 가이드 · 개인정보 안내", "Guides & Privacy"),
+                    text = tr("기록 가이드 · 개인정보 안내", "Guides & privacy"),
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.ink
                 )

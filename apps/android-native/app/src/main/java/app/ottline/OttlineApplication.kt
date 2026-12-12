@@ -46,7 +46,10 @@ class OttlineApplication : Application(), SingletonImageLoader.Factory, Configur
             prefs = appPreferences,
             api = apiClient,
             scheduleBackgroundSync = { SyncWorker.enqueueWhenConnected(this) }
-        )
+        ).also {
+            // A worker can run before the first Activity. Strip transferred credentials first.
+            it.quarantineRestoredBackupAtStartup()
+        }
 
         // Maintain existing reminder schedules seamlessly without resetting active timers
         WatchReminderScheduler.syncScheduleIfEnabled(this)

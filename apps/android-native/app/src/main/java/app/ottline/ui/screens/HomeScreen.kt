@@ -665,8 +665,8 @@ fun HomeScreen(
                         }
                         Text(
                             text = tr(
-                                "별도 회원가입 없이 쓰기 때문에, 기기를 바꿀 때를 대비해 연결 코드 보관 카드를 한 번 저장해 두면 안심할 수 있어요.",
-                                "Save a private recovery card once so you never lose your timeline when switching devices."
+                                "별도 회원가입 없이 쓰기 때문에, 기기를 바꿀 때를 대비해 연결 코드 복구 카드를 한 번 저장해 두면 안심할 수 있어요.",
+                                "Save a recovery card once so you never lose your timeline when switching devices."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.mutedInk
@@ -683,7 +683,7 @@ fun HomeScreen(
                                 },
                                 shape = RoundedCornerShape(8.dp)
                             ) {
-                                Text(tr("보관 카드 저장하러 가기", "Save recovery card"))
+                                Text(tr("복구 카드 저장하러 가기", "Save recovery card"))
                             }
                             TextButton(
                                 onClick = {
@@ -2974,7 +2974,7 @@ private fun HomeTogetherSection(
                     .padding(horizontal = 4.dp)
             ) {
                 Text(
-                    text = tr("전체 보기", "View All"),
+                    text = tr("전체 보기", "View all"),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -3052,8 +3052,8 @@ private fun HomeTogetherSection(
                 ) {
                     Text(
                         text = tr(
-                            "함께 남긴 이야기를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
-                            "Couldn’t load the shared stories. Please try again in a moment."
+                            "함께 나눈 이야기를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
+                            "Could not load shared stories. Check your connection and try again."
                         ),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.sp,
