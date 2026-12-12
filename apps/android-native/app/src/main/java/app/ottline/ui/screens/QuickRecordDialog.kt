@@ -136,7 +136,10 @@ data class QuickRecordRequest(
     val selectSource: String? = null,
     val existingLog: WatchLog? = null,
     val prefilledPlatform: String? = null,
-    val autoFocusSearch: Boolean = true
+    val autoFocusSearch: Boolean = true,
+    val autoExpandMoment: Boolean = false,
+    val showJanuaryYearEndDateHint: Boolean = false,
+    val onSavedLogCallback: ((WatchLog) -> Unit)? = null
 )
 
 /**
@@ -156,7 +159,8 @@ fun QuickRecordDialog(
     customBookPlatforms: List<String>,
     onDismiss: () -> Unit,
     onOpenTimeline: (() -> Unit)? = null,
-    onSavedAndOpenTitle: ((String) -> Unit)? = null
+    onSavedAndOpenTitle: ((String) -> Unit)? = null,
+    onLogSaved: ((WatchLog) -> Unit)? = null
 ) {
     val locale = LocalAppLocale.current
     val palette = LocalOttlinePalette.current
@@ -1169,6 +1173,7 @@ fun QuickRecordDialog(
                                                                 existingLogId = draft.savedLog?.id
                                                             )
                                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onLogSaved?.invoke(saved)
                                                             onUpdateDraft {
                                                                 it.copy(
                                                                     chosenStatus = st,
@@ -2173,13 +2178,18 @@ private fun MomentContextFieldsGrid(
                     }
                 )
                 Text(
-                    text = if (isBook) {
+                    text = if (draft.showJanuaryYearEndDateHint) {
+                        tr(
+                            "2026년에 보고 읽은 날짜를 확인해 주세요.",
+                            "Check that the watch or read date is in 2026."
+                        )
+                    } else if (isBook) {
                         tr("읽은 날을 골라주세요.", "Choose the day you read it.")
                     } else {
                         tr("본 날을 골라주세요.", "Choose the day you watched it.")
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.mutedInk
+                    color = if (draft.showJanuaryYearEndDateHint) palette.brandNavy else palette.mutedInk
                 )
             }
 

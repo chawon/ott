@@ -44,10 +44,12 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,7 +89,9 @@ class OttlineRepository(
     val api: OttlineApiClient,
     private val scheduleBackgroundSync: (() -> Unit)? = null
 ) {
-    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val repoScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -489,7 +493,11 @@ class OttlineRepository(
 
     fun triggerSyncAsync() {
         repoScope.launch {
-            syncOutbox()
+            runCatching { syncOutbox() }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _syncState.value = SyncState(SyncStatus.FAILED, SyncFailureReason.REQUEST)
+                }
         }
     }
 
@@ -1650,6 +1658,7 @@ class OttlineRepository(
         if (snapshot.isNotEmpty()) {
             snapshot.joinAll()
         }
+        repoScope.coroutineContext.cancelChildren()
     }
 
     companion object {
