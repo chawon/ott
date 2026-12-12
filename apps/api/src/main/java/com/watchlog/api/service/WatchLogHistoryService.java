@@ -41,8 +41,8 @@ public class WatchLogHistoryService {
     }
 
     @Transactional(readOnly = true)
-    public List<WatchLogHistoryEntity> list(UUID logId, int limit) {
+    public List<WatchLogHistoryEntity> list(UUID logId, UUID userId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 200));
-        return repo.findByLog_IdOrderByRecordedAtDesc(logId, PageRequest.of(0, safeLimit));
+        return repo.findForOwner(logId, userId, PageRequest.of(0, safeLimit));
     }
 }

@@ -234,6 +234,18 @@ assert len(local_logs) == 1 and local_logs[0]["id"] == log_id
 history_path = "/api/logs/" + log_id + "/history"
 _, revisions = request(history_path, auth=local_browser)
 assert len(revisions) == 1 and revisions[0]["id"] == history_id
+request(history_path, expect=401)
+request(history_path, auth={**local_browser, "deviceId": empty["deviceId"]}, expect=401)
+assert request(history_path, auth=empty)[1] == []
+assert request("/api/logs/" + deleted_id + "/history", auth=local_browser)[1] == []
+assert request(history_path + "?limit=1", auth=local_browser)[1] == revisions
+_, paired_reader = request("/api/auth/pair", method="POST", body={"code": local_browser["pairingCode"]})
+assert request(history_path, auth=paired_reader)[1] == revisions
+request(DEVICES + "/" + paired_reader["deviceId"], method="DELETE", auth=local_browser)
+request(history_path, auth=paired_reader, expect=401)
+assert request(history_path, auth=local_browser)[1] == revisions
+print("PASS revision history on active devices, account isolation and unlink")
+
 change = {"id": log_id, "updatedAt": WATCHED_AT, "op": "upsert", "payload": payload}
 _, own_replay = request("/api/sync/push", method="POST", auth=local_browser, body={"changes": {"logs": [change]}})
 assert own_replay == {"accepted": [log_id], "rejected": []}
