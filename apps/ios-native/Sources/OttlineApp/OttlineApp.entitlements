@@ -10,5 +10,9 @@
 	<array>
 		<string>group.app.ottline</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)app.ottline</string>
+	</array>
 </dict>
 </plist>

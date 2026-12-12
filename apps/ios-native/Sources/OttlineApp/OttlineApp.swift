@@ -7,11 +7,25 @@ import CoreSpotlight
 @main
 public struct OttlineApp: App {
     @StateObject private var repository: OttlineRepository = {
-        let prefs = AppPreferences()
+        let prefs = AppPreferences(vault: OttlineApp.debugRecoveryVault())
         let db = OttlineDatabase()
         let api = OttlineApiClient(prefs: prefs)
         return OttlineRepository(db: db, prefs: prefs, api: api)
     }()
+
+    /// DEBUG-only: `OTTLINE_DEBUG_CLOUD_RECOVERY_USER` simulates an iCloud Keychain recovery key so the
+    /// new-device sheet can be checked on unsigned simulators. Release builds always use the system keychain.
+    private static func debugRecoveryVault() -> RecoveryVaultStore? {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if let userId = env["OTTLINE_DEBUG_CLOUD_RECOVERY_USER"], !userId.isEmpty {
+            return InMemoryRecoveryVaultStore(
+                accountCloud: AccountCloudVaultPayload(userId: userId, pairingCode: env["OTTLINE_DEBUG_CLOUD_RECOVERY_CODE"] ?? "DEBUGCODE")
+            )
+        }
+        #endif
+        return nil
+    }
 
     public init() {
         RecapNotificationManager.shared.configureDelegate()
@@ -47,6 +61,7 @@ public struct OttlineRootContainerView: View {
     @State private var pendingPlaceFilter: Place?
     @State private var pendingOccasionFilter: Occasion?
     @State private var handoffNoticeMessage: String?
+    @State private var recoveryNoticeMessage: String?
     @State private var selectedTogetherDiscussionId: String?
     @State private var pendingDirectDiscussionId: String?
     @State private var hasExplicitTogetherSelection: Bool = false
@@ -67,6 +82,18 @@ public struct OttlineRootContainerView: View {
         Binding(
             get: { horizontalSizeClass == .regular ? quickRecordRequest : nil },
             set: { quickRecordRequest = $0 }
+        )
+    }
+
+    private var recoveryPromptBinding: Binding<RecoveryPromptState?> {
+        Binding(
+            get: { repository.recoveryPrompt },
+            set: { next in
+                // Swipe-down is only allowed for the revoked-device sheet; it means "Not now".
+                if next == nil, repository.recoveryPrompt?.source == .authRevoked {
+                    repository.startFreshFromRecoveryPrompt()
+                }
+            }
         )
     }
 
@@ -313,8 +340,40 @@ public struct OttlineRootContainerView: View {
                     .environment(\.ottlineViewportWidth, liveViewportWidth)
                     .preferredColorScheme(preferredScheme)
             }
+            .sheet(item: recoveryPromptBinding) { prompt in
+                RecoveryPromptSheet(
+                    state: prompt,
+                    onConfirm: {
+                        Task { @MainActor in
+                            if await repository.confirmRecoveryPrompt() {
+                                recoveryNoticeMessage = OttlineStrings.tr(
+                                    "이전 기록을 불러왔어요.",
+                                    "Restored your timeline.",
+                                    locale: repository.prefs.snapshot.locale
+                                )
+                            }
+                        }
+                    },
+                    onStartFresh: { repository.startFreshFromRecoveryPrompt() },
+                    onOpenManualLink: {
+                        repository.dismissRecoveryPromptForManualLink()
+                        overlayStack.removeAll()
+                        autoExpandPairing = true
+                        activeTab = .mySpace
+                    }
+                )
+                .environment(\.ottlinePalette, palette)
+                .environment(\.appLocale, snap.locale)
+                .preferredColorScheme(preferredScheme)
+                .presentationDetents(horizontalSizeClass == .regular ? [.large] : [.medium, .large])
+                .interactiveDismissDisabled(prompt.source == .cloudNewDevice || prompt.isBusy)
+            }
             .onAppear {
                 currentViewportIsSpread = metrics.isSpread
+                if repository.recoveryPrompt != nil { showSplash = false }
+            }
+            .onChange(of: repository.recoveryPrompt?.id) { next in
+                if next != nil { showSplash = false }
             }
             .onChange(of: metrics.isSpread) { nextSpread in
                 handleSpreadTransition(to: nextSpread)
@@ -337,6 +396,19 @@ public struct OttlineRootContainerView: View {
             }
         } message: {
             Text(handoffNoticeMessage ?? "")
+        }
+        .alert(
+            OttlineStrings.tr("기록을 이어받았어요", "Timeline restored", locale: snap.locale),
+            isPresented: Binding(
+                get: { recoveryNoticeMessage != nil },
+                set: { if !$0 { recoveryNoticeMessage = nil } }
+            )
+        ) {
+            Button(OttlineStrings.tr("확인", "OK", locale: snap.locale), role: .cancel) {
+                recoveryNoticeMessage = nil
+            }
+        } message: {
+            Text(recoveryNoticeMessage ?? "")
         }
         #if canImport(CoreSpotlight)
         .onContinueUserActivity(CSSearchableItemActionType) { activity in

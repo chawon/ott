@@ -2187,3 +2187,880 @@ final class OttlineCoreTests: XCTestCase {
         XCTAssertFalse(enReq.httpShouldHandleCookies)
     }
 }
+
+// MARK: - 17. Reinstall & Device-Change Recovery (#237)
+
+fileprivate final class RecoveryMockURLProtocol: URLProtocol {
+    struct Seen {
+        let method: String
+        let path: String
+        let query: String?
+        let headers: [String: String]
+        let body: String
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _seen: [Seen] = []
+    nonisolated(unsafe) static var offline = false
+    nonisolated(unsafe) static var pullServerTime = "2026-12-06T10:00:00Z"
+    nonisolated(unsafe) static var rejectLogIdsOnce: Set<String> = []
+    nonisolated(unsafe) static var pairStatus = 200
+    nonisolated(unsafe) static var pairUserId = "u-orig"
+    nonisolated(unsafe) static var pairCounter = 0
+    nonisolated(unsafe) static var revokedDeviceIds: Set<String> = []
+    nonisolated(unsafe) static var devicesCount = 1
+    nonisolated(unsafe) static var profilePairingCode: String? = "ORIGCODE"
+
+    static var seen: [Seen] { lock.withLock { _seen } }
+
+    static func reset() {
+        lock.withLock { _seen = [] }
+        offline = false
+        pullServerTime = "2026-12-06T10:00:00Z"
+        rejectLogIdsOnce = []
+        pairStatus = 200
+        pairUserId = "u-orig"
+        pairCounter = 0
+        revokedDeviceIds = []
+        devicesCount = 1
+        profilePairingCode = "ORIGCODE"
+    }
+
+    static func requests(_ method: String, _ path: String) -> [Seen] {
+        seen.filter { $0.method == method && $0.path == path }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    private static func readBody(_ request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
+    override func startLoading() {
+        let url = request.url ?? URL(string: "https://ottline.app")!
+        let method = request.httpMethod ?? "GET"
+        let headers = request.allHTTPHeaderFields ?? [:]
+        let bodyData = Self.readBody(request)
+        Self.lock.withLock {
+            Self._seen.append(Seen(
+                method: method,
+                path: url.path,
+                query: url.query,
+                headers: headers,
+                body: String(data: bodyData, encoding: .utf8) ?? ""
+            ))
+        }
+
+        if Self.offline {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+
+        var status = 200
+        var body = "{}"
+        if let did = headers["X-Device-Id"], Self.revokedDeviceIds.contains(did) {
+            status = 401
+            body = #"{"code":"device_revoked"}"#
+        } else {
+            switch (method, url.path) {
+            case ("POST", "/api/auth/register"):
+                body = #"{"userId":"u-anon-1","deviceId":"d-anon-1","pairingCode":"ANONCODE"}"#
+            case ("POST", "/api/auth/pair"):
+                if Self.pairStatus != 200 {
+                    status = Self.pairStatus
+                    body = #"{"code":"invalid_code"}"#
+                } else {
+                    let obj = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any]
+                    let code = (obj?["code"] as? String) ?? "UNKNOWN"
+                    Self.pairCounter += 1
+                    body = #"{"userId":"\#(Self.pairUserId)","deviceId":"d-new-\#(Self.pairCounter)","pairingCode":"\#(code)","mergedLogsCount":0}"#
+                }
+            case ("POST", "/api/sync/push"):
+                let obj = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any]
+                let changes = obj?["changes"] as? [String: Any]
+                let logIds = ((changes?["logs"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
+                let rejected = logIds.filter { Self.rejectLogIdsOnce.contains($0) }
+                Self.rejectLogIdsOnce.subtract(rejected)
+                let accepted = logIds.filter { !rejected.contains($0) }
+                let payload: [String: Any] = [
+                    "accepted": accepted,
+                    "rejected": rejected.map { ["id": $0, "reason": "title_missing"] }
+                ]
+                body = String(data: (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
+            case ("GET", "/api/sync/pull"):
+                body = #"{"serverTime":"\#(Self.pullServerTime)","changes":{"logs":[],"titles":[]}}"#
+            case ("GET", "/api/auth/profile"):
+                let code = Self.profilePairingCode.map { "\"\($0)\"" } ?? "null"
+                body = #"{"userId":"u-orig","pairingCode":\#(code)}"#
+            case ("GET", "/api/auth/devices"):
+                let items = (0..<Self.devicesCount).map { #"{"id":"dev-\#($0)","createdAt":"2026-12-01T00:00:00Z"}"# }
+                body = "[\(items.joined(separator: ","))]"
+            case ("DELETE", "/api/auth/account"):
+                status = 204
+                body = ""
+            default:
+                body = "{}"
+            }
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+/// One app install: its own settings + SQLite file, sharing the device's keychain vault.
+fileprivate struct RecoveryInstall {
+    let suiteName: String
+    let defaults: UserDefaults
+    let dbPath: String
+    let vault: InMemoryRecoveryVaultStore
+    let keychainService: String
+
+    static func fresh(vault: InMemoryRecoveryVaultStore) -> RecoveryInstall {
+        let suite = "ottline.test.recovery.\(UUID().uuidString)"
+        return RecoveryInstall(
+            suiteName: suite,
+            defaults: UserDefaults(suiteName: suite)!,
+            dbPath: FileManager.default.temporaryDirectory.appendingPathComponent("recovery_\(UUID().uuidString).db").path,
+            vault: vault,
+            keychainService: "app.ottline.test.recovery.\(UUID().uuidString)"
+        )
+    }
+
+    func launch(hardwareId: String? = "hw-test-1") -> (repo: OttlineRepository, prefs: AppPreferences) {
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: keychainService,
+            vault: vault,
+            hardwareIdProvider: { hardwareId }
+        )
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RecoveryMockURLProtocol.self]
+        let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
+        let repo = OttlineRepository(db: OttlineDatabase(path: dbPath), prefs: prefs, api: api)
+        return (repo, prefs)
+    }
+
+    func cleanUp() {
+        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(atPath: dbPath)
+    }
+}
+
+extension OttlineCoreTests {
+    private func recoveryTitle(_ id: String) -> Title {
+        Title(id: id, provider: .tmdb, providerId: "p-\(id)", type: .movie, name: "복구 테스트 \(id)")
+    }
+
+    private func settle(_ seconds: Double = 0.6) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    func testRecoveryVaultPayloadsAndPreferenceBoundaries() throws {
+        // Strict serverTime validation for sync cursors
+        XCTAssertTrue(RecordDate.isValidServerTimestamp("2026-12-06T10:00:00Z"))
+        XCTAssertTrue(RecordDate.isValidServerTimestamp("2026-12-06T09:15:30.123456789Z"))
+        XCTAssertTrue(RecordDate.isValidServerTimestamp("2026-12-06T18:15:30+09:00"))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp(nil))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp(""))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp("not-a-timestamp"))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp("2026-12-06"))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp("2026-02-30T10:00:00Z"))
+        XCTAssertFalse(RecordDate.isValidServerTimestamp("2026-12-06T10:00:00"))
+
+        // The cloud payload never carries a deviceId
+        let cloudJson = String(data: try JSONEncoder().encode(AccountCloudVaultPayload(userId: "u1", pairingCode: "CODE0001")), encoding: .utf8) ?? ""
+        XCTAssertFalse(cloudJson.contains("deviceId"))
+
+        let vault = InMemoryRecoveryVaultStore()
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let prefs = AppPreferences(defaults: install.defaults, groupDefaults: nil, keychainService: install.keychainService, vault: vault)
+
+        prefs.saveAuth(userId: "u1", deviceId: "d1", pairingCode: "CODE0001")
+        XCTAssertEqual(vault.storedDeviceLocal?.userId, "u1")
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d1")
+        XCTAssertEqual(vault.storedAccountCloud, AccountCloudVaultPayload(userId: "u1", pairingCode: "CODE0001", updatedAt: vault.storedAccountCloud?.updatedAt ?? ""))
+
+        // A fresh anonymous account never overwrites another account's cloud key
+        prefs.saveAuth(userId: "u2", deviceId: "d2", pairingCode: "CODE0002")
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u1")
+        // Explicit user pairing may replace it
+        prefs.saveAuth(userId: "u2", deviceId: "d2", pairingCode: "CODE0002", allowCloudOverwriteForDifferentUser: true)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u2")
+
+        // 'Reset local data': this device only, cloud key kept, silent restore suppressed
+        prefs.performLocalDeviceReset()
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u2")
+        XCTAssertNil(prefs.snapshot.userId)
+        XCTAssertTrue(prefs.snapshot.localResetSuppressed)
+
+        // Confirmed deletion only removes the deleted account's cloud key
+        prefs.saveAuth(userId: "u3", deviceId: "d3", pairingCode: "CODE0003")
+        XCTAssertFalse(prefs.snapshot.localResetSuppressed)
+        prefs.purgeConfirmedDeletedAccount(deletedUserId: "u3")
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u2")
+        prefs.saveAuth(userId: "u2", deviceId: "d2b", pairingCode: "CODE0002")
+        prefs.purgeConfirmedDeletedAccount(deletedUserId: "u2")
+        XCTAssertNil(vault.storedAccountCloud)
+
+        // A revoked device stops using its credentials but keeps the cloud key
+        prefs.saveAuth(userId: "u4", deviceId: "d4", pairingCode: "CODE0004")
+        prefs.markAuthRevoked(userId: "u4", pairingCode: "CODE0004")
+        XCTAssertNil(prefs.snapshot.userId)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u4")
+        XCTAssertEqual(prefs.snapshot.authRevokedUserId, "u4")
+        XCTAssertEqual(prefs.snapshot.authRevokedPairingCode, "CODE0004")
+    }
+
+    func testSameDeviceReinstallRestoresSilentlyOfflineThenFullPull() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore()
+
+        // Original install links the device and backfills the vault
+        let original = RecoveryInstall.fresh(vault: vault)
+        defer { original.cleanUp() }
+        let (_, originalPrefs) = original.launch()
+        originalPrefs.saveAuth(userId: "u-orig", deviceId: "d-orig", pairingCode: "ORIGCODE")
+
+        // Delete + reinstall on the same device, first launch offline
+        RecoveryMockURLProtocol.offline = true
+        let reinstall = RecoveryInstall.fresh(vault: vault)
+        defer { reinstall.cleanUp() }
+        let (repo, prefs) = reinstall.launch()
+        XCTAssertEqual(prefs.snapshot.userId, "u-orig")
+        XCTAssertEqual(prefs.snapshot.deviceId, "d-orig")
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+        XCTAssertNil(prefs.snapshot.lastSyncSince)
+        XCTAssertNil(repo.recoveryPrompt)
+
+        // Offline edit stays with the original account; no orphan account is created
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-off"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-off"
+        )
+        await settle()
+        XCTAssertGreaterThan(repo.outboxCount, 0)
+        XCTAssertEqual(prefs.snapshot.outboxOwnerUserId, "u-orig")
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+
+        // Back online: push to the original account, then a since = null full pull completes recovery
+        RecoveryMockURLProtocol.offline = false
+        let ok = await repo.syncOutbox()
+        XCTAssertTrue(ok)
+        let push = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertEqual(push.headers["X-User-Id"], "u-orig")
+        XCTAssertEqual(push.headers["X-Device-Id"], "d-orig")
+        let pull = try XCTUnwrap(RecoveryMockURLProtocol.requests("GET", "/api/sync/pull").last)
+        XCTAssertFalse(pull.query?.contains("since=") ?? false)
+        XCTAssertFalse(prefs.snapshot.pendingFullPull)
+        XCTAssertEqual(prefs.snapshot.lastSyncSince, "2026-12-06T10:00:00Z")
+        XCTAssertEqual(repo.outboxCount, 0)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+    }
+
+    func testUpdateBackfillAndTransferredSettingsNeverReuseDeviceId() async throws {
+        RecoveryMockURLProtocol.reset()
+
+        // 1. Pre-2.0.4 install updated in place: legacy ThisDeviceOnly items prove it is the same device
+        let legacyVault = InMemoryRecoveryVaultStore(
+            legacyIosPayload: LegacyIosCredentials(userId: "u-orig", deviceId: "d-orig", pairingCode: nil)
+        )
+        let updated = RecoveryInstall.fresh(vault: legacyVault)
+        defer { updated.cleanUp() }
+        updated.defaults.set("u-orig", forKey: "ottline.v2.user_id")
+        updated.defaults.set("d-orig", forKey: "ottline.v2.device_id")
+        let (updatedRepo, updatedPrefs) = updated.launch()
+        XCTAssertEqual(updatedPrefs.snapshot.userId, "u-orig")
+        XCTAssertEqual(updatedPrefs.snapshot.deviceId, "d-orig")
+        XCTAssertEqual(legacyVault.storedDeviceLocal?.deviceId, "d-orig")
+        XCTAssertNil(legacyVault.storedAccountCloud) // no connection code yet
+        XCTAssertNil(updatedRepo.recoveryPrompt)
+
+        // The missing code is backfilled from GET /api/auth/profile, then mirrored to the cloud key
+        await updatedRepo.refreshRecoveryHealthIfNeeded()
+        XCTAssertEqual(updatedPrefs.snapshot.pairingCode, "ORIGCODE")
+        XCTAssertEqual(legacyVault.storedAccountCloud?.userId, "u-orig")
+        XCTAssertEqual(legacyVault.storedAccountCloud?.pairingCode, "ORIGCODE")
+
+        // 2. Settings restored onto another device (no keychain evidence) are quarantined
+        RecoveryMockURLProtocol.reset()
+        RecoveryMockURLProtocol.pairUserId = "u-x"
+        let newDeviceVault = InMemoryRecoveryVaultStore()
+        let transferred = RecoveryInstall.fresh(vault: newDeviceVault)
+        defer { transferred.cleanUp() }
+        transferred.defaults.set("u-x", forKey: "ottline.v2.user_id")
+        transferred.defaults.set("d-x", forKey: "ottline.v2.device_id")
+        transferred.defaults.set("CODEXXXX", forKey: "ottline.v2.pairing_code")
+        let (repo, prefs) = transferred.launch()
+        XCTAssertNil(prefs.snapshot.userId)
+        XCTAssertNil(prefs.snapshot.deviceId)
+        let prompt = try XCTUnwrap(repo.recoveryPrompt)
+        XCTAssertEqual(prompt.source, .cloudNewDevice)
+        XCTAssertEqual(prompt.candidateUserId, "u-x")
+        XCTAssertTrue(repo.isBlockingAnonymousRegistration)
+
+        // Edits made before the choice are held, never registered under a new anonymous account
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-hold"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-hold"
+        )
+        await settle(0.3)
+        let blocked = await repo.syncOutbox()
+        XCTAssertFalse(blocked)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+
+        // 'Continue my timeline' pairs with `{ code }` only and receives a brand-new deviceId
+        let confirmed = await repo.confirmRecoveryPrompt()
+        XCTAssertTrue(confirmed)
+        let pair = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/auth/pair").last)
+        XCTAssertTrue(pair.body.contains("CODEXXXX"))
+        XCTAssertFalse(pair.body.contains("oldUserId"))
+        XCTAssertNil(pair.headers["X-User-Id"])
+        XCTAssertNil(pair.headers["X-Device-Id"])
+        XCTAssertEqual(prefs.snapshot.userId, "u-x")
+        XCTAssertEqual(prefs.snapshot.deviceId, "d-new-1")
+        XCTAssertNotEqual(prefs.snapshot.deviceId, "d-x")
+        XCTAssertNil(repo.recoveryPrompt)
+        XCTAssertEqual(repo.outboxCount, 0)
+        let push = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertEqual(push.headers["X-User-Id"], "u-x")
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+    }
+
+    func testLockedVaultDefersRegistrationUntilReadable() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-orig", deviceId: "d-orig", pairingCode: "ORIGCODE")
+        )
+        vault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let (repo, prefs) = install.launch()
+        XCTAssertTrue(prefs.snapshot.vaultReadDeferred)
+        XCTAssertNil(prefs.snapshot.userId)
+
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-lock"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-lock"
+        )
+        await settle(0.3)
+        let blocked = await repo.syncOutbox()
+        XCTAssertFalse(blocked)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d-orig")
+
+        // Once readable, the original account is restored and the buffered edit goes to it
+        vault.deviceLocalOverride = nil
+        let ok = await repo.syncOutbox()
+        XCTAssertTrue(ok)
+        XCTAssertFalse(prefs.snapshot.vaultReadDeferred)
+        XCTAssertEqual(prefs.snapshot.userId, "u-orig")
+        XCTAssertEqual(prefs.snapshot.deviceId, "d-orig")
+        let push = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertEqual(push.headers["X-User-Id"], "u-orig")
+        XCTAssertEqual(repo.outboxCount, 0)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+    }
+
+    func testRecoveryCompletionRequiresAcceptedEditsAndValidServerTime() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-orig", deviceId: "d-orig", pairingCode: "ORIGCODE")
+        )
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let (repo, prefs) = install.launch()
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+
+        // 1. A `title_missing` rejection keeps recovery pending and the title queued for retry
+        RecoveryMockURLProtocol.rejectLogIdsOnce = ["log-rej"]
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-rej"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-rej"
+        )
+        await settle()
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+        XCTAssertNil(prefs.snapshot.lastSyncSince)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-rej"))
+        XCTAssertNotNil(repo.db.getOutboxById("TITLE:t-rej"))
+
+        // The retry pushes the edit, then a since = null full pull with a valid time completes recovery
+        let retried = await repo.syncOutbox()
+        XCTAssertTrue(retried)
+        let pull = try XCTUnwrap(RecoveryMockURLProtocol.requests("GET", "/api/sync/pull").last)
+        XCTAssertFalse(pull.query?.contains("since=") ?? false)
+        XCTAssertFalse(prefs.snapshot.pendingFullPull)
+        XCTAssertEqual(prefs.snapshot.lastSyncSince, "2026-12-06T10:00:00Z")
+        XCTAssertEqual(repo.outboxCount, 0)
+
+        // 2. An invalid serverTime is never stored as the cursor during recovery
+        prefs.setPendingFullPull(true)
+        RecoveryMockURLProtocol.pullServerTime = "not-a-timestamp"
+        let invalid = await repo.syncOutbox()
+        XCTAssertFalse(invalid)
+        XCTAssertNil(prefs.snapshot.lastSyncSince)
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+
+        RecoveryMockURLProtocol.pullServerTime = "2026-12-06T11:00:00Z"
+        let valid = await repo.syncOutbox()
+        XCTAssertTrue(valid)
+        XCTAssertFalse(prefs.snapshot.pendingFullPull)
+        XCTAssertEqual(prefs.snapshot.lastSyncSince, "2026-12-06T11:00:00Z")
+    }
+
+    func testCloudPromptStartFreshKeepsCloudKeyAndRevokedDeviceIsNonDestructive() async throws {
+        RecoveryMockURLProtocol.reset()
+        // New Apple device: only the iCloud Keychain account key arrived
+        let vault = InMemoryRecoveryVaultStore(
+            accountCloud: AccountCloudVaultPayload(userId: "u-orig", pairingCode: "ORIGCODE")
+        )
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let (repo, prefs) = install.launch()
+        XCTAssertEqual(repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(repo.recoveryPrompt?.candidateUserId, "u-orig")
+
+        // 'Start fresh on this device': the new anonymous account never overwrites the cloud key
+        repo.startFreshFromRecoveryPrompt()
+        XCTAssertNil(repo.recoveryPrompt)
+        XCTAssertEqual(prefs.snapshot.dismissedCloudUserId, "u-orig")
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-fresh"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-fresh"
+        )
+        await settle()
+        _ = await repo.syncOutbox()
+        XCTAssertEqual(prefs.snapshot.userId, "u-anon-1")
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u-orig")
+        XCTAssertEqual(vault.storedDeviceLocal?.userId, "u-anon-1")
+
+        // Relaunching the same install does not ask again
+        let (relaunched, _) = install.launch()
+        XCTAssertNil(relaunched.recoveryPrompt)
+
+        // The server unlinks this device: sync halts, records/outbox/cloud key are kept
+        RecoveryMockURLProtocol.revokedDeviceIds = ["d-anon-1"]
+        _ = await relaunched.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-revoked"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:30:00Z"),
+            existingLogId: "log-revoked"
+        )
+        await settle()
+        _ = await relaunched.syncOutbox()
+        await settle(0.3)
+        XCTAssertTrue(relaunched.isAuthRevokedPendingReconnect)
+        XCTAssertEqual(relaunched.logs.count, 2)
+        XCTAssertGreaterThan(relaunched.outboxCount, 0)
+        XCTAssertEqual(relaunched.recoveryPrompt?.source, .authRevoked)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u-orig")
+        let registersBefore = RecoveryMockURLProtocol.requests("POST", "/api/auth/register").count
+
+        // A rejected code keeps everything and asks for a manual code
+        RecoveryMockURLProtocol.pairStatus = 404
+        let rejected = await relaunched.confirmRecoveryPrompt()
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(relaunched.recoveryPrompt?.errorKind, .invalidCode)
+        XCTAssertEqual(relaunched.logs.count, 2)
+        XCTAssertGreaterThan(relaunched.outboxCount, 0)
+
+        // Reconnect: new deviceId, no account merge, pending edit delivered to the same account
+        RecoveryMockURLProtocol.pairStatus = 200
+        RecoveryMockURLProtocol.pairUserId = "u-anon-1"
+        let reconnected = await relaunched.confirmRecoveryPrompt()
+        XCTAssertTrue(reconnected)
+        XCTAssertNil(relaunched.recoveryPrompt)
+        XCTAssertFalse(relaunched.isAuthRevokedPendingReconnect)
+        let pair = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/auth/pair").last)
+        XCTAssertFalse(pair.body.contains("oldUserId"))
+        XCTAssertEqual(RecoveryMockURLProtocol.pairCounter, 1)
+        XCTAssertNotEqual(relaunched.prefs.snapshot.deviceId, "d-anon-1")
+        XCTAssertEqual(relaunched.outboxCount, 0)
+        XCTAssertEqual(relaunched.logs.count, 2)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u-orig")
+        XCTAssertEqual(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").count, registersBefore)
+    }
+
+    func testKeychainWriteFailureAfterDeviceIdUpdatePreservesRecordsHistoryAndOutbox() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-orig", deviceId: "d-old", pairingCode: "ORIGCODE"),
+            accountCloud: AccountCloudVaultPayload(userId: "u-orig", pairingCode: "ORIGCODE")
+        )
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        install.defaults.set("u-orig", forKey: "ottline.v2.user_id")
+        install.defaults.set("d-old", forKey: "ottline.v2.device_id")
+        install.defaults.set("ORIGCODE", forKey: "ottline.v2.pairing_code")
+        let (repo, prefs) = install.launch(hardwareId: "hw-same")
+
+        // Create a record + revision history entry, sync it, then queue an unsent edit while offline
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-keep"),
+            draft: LogDraft(status: .done, note: "first note", watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-keep"
+        )
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-keep"),
+            draft: LogDraft(status: .done, note: "updated note", watchedAt: "2026-12-06T09:05:00Z"),
+            existingLogId: "log-keep"
+        )
+        await settle()
+        XCTAssertFalse(repo.db.getHistoryForLog("log-keep").isEmpty)
+
+        RecoveryMockURLProtocol.offline = true
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-unsent"),
+            draft: LogDraft(status: .inProgress, note: "pending edit", watchedAt: "2026-12-06T10:00:00Z"),
+            existingLogId: "log-unsent"
+        )
+        await settle(0.3)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-unsent"))
+
+        // Rotate deviceId for the same account while keychain write fails transiently:
+        // UserDefaults moves to `d-new-1`, while `device_local` still holds stale `d-old`.
+        vault.simulateDeviceLocalWriteFailure = true
+        prefs.saveAuth(userId: "u-orig", deviceId: "d-new-1", pairingCode: "ORIGCODE")
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d-old")
+        XCTAssertTrue(prefs.snapshot.vaultDeviceLocalPendingWrite)
+
+        // Relaunch while keychain write STILL fails: session, records, history, and outbox are preserved
+        let (relaunch1, prefs1) = install.launch(hardwareId: "hw-same")
+        XCTAssertEqual(prefs1.snapshot.userId, "u-orig")
+        XCTAssertEqual(prefs1.snapshot.deviceId, "d-new-1")
+        XCTAssertTrue(prefs1.snapshot.vaultDeviceLocalPendingWrite)
+        XCTAssertEqual(relaunch1.logs.count, 2)
+        XCTAssertFalse(relaunch1.db.getHistoryForLog("log-keep").isEmpty)
+        XCTAssertNotNil(relaunch1.db.getOutboxById("LOG:log-unsent"))
+        XCTAssertNil(relaunch1.recoveryPrompt)
+
+        // Once keychain writes succeed again, relaunch flushes `d-new-1` and sync pushes outbox under `d-new-1`
+        vault.simulateDeviceLocalWriteFailure = false
+        RecoveryMockURLProtocol.offline = false
+        let (relaunch2, prefs2) = install.launch(hardwareId: "hw-same")
+        XCTAssertEqual(prefs2.snapshot.deviceId, "d-new-1")
+        XCTAssertEqual(vault.storedDeviceLocal?.deviceId, "d-new-1")
+        XCTAssertFalse(prefs2.snapshot.vaultDeviceLocalPendingWrite)
+        XCTAssertEqual(relaunch2.logs.count, 2)
+        XCTAssertFalse(relaunch2.db.getHistoryForLog("log-keep").isEmpty)
+        let synced = await relaunch2.syncOutbox()
+        XCTAssertTrue(synced)
+        XCTAssertEqual(relaunch2.outboxCount, 0)
+        let push = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertEqual(push.headers["X-Device-Id"], "d-new-1")
+
+        // Cross-hardware check: copying defaults + DB to a different device (even with pendingWrite=true)
+        // never reuses `d-new-1`, preserves records/history/outbox, and asks once via the cloud prompt.
+        let otherVault = InMemoryRecoveryVaultStore()
+        let copied = RecoveryInstall.fresh(vault: otherVault)
+        defer { copied.cleanUp() }
+        do {
+            let copiedDb = OttlineDatabase(path: copied.dbPath)
+            let keepTitle = recoveryTitle("t-keep")
+            let unsentTitle = recoveryTitle("t-unsent")
+            copiedDb.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:05:00Z")
+            copiedDb.upsertWatchLog(
+                WatchLog(
+                    id: "log-keep",
+                    title: keepTitle,
+                    status: .done,
+                    note: "updated note",
+                    createdAt: "2026-12-06T09:00:00Z",
+                    watchedAt: "2026-12-06T09:05:00Z",
+                    updatedAt: "2026-12-06T09:05:00Z"
+                ),
+                updatedAt: "2026-12-06T09:05:00Z",
+                syncStatus: "SYNCED"
+            )
+            copiedDb.insertHistory(WatchLogHistoryItem(
+                id: "hist-keep-1",
+                logId: "log-keep",
+                recordedAt: "2026-12-06T09:05:00Z",
+                status: .done,
+                note: "updated note",
+                watchedAt: "2026-12-06T09:05:00Z"
+            ))
+            copiedDb.upsertTitle(unsentTitle, updatedAt: "2026-12-06T10:00:00Z")
+            copiedDb.upsertWatchLog(
+                WatchLog(
+                    id: "log-unsent",
+                    title: unsentTitle,
+                    status: .inProgress,
+                    note: "pending edit",
+                    createdAt: "2026-12-06T10:00:00Z",
+                    watchedAt: "2026-12-06T10:00:00Z",
+                    updatedAt: "2026-12-06T10:00:00Z"
+                ),
+                updatedAt: "2026-12-06T10:00:00Z",
+                syncStatus: "PENDING"
+            )
+            _ = copiedDb.enqueueOutbox(
+                entityType: "LOG",
+                entityId: "log-unsent",
+                op: "UPSERT",
+                payloadJson: "{}",
+                updatedAt: "2026-12-06T10:00:00Z"
+            )
+        }
+        copied.defaults.set("u-orig", forKey: "ottline.v2.user_id")
+        copied.defaults.set("d-new-1", forKey: "ottline.v2.device_id")
+        copied.defaults.set("ORIGCODE", forKey: "ottline.v2.pairing_code")
+        copied.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        copied.defaults.set("hw-same", forKey: "ottline.v2.bound_hardware_id_v1")
+        let (otherRepo, otherPrefs) = copied.launch(hardwareId: "hw-different")
+        XCTAssertNil(otherPrefs.snapshot.userId)
+        XCTAssertNil(otherPrefs.snapshot.deviceId)
+        XCTAssertEqual(otherRepo.logs.count, 2)
+        XCTAssertFalse(otherRepo.db.getHistoryForLog("log-keep").isEmpty)
+        XCTAssertNotNil(otherRepo.db.getOutboxById("LOG:log-unsent"))
+        XCTAssertEqual(otherRepo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(otherRepo.recoveryPrompt?.candidateUserId, "u-orig")
+    }
+
+    func testDeferredVaultReadWhenWritableNeverPersistsOrSyncsCopiedSession() async throws {
+        RecoveryMockURLProtocol.reset()
+        // Destination device where keychain READ fails transiently while keychain WRITE would succeed.
+        let vault = InMemoryRecoveryVaultStore()
+        vault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+
+        let seedDb: (String) -> Void = { path in
+            let db = OttlineDatabase(path: path)
+            let keepTitle = self.recoveryTitle("t-def-keep")
+            let unsentTitle = self.recoveryTitle("t-def-unsent")
+            db.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:00:00Z")
+            db.upsertWatchLog(
+                WatchLog(
+                    id: "log-def-keep",
+                    title: keepTitle,
+                    status: .done,
+                    note: "kept note",
+                    createdAt: "2026-12-06T09:00:00Z",
+                    watchedAt: "2026-12-06T09:00:00Z",
+                    updatedAt: "2026-12-06T09:00:00Z"
+                ),
+                updatedAt: "2026-12-06T09:00:00Z",
+                syncStatus: "SYNCED"
+            )
+            db.insertHistory(WatchLogHistoryItem(
+                id: "hist-def-1",
+                logId: "log-def-keep",
+                recordedAt: "2026-12-06T09:00:00Z",
+                status: .done,
+                note: "kept note",
+                watchedAt: "2026-12-06T09:00:00Z"
+            ))
+            db.upsertTitle(unsentTitle, updatedAt: "2026-12-06T10:00:00Z")
+            db.upsertWatchLog(
+                WatchLog(
+                    id: "log-def-unsent",
+                    title: unsentTitle,
+                    status: .inProgress,
+                    note: "unsent edit",
+                    createdAt: "2026-12-06T10:00:00Z",
+                    watchedAt: "2026-12-06T10:00:00Z",
+                    updatedAt: "2026-12-06T10:00:00Z"
+                ),
+                updatedAt: "2026-12-06T10:00:00Z",
+                syncStatus: "PENDING"
+            )
+            _ = db.enqueueOutbox(
+                entityType: "LOG",
+                entityId: "log-def-unsent",
+                op: "UPSERT",
+                payloadJson: "{}",
+                updatedAt: "2026-12-06T10:00:00Z"
+            )
+        }
+        seedDb(install.dbPath)
+
+        // Copied settings from another device (pending flags + missing hardware binding)
+        install.defaults.set("u-copied", forKey: "ottline.v2.user_id")
+        install.defaults.set("d-copied", forKey: "ottline.v2.device_id")
+        install.defaults.set("COPYCODE", forKey: "ottline.v2.pairing_code")
+        install.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        install.defaults.set(true, forKey: "ottline.v2.vault_account_cloud_pending_v1")
+        install.defaults.set(false, forKey: "ottline.v2.vault_backfill_completed_v1")
+
+        let (repo, prefs) = install.launch(hardwareId: "hw-dest")
+        XCTAssertTrue(prefs.snapshot.vaultReadDeferred)
+
+        // Attempt retries, sync, health refresh, auth, and account deletion while read is deferred
+        prefs.retryPendingVaultOperationsIfNeeded()
+        let syncBlocked = await repo.syncOutbox()
+        XCTAssertFalse(syncBlocked)
+        await repo.refreshRecoveryHealthIfNeeded()
+        do {
+            _ = try await repo.ensureAuthenticated()
+            XCTFail("Expected ensureAuthenticated to refuse while vaultReadDeferred is true")
+        } catch {}
+        let delOutcome = await repo.performServerAccountDeletion(locale: "ko")
+        if case .failed = delOutcome {} else {
+            XCTFail("Expected server account deletion to be blocked while vaultReadDeferred is true")
+        }
+
+        // Vaults, hardware binding, local records/history/outbox remain untouched, and no network call used `d-copied`
+        XCTAssertEqual(vault.deviceLocalWriteCount, 0)
+        XCTAssertEqual(vault.accountCloudWriteCount, 0)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertNil(vault.storedAccountCloud)
+        XCTAssertNil(prefs.snapshot.boundHardwareId)
+        XCTAssertEqual(repo.logs.count, 2)
+        XCTAssertFalse(repo.db.getHistoryForLog("log-def-keep").isEmpty)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-def-unsent"))
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("DELETE", "/api/auth/account").isEmpty)
+
+        // Once the vault becomes readable, copied session is quarantined (never persisted or synced) and prompts once
+        vault.deviceLocalOverride = nil
+        let stillBlocked = await repo.syncOutbox()
+        XCTAssertFalse(stillBlocked)
+        XCTAssertFalse(prefs.snapshot.vaultReadDeferred)
+        XCTAssertNil(prefs.snapshot.userId)
+        XCTAssertNil(prefs.snapshot.deviceId)
+        XCTAssertNil(prefs.snapshot.boundHardwareId)
+        XCTAssertEqual(vault.deviceLocalWriteCount, 0)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(repo.logs.count, 2)
+        XCTAssertFalse(repo.db.getHistoryForLog("log-def-keep").isEmpty)
+        XCTAssertNotNil(repo.db.getOutboxById("LOG:log-def-unsent"))
+        XCTAssertEqual(repo.recoveryPrompt?.source, .cloudNewDevice)
+        XCTAssertEqual(repo.recoveryPrompt?.candidateUserId, "u-copied")
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+
+        // Same check when the copied settings carry ANOTHER device's boundHardwareId AND destination already has a device_local
+        RecoveryMockURLProtocol.reset()
+        let destVault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-dest-existing", deviceId: "d-dest-existing", pairingCode: "DESTCODE")
+        )
+        destVault.deviceLocalOverride = .temporarilyUnreadable(-25308)
+        let install2 = RecoveryInstall.fresh(vault: destVault)
+        defer { install2.cleanUp() }
+        seedDb(install2.dbPath)
+        install2.defaults.set("u-copied", forKey: "ottline.v2.user_id")
+        install2.defaults.set("d-copied", forKey: "ottline.v2.device_id")
+        install2.defaults.set("COPYCODE", forKey: "ottline.v2.pairing_code")
+        install2.defaults.set(true, forKey: "ottline.v2.vault_device_local_pending_v1")
+        install2.defaults.set("hw-source", forKey: "ottline.v2.bound_hardware_id_v1")
+
+        let (repo2, prefs2) = install2.launch(hardwareId: "hw-dest")
+        XCTAssertTrue(prefs2.snapshot.vaultReadDeferred)
+        prefs2.retryPendingVaultOperationsIfNeeded()
+        let syncBlocked2 = await repo2.syncOutbox()
+        XCTAssertFalse(syncBlocked2)
+        await repo2.refreshRecoveryHealthIfNeeded()
+        XCTAssertEqual(destVault.deviceLocalWriteCount, 0)
+        XCTAssertEqual(destVault.storedDeviceLocal?.deviceId, "d-dest-existing")
+        XCTAssertEqual(prefs2.snapshot.boundHardwareId, "hw-source")
+        XCTAssertTrue(RecoveryMockURLProtocol.seen.allSatisfy { $0.headers["X-Device-Id"] != "d-copied" })
+
+        // After the vault unlocks, the user's transferred account still needs confirmation.
+        destVault.deviceLocalOverride = nil
+        let afterUnlock = await repo2.syncOutbox()
+        XCTAssertFalse(afterUnlock)
+        XCTAssertEqual(repo2.recoveryPrompt?.candidateUserId, "u-copied")
+        RecoveryMockURLProtocol.reset()
+        for legacyOnly in [false, true] {
+            if legacyOnly {
+                _ = destVault.deleteDeviceLocal()
+                destVault.legacyIosPayload = LegacyIosCredentials(
+                    userId: "u-dest-existing", deviceId: "d-dest-existing", pairingCode: "DESTCODE"
+                )
+            }
+            let (reopened, stored) = install2.launch(hardwareId: "hw-dest")
+            XCTAssertNil(stored.snapshot.userId)
+            XCTAssertNil(stored.snapshot.deviceId)
+            XCTAssertEqual(reopened.recoveryPrompt?.candidateUserId, "u-copied")
+            XCTAssertEqual(reopened.recoveryPrompt?.pairingCode, "COPYCODE")
+            let result = await reopened.syncOutbox()
+            XCTAssertFalse(result)
+            XCTAssertTrue(RecoveryMockURLProtocol.seen.isEmpty)
+            XCTAssertEqual(reopened.logs.count, 2)
+            XCTAssertEqual(reopened.db.getHistoryForLog("log-def-keep").first?.id, "hist-def-1")
+            XCTAssertNotNil(reopened.db.getOutboxById("LOG:log-def-unsent"))
+        }
+    }
+
+    func testLocalResetVsServerDeletionAndSingleDeviceReminder() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore()
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let (repo, prefs) = install.launch()
+        prefs.saveAuth(userId: "u-orig", deviceId: "d-orig", pairingCode: "ORIGCODE")
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-keep"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-keep"
+        )
+        await settle()
+
+        // One-time recovery card reminder for a single linked device
+        RecoveryMockURLProtocol.devicesCount = 1
+        await repo.refreshRecoveryHealthIfNeeded()
+        XCTAssertTrue(repo.shouldShowSingleDeviceRecoveryReminder)
+        repo.dismissSingleDeviceRecoveryReminder()
+        XCTAssertFalse(repo.shouldShowSingleDeviceRecoveryReminder)
+        XCTAssertTrue(prefs.snapshot.singleDeviceCodeReminderShown)
+
+        // 'Reset local data' keeps the cloud key and does not silently restore on this install
+        repo.resetLocalData()
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertEqual(vault.storedAccountCloud?.userId, "u-orig")
+        let (relaunched, relaunchedPrefs) = install.launch()
+        XCTAssertNil(relaunchedPrefs.snapshot.userId)
+        XCTAssertNil(relaunched.recoveryPrompt)
+        XCTAssertTrue(relaunched.logs.isEmpty)
+
+        // Unverified account state (revoked device): deletion is refused and local records are kept
+        relaunchedPrefs.saveAuth(userId: "u-orig", deviceId: "d-orig2", pairingCode: "ORIGCODE")
+        _ = await relaunched.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-unverified"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-unverified"
+        )
+        await settle()
+        relaunchedPrefs.markAuthRevoked(userId: "u-orig", pairingCode: "ORIGCODE")
+        let refused = await relaunched.performServerAccountDeletion(locale: "ko")
+        XCTAssertFalse(refused.isSuccess)
+        XCTAssertEqual(relaunched.logs.count, 1)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("DELETE", "/api/auth/account").isEmpty)
+
+        // Confirmed 2xx deletion clears local data and this account's cloud key
+        relaunchedPrefs.saveAuth(userId: "u-orig", deviceId: "d-orig3", pairingCode: "ORIGCODE")
+        let deleted = await relaunched.performServerAccountDeletion(locale: "en")
+        XCTAssertTrue(deleted.isSuccess)
+        XCTAssertEqual(RecoveryMockURLProtocol.requests("DELETE", "/api/auth/account").count, 1)
+        XCTAssertTrue(relaunched.logs.isEmpty)
+        XCTAssertNil(vault.storedDeviceLocal)
+        XCTAssertNil(vault.storedAccountCloud)
+    }
+}

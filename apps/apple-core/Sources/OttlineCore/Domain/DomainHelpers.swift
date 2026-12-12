@@ -346,6 +346,48 @@ public enum RecordDate {
         return Int64(d.timeIntervalSince1970 * 1000.0)
     }
 
+    /// Strict check for sync cursors (`serverTime`): ISO-8601 date-time with an explicit timezone and a real
+    /// calendar date. Accepts Java's 1–9 fractional digits. Rejects date-only, free text, and impossible dates.
+    public static func isValidServerTimestamp(_ raw: String?) -> Bool {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return false
+        }
+        let pattern = #"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:?\d{2})$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) else {
+            return false
+        }
+        func intGroup(_ i: Int) -> Int? {
+            guard let r = Range(match.range(at: i), in: trimmed) else { return nil }
+            return Int(trimmed[r])
+        }
+        guard let year = intGroup(1), let month = intGroup(2), let day = intGroup(3),
+              let hour = intGroup(4), let minute = intGroup(5), let second = intGroup(6),
+              (1...12).contains(month), (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second) else {
+            return false
+        }
+        var comps = DateComponents()
+        comps.calendar = Calendar(identifier: .gregorian)
+        comps.timeZone = TimeZone(secondsFromGMT: 0)
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        guard comps.isValidDate else { return false }
+
+        if let tzRange = Range(match.range(at: 8), in: trimmed) {
+            let tz = String(trimmed[tzRange])
+            if tz != "Z" {
+                let digits = tz.dropFirst().replacingOccurrences(of: ":", with: "")
+                guard digits.count == 4,
+                      let tzHour = Int(digits.prefix(2)), let tzMinute = Int(digits.suffix(2)),
+                      (0...18).contains(tzHour), (0...59).contains(tzMinute) else {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     public static func recordDateInput(_ iso: String?) -> String {
         FormatterCache.shared.recordDateInput(iso)
     }
