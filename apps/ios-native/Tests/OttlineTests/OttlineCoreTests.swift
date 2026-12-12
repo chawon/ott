@@ -3063,4 +3063,34 @@ extension OttlineCoreTests {
         XCTAssertNil(vault.storedDeviceLocal)
         XCTAssertNil(vault.storedAccountCloud)
     }
+
+    func testCopyAlignmentBookReactionsRecoveryCardAndCsvBoundary() {
+        // Book vs video reactions in KO and EN (#266)
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .book, locale: "ko"), "나도 읽었어요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .book, locale: "en"), "Read it too")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .movie, locale: "ko"), "나도 봤어요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .movie, locale: "en"), "Watched it too")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .series, locale: "ko"), "나도 봤어요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .series, locale: "en"), "Watched it too")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.curious, titleType: .book, locale: "ko"), "궁금해요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.curious, titleType: .book, locale: "en"), "Curious")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .book, locale: "ko"), "저장해둘래요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .book, locale: "en"), "Save for later")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .movie, locale: "ko"), "저장해둘래요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .movie, locale: "en"), "Save for later")
+
+        // iOS recovery card renders valid 1080x1350 PNGs in KO and EN
+        for locale in ["ko", "en"] {
+            let img = CardExporter.renderRecoveryCardImage(pairingCode: "TESTCODE", nickname: "테스터", locale: locale)
+            XCTAssertEqual(Int(img.size.width), 1080)
+            XCTAssertEqual(Int(img.size.height), 1350)
+            XCTAssertGreaterThan(img.pngData()?.count ?? 0, 1000)
+        }
+
+        // #263 boundary: CsvExporter header & structure remain untouched by #266
+        let koCsv = CsvExporter.buildCsv([], locale: "ko")
+        let enCsv = CsvExporter.buildCsv([], locale: "en")
+        XCTAssertEqual(koCsv, "\u{FEFF}제목,유형,연도,상태,평점,시청처,장소,상황,메모")
+        XCTAssertEqual(enCsv, "\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note")
+    }
 }

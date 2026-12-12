@@ -1116,7 +1116,7 @@ public struct MacHomeSpreadView: View {
                 Button {
                     appState.activeTab = .together
                 } label: {
-                    Text(OttlineStrings.tr("전체 보기 →", "View All →", locale: locale))
+                    Text(OttlineStrings.tr("전체 보기 →", "View all →", locale: locale))
                         .font(OttlineFont.medium(14))
                         .foregroundStyle(palette.primaryAccent)
                 }
