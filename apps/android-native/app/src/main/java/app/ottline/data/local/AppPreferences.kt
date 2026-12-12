@@ -212,8 +212,8 @@ class AppPreferences(context: Context) {
         refresh()
     }
 
-    fun clearAuthAndSyncState() {
-        prefs.edit()
+    fun clearAuthAndSyncState(legacyOwner: String? = null, legacyCode: String? = null) {
+        val edit = prefs.edit()
             .remove(KEY_USER_ID)
             .remove(KEY_DEVICE_ID)
             .remove(KEY_PAIRING_CODE)
@@ -235,7 +235,14 @@ class AppPreferences(context: Context) {
             .remove(KEY_AUTH_REVOKED_RECONNECT_PENDING)
             .remove(KEY_REVOKED_USER_ID)
             .remove(KEY_BOUND_VAULT_TOKEN_SIGNATURE)
-            .apply()
+        // Record the pending owner atomically with removing the transferred device session.
+        if (!legacyOwner.isNullOrBlank()) {
+            edit.putString(KEY_PENDING_CONFIRMATION_USER_ID, legacyOwner)
+                .putString(KEY_PENDING_CONFIRMATION_PAIRING_CODE, legacyCode)
+                .putString(KEY_PENDING_CONFIRMATION_SOURCE, RecoveryCandidateSource.LEGACY_AUTOBACKUP.name)
+                .remove(KEY_LOCAL_RESET_SUPPRESSED)
+        }
+        edit.apply()
         refresh()
     }
 

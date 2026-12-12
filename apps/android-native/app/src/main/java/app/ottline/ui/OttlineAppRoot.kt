@@ -893,7 +893,7 @@ fun OttlineAppRoot(
                                 },
                                 onOpenManualLink = {
                                     rootScope.launch {
-                                        repository.dismissAccountRecoveryPrompt()
+                                        repository.openManualRecoveryLink()
                                         navigateTopTab(MainTab.MY_SPACE)
                                     }
                                 }

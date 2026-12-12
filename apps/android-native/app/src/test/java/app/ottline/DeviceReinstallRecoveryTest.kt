@@ -664,6 +664,86 @@ class DeviceReinstallRecoveryTest {
     }
 
     @Test
+    fun legacyBackupKeepsHistoryAndQueuedEditsUntilTheOwnerChooses() = runBlocking {
+        setNetworkOnline(false)
+        prefs.saveAuth("legacy-owner", "transferred-device", null)
+        val title = sampleTitle()
+        for (note in listOf("First", "Edited")) {
+            repository.saveLogForTitle(
+                rawTitle = title,
+                draft = LogDraft(status = LogStatus.DONE, note = note, watchedAt = RecordDate.nowIso()),
+                awaitSync = true
+            )
+        }
+        val before = db.watchLogDao().getActiveLogs().single()
+        val revisions = db.watchLogHistoryDao().countAll()
+        val queued = db.outboxDao().getAll().single()
+        assertTrue(revisions > 0)
+        packageTimestamps = 50_000L to 50_500L
+        repeat(2) { launch ->
+            rebuildRepository(keepDb = true)
+            assertEquals(launch == 0, repository.quarantineRestoredBackupAtStartup())
+            setNetworkOnline(true)
+            repository.syncOutbox() // A scheduled worker can beat the first Activity.
+            assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+            assertNull(prefs.current.deviceId)
+            assertNull(prefs.current.userId)
+            assertEquals("legacy-owner", repository.recoveryPromptState.value?.userId)
+            assertEquals(RecoveryCandidateSource.LEGACY_AUTOBACKUP, repository.recoveryPromptState.value?.source)
+            repository.openManualRecoveryLink()
+            repository.dismissAccountRecoveryPrompt() // Ignore a stale second tap.
+            repository.syncOutbox()
+            assertEquals("legacy-owner", prefs.current.pendingConfirmationUserId)
+            assertEquals(before, db.watchLogDao().getActiveLogs().single())
+            assertEquals(revisions, db.watchLogHistoryDao().countAll())
+            assertEquals(queued, db.outboxDao().getAll().single())
+        }
+        assertFalse(recordedRequests.any { it.path?.startsWith("/api/sync/") == true || it.path == "/api/auth/register" })
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                recordedRequests.add(request)
+                return if (request.path == "/api/auth/pair") MockResponse().setBody(
+                    """{"userId":"other-owner","deviceId":"other-device","pairingCode":"OTHER123"}"""
+                ) else MockResponse().setResponseCode(404)
+            }
+        }
+        val mismatch = runCatching { repository.pairWithCode("OTHER123") }.exceptionOrNull()
+        assertTrue(mismatch is java.io.IOException)
+        assertEquals(1, recordedRequests.count { it.path == "/api/auth/pair" })
+        assertNull(prefs.current.userId)
+        assertEquals(queued, db.outboxDao().getAll().single())
+        assertFalse(recordedRequests.any { it.path?.startsWith("/api/sync/") == true })
+        rebuildRepository(keepDb = true)
+        assertEquals(ColdStartRecoveryOutcome.PROMPT_SHOWN, repository.runColdStartRecovery())
+        repository.dismissAccountRecoveryPrompt()
+        assertTrue(db.outboxDao().getAll().isEmpty())
+        assertTrue(db.watchLogDao().getActiveLogs().isEmpty())
+        assertEquals(0, db.watchLogHistoryDao().countAll())
+        assertTrue(prefs.current.localResetSuppressed)
+    }
+
+    @Test
+    fun legacyRecoveryWarnsAboutUnsyncedEditsInBothLanguages() {
+        val locale = androidx.compose.runtime.mutableStateOf("ko")
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalOttlinePalette provides LightOttlinePalette,
+                LocalAppLocale provides locale.value
+            ) {
+                MaterialTheme(colorScheme = ottlineColorScheme(false)) {
+                    RecoveryPromptSheet(
+                        state = RecoveryPromptUiState("legacy-owner", null, RecoveryCandidateSource.LEGACY_AUTOBACKUP),
+                        onConfirmRestore = {}, onStartFresh = {}, onOpenManualLink = {}
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("수정 내용이 지워져요", substring = true).assertIsDisplayed()
+        composeRule.runOnIdle { locale.value = "en" }
+        composeRule.onNodeWithText("unsynced edits", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun recoveryPromptSheet_rendersKoreanAndEnglishCopyAndManualCodeFallback() {
         val restoredClicked = AtomicBoolean(false)
         val freshClicked = AtomicBoolean(false)

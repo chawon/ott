@@ -223,13 +223,8 @@ class OttlineRepository(
      * (`lastUpdateTime ≈ firstInstallTime` with no `boundDeviceSsaid`) BEFORE any network request
      * can reuse the old device's `deviceId`.
      */
-    suspend fun sanitizeUnverifiedRestoredBackupIfNeeded(): Boolean {
-        return recoveryMutex.withLock {
-            sanitizeUnverifiedRestoredBackupLocked()
-        }
-    }
-
-    private suspend fun sanitizeUnverifiedRestoredBackupLocked(): Boolean {
+    // Call during Application initialization before publishing this repository, or under recoveryMutex.
+    internal fun quarantineRestoredBackupAtStartup(): Boolean {
         val snap = prefs.current
         if (snap.userId.isNullOrBlank() || snap.deviceId.isNullOrBlank() || !snap.boundDeviceSsaid.isNullOrBlank()) {
             return false
@@ -247,14 +242,12 @@ class OttlineRepository(
         val legacyPairingCode = snap.pairingCode
         // Quarantine unverified backup strictly locally: NEVER touch `account_cloud` and NEVER send
         // server requests using unverified restored `deviceId` / `installToken`.
-        resetLocalDataInternal(notifyServerOnDisconnect = false)
-        if (!legacyPairingCode.isNullOrBlank()) {
-            setConfirmationPromptLocked(
-                userId = legacyUserId.orEmpty(),
-                pairingCode = legacyPairingCode,
-                source = RecoveryCandidateSource.LEGACY_AUTOBACKUP
-            )
-        }
+        prefs.clearAuthAndSyncState(legacyOwner = legacyUserId, legacyCode = legacyPairingCode)
+        _recoveryPromptState.value = RecoveryPromptUiState(
+            userId = legacyUserId,
+            pairingCode = legacyPairingCode,
+            source = RecoveryCandidateSource.LEGACY_AUTOBACKUP
+        )
         return true
     }
 
@@ -355,7 +348,7 @@ class OttlineRepository(
     private suspend fun inspectAndPrepareColdStartLocked(): Pair<ColdStartRecoveryOutcome, Boolean> {
         _vaultAvailable.value = runCatching { recoveryVault.isAvailable() }.getOrDefault(false)
         try {
-            if (sanitizeUnverifiedRestoredBackupLocked()) {
+            if (quarantineRestoredBackupAtStartup()) {
                 return if (_recoveryPromptState.value != null) {
                     ColdStartRecoveryOutcome.PROMPT_SHOWN to false
                 } else {
@@ -697,26 +690,40 @@ class OttlineRepository(
         }
     }
 
-    /**
-     * Explicit user dismissal on the 1-time recovery sheet ("새로 시작하기" or "나중에 동기화").
-     * When already paired and awaiting full sync, ONLY hides the sheet and schedules background retry
-     * on the same `deviceId`. Otherwise deletes `account_local` ONLY, preserves `account_cloud`,
-     * records `dismissedCloudUserId`, and syncs any held local `outbox` edits.
-     */
+    // Opening the manual code form is not consent to reset the transferred database.
+    suspend fun openManualRecoveryLink() {
+        recoveryMutex.withLock {
+            if (_recoveryPromptState.value?.busy == false) {
+                _recoveryPromptState.value = null
+            }
+        }
+    }
+
+    // Only the explicit Start fresh option discards records from a transferred legacy backup.
+    // Other prompts can hold new local edits, which must remain available to sync.
     suspend fun dismissAccountRecoveryPrompt() {
         var shouldTriggerFreshSync = false
         recoveryMutex.withLock {
-            val prompt = _recoveryPromptState.value
-            if (prompt?.pairedAwaitingFullSync == true || prefs.current.pairedAwaitingFullSync) {
+            val prompt = _recoveryPromptState.value ?: return@withLock
+            if (prompt.busy) return@withLock
+            if (prompt.pairedAwaitingFullSync || prefs.current.pairedAwaitingFullSync) {
                 _recoveryPromptState.value = null
                 scheduleBackgroundSync?.invoke()
                 return@withLock
             }
+            val legacyBackup = prefs.current.pendingConfirmationSource == RecoveryCandidateSource.LEGACY_AUTOBACKUP.name
+            if (legacyBackup && prompt.source != RecoveryCandidateSource.LEGACY_AUTOBACKUP) return@withLock
             runCatching { recoveryVault.deleteLocalOnly() }
-            val dismissedUid = prompt?.userId?.takeIf { it.isNotBlank() }
+            val dismissedUid = prompt.userId.takeIf { it.isNotBlank() }
                 ?: prefs.current.pendingConfirmationUserId
             if (!dismissedUid.isNullOrBlank()) {
                 prefs.setDismissedCloudUserId(dismissedUid)
+            }
+            if (legacyBackup) {
+                resetLocalDataInternal(notifyServerOnDisconnect = false)
+                prefs.setLocalResetSuppressed(true)
+                _recoveryPromptState.value = null
+                return@withLock
             }
             prefs.clearPendingRecoveryConfirmation()
             prefs.setPairedAwaitingFullSync(false)
@@ -1195,17 +1202,17 @@ class OttlineRepository(
         failOnPullError: Boolean = false,
         requireValidServerTime: Boolean = false
     ): SyncState {
-        if (initialDedupChecked.compareAndSet(false, true)) {
-            deduplicateLocalRecordsIfNeeded()
-        }
         if (prefs.current.userId.isNullOrBlank()) {
             ensureColdStartInspectedBeforeAuth()
         }
-        val items = saveMutex.withLock { db.outboxDao().getAll() }
-        val snap = prefs.current
         if (isAwaitingRecoveryChoice()) {
             return SyncState(SyncStatus.IDLE, null)
         }
+        if (initialDedupChecked.compareAndSet(false, true)) {
+            deduplicateLocalRecordsIfNeeded()
+        }
+        val items = saveMutex.withLock { db.outboxDao().getAll() }
+        val snap = prefs.current
         val hasStoredUser = !snap.userId.isNullOrBlank()
         val hasPendingRestore = !snap.pendingSameDeviceRestoreUserId.isNullOrBlank()
         val hasPendingFullPull = snap.pendingFullPull
@@ -2026,6 +2033,14 @@ class OttlineRepository(
             runCatching { syncOutbox() }
         }
         val res = api.pair(code = code.trim(), oldUserId = oldUserId)
+        if (snapBefore.pendingConfirmationSource == RecoveryCandidateSource.LEGACY_AUTOBACKUP.name &&
+            snapBefore.pendingConfirmationUserId != res.userId
+        ) {
+            throw IOException(
+                if (snapBefore.locale == "en") "Use the connection code for your previous timeline."
+                else "이전 타임라인의 기록 연결 코드를 입력해 주세요."
+            )
+        }
         prefs.setLastSyncAt(null)
         prefs.setPendingFullPull(true)
         prefs.setPendingSameDeviceRestore(null, null, null)
@@ -2099,6 +2114,9 @@ class OttlineRepository(
         personaKey: PersonaKey?,
         markBrowserHandoffDone: Boolean = true
     ): HandoffOutcome {
+        if (prefs.current.pendingConfirmationSource == RecoveryCandidateSource.LEGACY_AUTOBACKUP.name) {
+            return HandoffOutcome.MERGE_FAILED
+        }
         val normalizedStatus = status.trim().lowercase()
         val cleanUserId = userId?.trim()?.takeIf { it.isNotEmpty() }
         val cleanDeviceId = deviceId?.trim()?.takeIf { it.isNotEmpty() }

@@ -98,6 +98,11 @@ fun RecoveryPromptSheet(
                             "이 기기에 남아 있는 기록과 미동기화 기록은 그대로 보관 중이에요. 다시 연결하면 이어서 동기화할 수 있어요.",
                             "Your records on this device are still safe. Reconnect this device to resume syncing."
                         )
+                    } else if (state.source == RecoveryCandidateSource.LEGACY_AUTOBACKUP && !awaitingSyncRetry) {
+                        tr(
+                            "이전 기록을 이어서 볼까요? 새로 시작하면 이 기기에 복원된 기록과 아직 동기화되지 않은 수정 내용이 지워져요.",
+                            "Continue your previous timeline? Starting fresh removes restored records and unsynced edits from this device."
+                        )
                     } else {
                         tr(
                             "이 기기에 연결해서 이어서 볼까요? 새로 시작하면 빈 타임라인으로 시작해요.",
