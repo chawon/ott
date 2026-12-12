@@ -35,3 +35,16 @@
 | 브라우저 확장 | [배포 Wiki](../wiki/pages/platforms/browser-extension.md)와 [패키지 워크플로우](../.github/workflows/browser-extension-package.yml) |
 
 자동 검증과 수동 배포의 전체 경로는 [GitHub Actions 운영](github-actions.md)을 따른다. 이전 Expo iOS CI·TestFlight와 Flutter Android 디버그 빌드는 종료해 [보관함](../archive/github-actions/README.md)으로 옮겼다.
+
+## 라이브러리 버전 관리
+
+[Dependabot 설정](../.github/dependabot.yml)은 매주 한국 시간 오전 9시에 아래 순서로 업데이트 PR을 제안한다. 검증 결과와 변경 내역을 확인한 뒤 병합한다. 운영 배포와 스토어 출시는 별도로 진행한다.
+
+| 요일 | 대상 | 확인할 사항 |
+| --- | --- | --- |
+| 월 | 루트 npm과 Web의 마이너·패치 | 루트에서 `npm ci`, `npm ls --all`, `npm audit`, `npm outdated --workspaces --include-workspace-root`를 실행한다. MCP와 Zod는 한 묶음으로 검토한다. Node 타입은 운영 Node 버전에 맞추고 편집기와 빌드의 TypeScript 버전을 구분한다. |
+| 화 | API Gradle의 마이너·패치 | `apps/api`에서 `./gradlew dependencies --configuration runtimeClasspath`로 실제 버전을 확인한다. Hibernate 플러그인은 Spring Boot BOM이 관리하는 ORM 버전과 맞춘다. PostgreSQL 테스트, JAR, 기존 DB 업그레이드와 재시작을 확인한다. |
+| 수 | Android Gradle 패치 | [버전 카탈로그](../apps/android-native/gradle/libs.versions.toml)에서 Kotlin과 KSP 조합, Compose BOM, 최소 SDK를 확인한다. 단위 테스트, Lint와 Debug APK 빌드를 실행한다. |
+| 목 | Windows NuGet 패치 | `apps/windows-native`에서 `dotnet list OttlineWindows.sln package --outdated`로 확인한다. 앱·테스트의 SDK 버전을 맞추고 위젯 DLL 패키징 경로와 x64·arm64 번들을 검증한다. |
+
+메이저 변경과 Android·Windows의 마이너 변경은 별도 검토한다. 보안 경고는 정기 일정과 별도로 확인한다. Apple 앱은 로컬 [OttlineCore](../apps/apple-core/Package.swift)를 공유한다. 외부 패키지를 추가하면 업데이트 대상과 CI를 함께 검토한다. 보관한 프로젝트는 정기 업데이트 대상에서 제외한다.
