@@ -1,0 +1,73 @@
+version: 2
+updates:
+  # The Web workspace shares the root lockfile. Legacy clients stay frozen.
+  - package-ecosystem: npm
+    directory: "/"
+    exclude-paths: ["archive/**"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 2
+    groups:
+      mcp:
+        patterns: ["@modelcontextprotocol/*", "zod"]
+        update-types: ["minor", "patch"]
+      web:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gradle
+    directory: "/apps/api"
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      api:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Match the enhancement plugin to the Spring Boot BOM during Boot updates.
+      - dependency-name: "org.hibernate.orm:org.hibernate.orm.gradle.plugin"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gradle
+    directory: "/apps/android-native"
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      android:
+        patterns: ["*"]
+        update-types: ["patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: nuget
+    directory: "/apps/windows-native"
+    schedule:
+      interval: weekly
+      day: thursday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      windows:
+        patterns: ["*"]
+        update-types: ["patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
