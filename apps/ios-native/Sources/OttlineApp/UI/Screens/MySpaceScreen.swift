@@ -76,7 +76,7 @@ public struct MySpaceScreen: View {
                     VStack(alignment: .leading, spacing: 20) {
                 // 1. Header (`app/[locale]/account/page.tsx` `.header` 1:1 parity)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(OttlineStrings.tr("나의 공간", "MY SPACE", locale: locale))
+                    Text(OttlineStrings.tr("내 공간", "My space", locale: locale))
                         .font(OttlineFont.medium(11))
                         .kerning(0.88)
                         .foregroundStyle(palette.mutedInk)
@@ -160,7 +160,7 @@ public struct MySpaceScreen: View {
             }
         } message: {
             Text(OttlineStrings.tr(
-                "이 기기의 기록 캐시도 비워지고 연결된 모든 기기 세션이 끊어집니다.",
+                "이 기기의 기록 캐시도 비워지고 연결된 모든 기기 세션이 끊어져요.",
                 "This clears local cached data on this device and disconnects all linked devices.",
                 locale: locale
             ))
@@ -175,7 +175,7 @@ public struct MySpaceScreen: View {
             }
         } message: {
             Text(OttlineStrings.tr(
-                "이 기기에 남아 있던 기록도 함께 병합되어 하나의 타임라인으로 이어집니다.",
+                "이 기기에 남아 있던 기록도 함께 합쳐져 하나의 타임라인으로 이어져요.",
                 "Records on this device will be merged into your linked timeline.",
                 locale: locale
             ))
@@ -409,7 +409,7 @@ public struct MySpaceScreen: View {
         if metrics.isSpread {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(OttlineStrings.tr("기기 연결 · 복구 코드", "Device connection & recovery", locale: locale))
+                    Text(OttlineStrings.tr("기기 연결 · 기록 연결 코드", "Device connection & record connection code", locale: locale))
                         .font(OttlineFont.bold(17))
                         .foregroundStyle(palette.ink)
                     Text(OttlineStrings.tr(
@@ -438,9 +438,11 @@ public struct MySpaceScreen: View {
                     .padding(.top, 10)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(OttlineStrings.tr("기기 연결 · 복구 코드", "Device connection & recovery", locale: locale))
+                    Text(OttlineStrings.tr("기기 연결 · 기록 연결 코드", "Device connection & record connection code", locale: locale))
                         .font(OttlineFont.semiBold(16))
                         .foregroundStyle(palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(OttlineStrings.tr(
                         "다른 기기에서 같은 타임라인을 이어서 볼 수 있어요.",
                         "Keep the same timeline across your devices.",
@@ -513,7 +515,7 @@ public struct MySpaceScreen: View {
             if let code = snap.pairingCode, !code.isEmpty {
                 Text(OttlineStrings.tr(
                     "다른 기기의 내 공간에서 이 코드를 입력하면 같은 기록을 열 수 있어요.",
-                    "Enter this code in My Space on another device to open the same records.",
+                    "Enter this code in My space on another device to open the same records.",
                     locale: locale
                 ))
                 .font(OttlineFont.regular(13.5))
@@ -600,8 +602,8 @@ public struct MySpaceScreen: View {
 
                 if devices.count <= 1 {
                     Text(OttlineStrings.tr(
-                        "아직 다른 기기가 연결되어 있지 않아요. 기기를 바꾸기 전에 연결 코드를 보관해 두세요.",
-                        "No other devices are connected yet. Save your code before switching devices.",
+                        "아직 다른 기기가 연결되어 있지 않아요. 기기를 바꾸기 전에 복구 카드를 저장해 두세요.",
+                        "No other devices are connected yet. Save a recovery card before switching devices.",
                         locale: locale
                     ))
                     .font(OttlineFont.regular(12.5))
@@ -630,7 +632,7 @@ public struct MySpaceScreen: View {
 
                 Text(OttlineStrings.tr(
                     "그 기기의 내 공간에서 코드를 확인해 여기서 이어보세요.",
-                    "Find the code in My Space on that device and enter it here.",
+                    "Find the code in My space on that device and enter it here.",
                     locale: locale
                 ))
                 .font(OttlineFont.regular(13.5))
@@ -669,7 +671,7 @@ public struct MySpaceScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(OttlineStrings.tr(
                             "• 아직 열려 있는 기기가 있다면 그 기기의 내 공간에서 코드를 다시 확인할 수 있어요.",
-                            "• If you still have another device open, check My Space there.",
+                            "• If you still have another device open, check My space there.",
                             locale: locale
                         ))
                         Text(OttlineStrings.tr(
@@ -709,7 +711,7 @@ public struct MySpaceScreen: View {
                 }
 
                 if devices.isEmpty {
-                    Text(OttlineStrings.tr("연결된 기기가 없습니다.", "No connected devices.", locale: locale))
+                    Text(OttlineStrings.tr("연결된 기기가 없어요.", "No connected devices.", locale: locale))
                         .font(OttlineFont.regular(13.5))
                         .foregroundStyle(palette.mutedInk)
                 } else {
@@ -1030,7 +1032,7 @@ public struct MySpaceScreen: View {
                         )
                     ) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(OttlineStrings.tr("주간·월간 리캡 알림", "Weekly & Monthly recap reminders", locale: locale))
+                            Text(OttlineStrings.tr("주간·월간 리캡 알림", "Weekly & monthly recap reminders", locale: locale))
                                 .font(OttlineFont.semiBold(15))
                                 .foregroundStyle(palette.ink)
                             Text(OttlineStrings.tr(
@@ -1424,7 +1426,7 @@ public struct MySpaceScreen: View {
         return NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 Text(OttlineStrings.tr(
-                    "이 계정에 연결된 서버 기록, 댓글, 문의, 분석 데이터와 모든 기기 연결을 영구 삭제합니다. 삭제 후에는 복구할 수 없어요.",
+                    "이 계정에 연결된 서버 기록, 댓글, 문의, 분석 데이터와 모든 기기 연결을 영구 삭제해요. 삭제 후에는 되돌릴 수 없어요.",
                     "This will permanently delete synced records, comments, inbox messages, analytics data, and all linked devices for this account. This cannot be undone.",
                     locale: locale
                 ))

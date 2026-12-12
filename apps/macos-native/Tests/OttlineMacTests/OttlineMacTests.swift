@@ -1028,4 +1028,24 @@ extension OttlineMacTests {
         XCTAssertTrue(unavailable.repo.isVaultUnavailable)
         XCTAssertNil(unavailable.repo.recoveryPrompt)
     }
+
+    @MainActor
+    func testMacCopyAlignmentAndRecoveryCardRendering() {
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .book, locale: "ko"), "나도 읽었어요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .book, locale: "en"), "Read it too")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .movie, locale: "ko"), "나도 봤어요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.done, titleType: .movie, locale: "en"), "Watched it too")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .book, locale: "ko"), "저장해둘래요")
+        XCTAssertEqual(OttlineStrings.reactionLabel(.save, titleType: .book, locale: "en"), "Save for later")
+
+        for locale in ["ko", "en"] {
+            let img = MacImageExportHelper.renderRecoveryCardImage(pairingCode: "TESTCODE", nickname: "MacTester", locale: locale)
+            XCTAssertEqual(Int(img.size.width), 520)
+            XCTAssertEqual(Int(img.size.height), 300)
+            let tiff = img.tiffRepresentation
+            let rep = tiff.flatMap { NSBitmapImageRep(data: $0) }
+            let png = rep?.representation(using: .png, properties: [:])
+            XCTAssertGreaterThan(png?.count ?? 0, 1000)
+        }
+    }
 }

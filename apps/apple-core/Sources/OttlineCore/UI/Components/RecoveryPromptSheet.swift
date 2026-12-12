@@ -222,7 +222,7 @@ public struct SingleDeviceRecoveryCardBanner: View {
             }
             Spacer(minLength: 8)
             Button(action: onOpen) {
-                Text(OttlineStrings.tr("보관하기", "Save it", locale: locale))
+                Text(OttlineStrings.tr("복구 카드 저장", "Save recovery card", locale: locale))
                     .font(OttlineFont.semiBold(13.5))
                     .foregroundStyle(palette.ink)
                     .padding(.horizontal, 14)

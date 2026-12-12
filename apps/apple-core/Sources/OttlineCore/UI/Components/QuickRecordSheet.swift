@@ -834,7 +834,7 @@ public struct QuickRecordSheet: View {
 
                             OttlineCheckbox(
                                 isChecked: $shareInTogether,
-                                label: OttlineStrings.tr("함께 나누기", "Also share in Together", locale: locale),
+                                label: OttlineStrings.tr("함께 나누기", "Share in Together", locale: locale),
                                 subtitle: OttlineStrings.tr(
                                     "남긴 메모를 이 작품의 공개 이야기에도 함께 올릴게요.",
                                     "Share this note in Together for this title too.",
