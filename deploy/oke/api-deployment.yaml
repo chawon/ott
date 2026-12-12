@@ -22,6 +22,13 @@ spec:
           image: yny.ocir.io/axvqyylkrvmi/ott-api:54375ef0d36488c3347a97e3eabd762605a39c46
           ports:
             - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 3
+            timeoutSeconds: 2
+            failureThreshold: 3
           env:
             - name: APP_VERSION
               value: "54375ef"
