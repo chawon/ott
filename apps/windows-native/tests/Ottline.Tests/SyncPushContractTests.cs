@@ -1192,6 +1192,76 @@ public sealed class SyncPushContractTests
         }
     }
 
+    [Theory]
+    [InlineData("2026-11-21T10:00:00.000Z")] // Exact tie
+    [InlineData("2026-11-21T10:00:01.000Z")] // Newer local memo
+    public async Task LegacyRecovery_MemoWithoutPendingIntent_PreservesServerRating(string localUpdatedAt)
+    {
+        const string userId = "11111111-2222-4333-8444-555555555555";
+        const string titleId = "10000000-0000-4000-8000-000000000001";
+        const string logId = "20000000-0000-4000-8000-000000000001";
+        const string watchedAt = "2026-11-20T12:00:00Z";
+        var serverUpdatedAt = "2026-11-21T10:00:00.000Z";
+        var serverNote = "Original";
+        double? serverRating = 4.5;
+        var handler = new CapturingHttpMessageHandler((req, _) =>
+        {
+            if (req.Method == HttpMethod.Post && req.PathAndQuery == "/api/sync/push")
+            {
+                using var doc = JsonDocument.Parse(req.Body!);
+                var change = Assert.Single(doc.RootElement.GetProperty("changes").GetProperty("logs").EnumerateArray());
+                Assert.Equal(logId, change.GetProperty("id").GetString());
+                var payload = change.GetProperty("payload");
+                serverNote = payload.GetProperty("note").GetString()!;
+                serverUpdatedAt = change.GetProperty("updatedAt").GetString()!;
+                if (payload.GetProperty("clearRating").GetBoolean())
+                    serverRating = null;
+                else if (payload.GetProperty("rating").ValueKind == JsonValueKind.Number)
+                    serverRating = payload.GetProperty("rating").GetDouble();
+                return Task.FromResult(JsonResponse(new { accepted = new[] { logId }, rejected = Array.Empty<object>() }));
+            }
+            if (req.Method == HttpMethod.Get && req.PathAndQuery.StartsWith("/api/sync/pull", StringComparison.Ordinal))
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    serverTime = "2026-11-22T12:00:00Z",
+                    changes = new
+                    {
+                        titles = new[] { new { id = titleId, type = "movie", name = "Movie", year = 2024, provider = "LOCAL" } },
+                        logs = new[] { new { id = logId, titleId, status = "DONE", note = serverNote, rating = serverRating,
+                            spoiler = false, origin = "LOG", watchedAt, createdAt = watchedAt, updatedAt = serverUpdatedAt } }
+                    }
+                }));
+            }
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        var (repo, db, _, dbPath) = CreateTempRepo(handler, userId);
+        try
+        {
+            db.UpsertLog(new WatchLog(
+                Id: logId, TitleId: titleId, Title: new TitleSummary(titleId, "local", "", TitleType.movie, "Movie", Year: 2024),
+                Status: LogStatus.DONE, Note: "New memo", Rating: null, OccurredAt: watchedAt, WatchedOn: "2026-11-20",
+                CreatedAt: watchedAt, UpdatedAt: localUpdatedAt, SyncState: "synced"
+            ), recordHistory: false);
+            Assert.False(db.HasPendingLogOutbox(logId));
+
+            var (ok, message) = await repo.SyncAllAsync();
+            Assert.True(ok, message);
+            Assert.Equal("New memo", serverNote);
+            Assert.Equal(4.5, serverRating);
+            var recovered = db.GetLog(logId)!;
+            Assert.Equal(4.5, recovered.Rating);
+            Assert.Equal("New memo", recovered.Note);
+            Assert.False(db.HasPendingLogOutbox(logId));
+        }
+        finally
+        {
+            repo.Dispose();
+            CleanupDb(dbPath);
+        }
+    }
+
     [Fact]
     public async Task LegacyRecovery_SubSecondNewerLocalEdits_AndExactTimestampTie_ArePreservedWithoutSilentOverwrite()
     {

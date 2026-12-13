@@ -2326,22 +2326,13 @@ public sealed class OttlineRepository : IDisposable
                     ? BuildTieConflictAuditJson(userId, matchedServer.Id, local.UpdatedAt, local.Note, matchedServer.Note)
                     : null;
 
-                var matchedServerRating = matchedServer.Rating;
-                SyncLogFeelingIntent recoveryIntent;
-                if (!local.Rating.HasValue && matchedServerRating.HasValue)
+                // Explicit clears already have an outbox entry and skip recovery.
+                // A missing legacy rating alone cannot authorize clearing the server rating.
+                var recoveryIntent = SyncLogFeelingIntent.Unchanged;
+                if (local.Rating is double rating && RecordFeelings.IsValidRating(rating) &&
+                    (matchedServer.Rating is not double current || Math.Abs(rating - current) > 1e-6))
                 {
-                    recoveryIntent = SyncLogFeelingIntent.Clear;
-                }
-                else if (local.Rating.HasValue &&
-                         (!matchedServerRating.HasValue || Math.Abs(local.Rating.Value - matchedServerRating.Value) > 1e-6))
-                {
-                    recoveryIntent = RecordFeelings.IsValidRating(local.Rating)
-                        ? SyncLogFeelingIntent.Set(local.Rating.Value)
-                        : SyncLogFeelingIntent.Unchanged;
-                }
-                else
-                {
-                    recoveryIntent = SyncLogFeelingIntent.Unchanged;
+                    recoveryIntent = SyncLogFeelingIntent.Set(rating);
                 }
 
                 _db.CommitRecoveryCandidateAtomic(
