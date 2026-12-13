@@ -30,6 +30,7 @@ import app.ottline.model.LogDraft
 import app.ottline.model.LogStatus
 import app.ottline.model.PersonaKey
 import app.ottline.model.Provider
+import app.ottline.model.RatingChangeIntent
 import app.ottline.model.SyncChangesPayload
 import app.ottline.model.SyncLogChange
 import app.ottline.model.SyncLogUpsertPayload
@@ -46,6 +47,8 @@ import app.ottline.model.WatchLogHistory
 import java.io.IOException
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -941,6 +944,10 @@ class OttlineRepository(
             } ?: activeForEffective.firstOrNull { it.syncStatus == "synced" }
                 ?: activeForEffective.firstOrNull()
             val logId = existingLog?.id ?: UUID.randomUUID().toString()
+            val pendingForTarget = db.outboxDao().getByTargetLogId(logId)
+            val pendingForAnyMatching = pendingForTarget ?: activeForEffective.firstNotNullOfOrNull { dup ->
+                db.outboxDao().getByTargetLogId(dup.id)
+            }
             for (dupLog in activeForEffective) {
                 if (dupLog.id != logId) {
                     db.watchLogHistoryDao().remapLogId(oldLogId = dupLog.id, newLogId = logId)
@@ -948,7 +955,12 @@ class OttlineRepository(
                     db.watchLogDao().deleteById(dupLog.id)
                 }
             }
-            val createdAt = existingLog?.createdAt ?: now
+            val pendingChange = pendingForAnyMatching?.let {
+                runCatching { json.decodeFromString<SyncLogChange>(it.logChangeJson) }.getOrNull()
+            }
+            val pendingPayload = pendingChange?.payload
+            val effectiveNow = nextMonotonicIsoTimestamp(now, existingLog?.updatedAt, pendingChange?.updatedAt)
+            val createdAt = existingLog?.createdAt ?: effectiveNow
             val watchedAt = RecordDate.resolveWatchedAt(
                 selectedDate = RecordDate.recordDateInput(draft.watchedAt),
                 previousIso = existingLog?.watchedAt ?: draft.watchedAt
@@ -958,11 +970,50 @@ class OttlineRepository(
                 prefs.addCustomPlatform(effectiveTitle.type == TitleType.BOOK, draft.ott)
             }
 
+            val resolvedRatingIntent = when {
+                draft.ratingIntent == RatingChangeIntent.SET && draft.rating != null -> RatingChangeIntent.SET
+                draft.ratingIntent == RatingChangeIntent.CLEAR -> RatingChangeIntent.CLEAR
+                else -> RatingChangeIntent.UNCHANGED
+            }
+            val effectiveLocalRating: Double? = when (resolvedRatingIntent) {
+                RatingChangeIntent.SET -> draft.rating
+                RatingChangeIntent.CLEAR -> null
+                RatingChangeIntent.UNCHANGED -> existingLog?.rating
+            }
+            val outboundRating: Double?
+            val outboundClearRating: Boolean?
+            when (resolvedRatingIntent) {
+                RatingChangeIntent.SET -> {
+                    outboundRating = draft.rating
+                    outboundClearRating = null
+                }
+                RatingChangeIntent.CLEAR -> {
+                    outboundRating = null
+                    outboundClearRating = true
+                }
+                RatingChangeIntent.UNCHANGED -> {
+                    when {
+                        pendingPayload?.clearRating == true -> {
+                            outboundRating = null
+                            outboundClearRating = true
+                        }
+                        pendingPayload?.rating != null -> {
+                            outboundRating = pendingPayload.rating
+                            outboundClearRating = null
+                        }
+                        else -> {
+                            outboundRating = null
+                            outboundClearRating = null
+                        }
+                    }
+                }
+            }
+
             val logModel = WatchLog(
                 id = logId,
                 title = effectiveTitle,
                 status = draft.status,
-                rating = draft.rating,
+                rating = effectiveLocalRating,
                 note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
                 spoiler = draft.spoiler,
                 ott = draft.ott?.trim()?.takeIf { it.isNotEmpty() },
@@ -972,7 +1023,7 @@ class OttlineRepository(
                 seasonYear = draft.seasonYear,
                 origin = draft.origin,
                 syncStatus = "pending",
-                updatedAt = now,
+                updatedAt = effectiveNow,
                 deletedAt = null,
                 watchedAt = watchedAt,
                 place = draft.place,
@@ -986,9 +1037,9 @@ class OttlineRepository(
                     WatchLogHistory(
                         id = "${LOCAL_HISTORY_ID_PREFIX}${UUID.randomUUID()}",
                         logId = logId,
-                        recordedAt = now,
+                        recordedAt = effectiveNow,
                         status = logModel.status,
-                        rating = logModel.rating,
+                        rating = effectiveLocalRating,
                         note = logModel.note,
                         spoiler = logModel.spoiler,
                         ott = logModel.ott,
@@ -1007,11 +1058,12 @@ class OttlineRepository(
             val logChange = SyncLogChange(
                 id = logId,
                 op = "upsert",
-                updatedAt = now,
+                updatedAt = effectiveNow,
                 payload = SyncLogUpsertPayload(
                     titleId = effectiveTitle.id,
                     status = logModel.status,
-                    rating = logModel.rating,
+                    rating = outboundRating,
+                    clearRating = outboundClearRating,
                     note = logModel.note,
                     ott = logModel.ott,
                     seasonNumber = logModel.seasonNumber,
@@ -1028,7 +1080,7 @@ class OttlineRepository(
             val titleChange = SyncTitleChange(
                 id = effectiveTitle.id,
                 op = "upsert",
-                updatedAt = now,
+                updatedAt = effectiveNow,
                 payload = SyncTitleUpsertPayload(
                     type = effectiveTitle.type,
                     name = effectiveTitle.name,
@@ -1060,7 +1112,7 @@ class OttlineRepository(
                     targetLogId = logId,
                     logChangeJson = json.encodeToString(logChange),
                     titleChangeJson = json.encodeToString(titleChange),
-                    createdAt = pendingForLog?.createdAt ?: now,
+                    createdAt = pendingForLog?.createdAt ?: effectiveNow,
                     lastError = null,
                     revision = nextRevision
                 )
@@ -1109,6 +1161,22 @@ class OttlineRepository(
             triggerSyncAsync()
             outcome.logModel
         }
+    }
+
+    private fun parseIsoInstantOrNull(iso: String?): Instant? {
+        if (iso.isNullOrBlank()) return null
+        runCatching { return OffsetDateTime.parse(iso).toInstant() }
+        runCatching { return Instant.parse(iso) }
+        return null
+    }
+
+    private fun nextMonotonicIsoTimestamp(nowIso: String, vararg previousIsos: String?): String {
+        val nowInstant = parseIsoInstantOrNull(nowIso) ?: Instant.now()
+        val maxPrev = previousIsos.mapNotNull { parseIsoInstantOrNull(it) }.maxOrNull() ?: return nowIso
+        val minNext = maxPrev.plusMillis(1)
+        if (nowInstant.isAfter(minNext)) return nowIso
+        return OffsetDateTime.ofInstant(minNext, ZoneId.systemDefault())
+            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
     }
 
     private suspend fun getCanonicalLogAfterSync(originalTitle: Title, fallbackLogId: String): WatchLog? {

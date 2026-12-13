@@ -6,6 +6,7 @@ import app.ottline.domain.RecordDate
 import app.ottline.model.LogStatus
 import app.ottline.model.Occasion
 import app.ottline.model.Place
+import app.ottline.model.RatingChangeIntent
 import app.ottline.model.Title
 import app.ottline.model.WatchLog
 import app.ottline.ui.screens.QuickRecordRequest
@@ -48,6 +49,7 @@ data class QuickRecordDraftState(
     val selectedPlatform: String = "",
     val customPlatformMode: Boolean = false,
     val feelingScore: Double? = null,
+    val ratingIntent: RatingChangeIntent = RatingChangeIntent.UNCHANGED,
     val noteText: String = "",
     val spoiler: Boolean = false,
     val shareInTogether: Boolean = false,
@@ -162,6 +164,7 @@ class OttlineMainViewModel(
             selectedPlatform = existing?.ott ?: request.prefilledPlatform.orEmpty(),
             customPlatformMode = false,
             feelingScore = existing?.rating,
+            ratingIntent = RatingChangeIntent.UNCHANGED,
             noteText = existing?.note.orEmpty(),
             spoiler = existing?.spoiler ?: false,
             shareInTogether = false,
