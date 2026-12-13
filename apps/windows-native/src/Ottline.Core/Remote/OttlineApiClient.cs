@@ -401,15 +401,29 @@ public sealed class OttlineApiClient : IDisposable
         }
     }
 
-    public async Task<SyncPushResult> PushSyncAsync(
+    public Task<SyncPushResult> PushSyncAsync(
         IReadOnlyList<TitleSummary> titles,
         IReadOnlyList<WatchLog> logs,
         CancellationToken ct = default)
     {
+        var logChanges = logs.Select(l => new SyncPushLogChange(
+            l,
+            RecordFeelings.IsValidRating(l.Rating)
+                ? SyncLogFeelingIntent.Set(l.Rating!.Value)
+                : SyncLogFeelingIntent.Unchanged)).ToList();
+        return PushSyncAsync(titles, logChanges, ct);
+    }
+
+    public async Task<SyncPushResult> PushSyncAsync(
+        IReadOnlyList<TitleSummary> titles,
+        IReadOnlyList<SyncPushLogChange> logChangesInput,
+        CancellationToken ct = default)
+    {
         var userUuid = Guid.TryParse(_userId, out var parsedUser) ? parsedUser.ToString("D") : null;
         var titleUpdatedAtMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var log in logs)
+        foreach (var item in logChangesInput)
         {
+            var log = item.Log;
             var tUuid = SyncIdNormalizer.EnsureUuid(log.TitleId);
             var logUpdatedAt = SyncIdNormalizer.NormalizeUtcIso(log.UpdatedAt, log.CreatedAt);
             if (!titleUpdatedAtMap.TryGetValue(tUuid, out var existingTs) ||
@@ -464,12 +478,28 @@ public sealed class OttlineApiClient : IDisposable
             })
             .ToList();
 
-        var logChanges = logs.Select(l =>
+        var logChanges = logChangesInput.Select(item =>
         {
+            var l = item.Log;
             var logUuid = SyncIdNormalizer.EnsureUuid(l.Id);
             var titleUuid = SyncIdNormalizer.EnsureUuid(l.TitleId);
             var updatedAt = SyncIdNormalizer.NormalizeUtcIso(l.UpdatedAt, l.CreatedAt);
             var watchedAt = SyncIdNormalizer.NormalizeUtcIso(l.OccurredAt, RecordDate.ToNoonUtcIso(l.WatchedOn));
+            double? wireRating = null;
+            var clearRating = false;
+            if (item.FeelingIntent.Kind == SyncFeelingIntentKind.Clear)
+            {
+                clearRating = true;
+            }
+            else if (item.FeelingIntent.Kind == SyncFeelingIntentKind.Set)
+            {
+                var candidateRating = item.FeelingIntent.Rating ?? l.Rating;
+                if (RecordFeelings.IsValidRating(candidateRating))
+                {
+                    wireRating = candidateRating;
+                }
+            }
+
             return new
             {
                 id = logUuid,
@@ -479,7 +509,8 @@ public sealed class OttlineApiClient : IDisposable
                 {
                     titleId = titleUuid,
                     status = l.Status.ToWire(),
-                    rating = l.Rating,
+                    rating = wireRating,
+                    clearRating,
                     note = l.Note,
                     spoiler = l.Spoiler,
                     ott = l.Ott,
@@ -487,7 +518,7 @@ public sealed class OttlineApiClient : IDisposable
                     episodeNumber = l.EpisodeNumber,
                     seasonPosterUrl = (string?)null,
                     seasonYear = (int?)null,
-                    origin = l.Origin.ToWire(),
+                    origin = l.Origin.ToServerWire(),
                     watchedAt,
                     place = OttlinePresets.ToServerPlaceWire(l.Place),
                     occasion = OttlinePresets.ToServerOccasionWire(l.Occasion)
@@ -1912,14 +1943,29 @@ public sealed class OttlineApiClient : IDisposable
                          ?? GetNullableString(el, "occurredAt")
                          ?? GetStringOrDefault(el, "createdAt", RecordDate.ToNoonUtcIso(RecordDate.TodayDate()));
         var watchedOn = RecordDate.OccurredAtToWatchedOnDate(occurredAt, GetNullableString(el, "watchedOn"));
+        var rating = GetNullableDouble(el, "rating");
+        var rawReaction = GetNullableString(el, "reaction");
+        string? resolvedReaction;
+        if (rating.HasValue)
+        {
+            resolvedReaction = RecordFeelings.ResolveFromRating(rating)?.ToWire();
+        }
+        else if (el.TryGetProperty("rating", out var ratingProp) && ratingProp.ValueKind == JsonValueKind.Null)
+        {
+            resolvedReaction = null;
+        }
+        else
+        {
+            resolvedReaction = RecordFeelingExtensions.FromWire(rawReaction)?.ToWire();
+        }
 
         return new WatchLog(
             Id: id,
             TitleId: titleId ?? title.Id,
             Title: title,
             Status: LogStatusExtensions.FromWire(GetNullableString(el, "status")),
-            Rating: GetNullableDouble(el, "rating"),
-            Reaction: GetNullableString(el, "reaction"),
+            Rating: rating,
+            Reaction: resolvedReaction,
             Ott: GetNullableString(el, "ott"),
             Place: GetNullableString(el, "place"),
             Occasion: GetNullableString(el, "occasion"),

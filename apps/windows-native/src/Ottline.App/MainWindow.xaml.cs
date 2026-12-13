@@ -708,7 +708,7 @@ public partial class MainWindow : Window
         };
         if (sfd.ShowDialog(this) == true)
         {
-            var csv = CsvExporter.ExportLogsToCsv(_vm.Repository.GetAllLogs());
+            var csv = CsvExporter.ExportLogsToCsv(_vm.Repository.GetAllLogs(), _vm.Settings.Locale);
             var (_, toast) = OttlineActionFeedback.TrySaveCsv(
                 sfd.FileName,
                 csv,

@@ -1771,6 +1771,12 @@ public sealed class OttlineRepository : IDisposable
 
     public WatchLog? GetLogByTitleId(string titleId) => _db.GetLogByTitleId(titleId);
 
+    public WatchLog? FindExistingLogForTitle(TitleSummary title)
+    {
+        var resolvedTitle = ResolveCanonicalLocalTitle(title);
+        return _db.GetLogByTitleId(resolvedTitle.Id);
+    }
+
     public IReadOnlyList<WatchLogHistoryEntry> GetHistoryForTitle(string titleId) =>
         _db.GetHistoryForTitle(titleId);
 
@@ -1873,7 +1879,7 @@ public sealed class OttlineRepository : IDisposable
         return MergeTitleMetadata(preferred, incoming);
     }
 
-    private static string SerializeLogOutboxPayload(WatchLog saved) =>
+    private static string SerializeLogOutboxPayload(WatchLog saved, SyncLogFeelingIntent intent) =>
         JsonSerializer.Serialize(new
         {
             logId = saved.Id,
@@ -1882,6 +1888,13 @@ public sealed class OttlineRepository : IDisposable
             status = saved.Status.ToWire(),
             rating = saved.Rating,
             reaction = saved.Reaction,
+            feelingIntent = intent.Kind switch
+            {
+                SyncFeelingIntentKind.Clear => "clear",
+                SyncFeelingIntentKind.Set => "set",
+                _ => "unchanged"
+            },
+            clearRating = intent.Kind == SyncFeelingIntentKind.Clear,
             ott = saved.Ott,
             place = saved.Place,
             occasion = saved.Occasion,
@@ -1896,6 +1909,13 @@ public sealed class OttlineRepository : IDisposable
             origin = saved.Origin.ToWire()
         });
 
+    private static string SerializeRecoveryUpsertOutboxPayload(WatchLog saved) =>
+        SerializeLogOutboxPayload(
+            saved,
+            RecordFeelings.IsValidRating(saved.Rating)
+                ? SyncLogFeelingIntent.Set(saved.Rating!.Value)
+                : SyncLogFeelingIntent.Unchanged);
+
     public WatchLog SaveLogLocalFirst(
         TitleSummary title,
         LogStatus status,
@@ -1909,7 +1929,8 @@ public sealed class OttlineRepository : IDisposable
         string? note = null,
         bool? spoiler = false,
         bool shareToTogether = false,
-        LogOrigin origin = LogOrigin.LOG)
+        LogOrigin origin = LogOrigin.LOG,
+        FeelingUpdateMode feelingUpdateMode = FeelingUpdateMode.Auto)
     {
         var hadActiveLogsBefore = _db.GetAllLogs().Count > 0;
         var resolvedTitle = ResolveCanonicalLocalTitle(title);
@@ -1962,6 +1983,8 @@ public sealed class OttlineRepository : IDisposable
             draft,
             recordHistory: true,
             outboxType: outboxType,
+            requestedFeeling: feeling,
+            feelingUpdateMode: feelingUpdateMode,
             payloadSerializer: SerializeLogOutboxPayload,
             extraOutbox: discussionOutbox,
             preserveExistingSpoiler: !spoiler.HasValue
@@ -2020,7 +2043,8 @@ public sealed class OttlineRepository : IDisposable
             note: existing?.Note,
             spoiler: existing?.Spoiler ?? false,
             shareToTogether: false,
-            origin: LogOrigin.REACTION
+            origin: existing?.Origin ?? LogOrigin.REACTION,
+            feelingUpdateMode: FeelingUpdateMode.PreserveExisting
         );
 
         if (enqueueRemoteReaction)
@@ -2153,7 +2177,7 @@ public sealed class OttlineRepository : IDisposable
             _db.CommitRecoveryCandidateAtomic(
                 local: log,
                 outboxType: "UPSERT_LOG",
-                payloadSerializer: SerializeLogOutboxPayload,
+                payloadSerializer: SerializeRecoveryUpsertOutboxPayload,
                 targetTitleId: targetTitleId,
                 targetLogId: targetLogId
             );
@@ -2260,7 +2284,7 @@ public sealed class OttlineRepository : IDisposable
                 _db.CommitRecoveryCandidateAtomic(
                     local: local,
                     outboxType: "UPSERT_LOG",
-                    payloadSerializer: SerializeLogOutboxPayload,
+                    payloadSerializer: SerializeRecoveryUpsertOutboxPayload,
                     targetTitleId: targetTitleId,
                     canonicalTitle: canonicalTitle,
                     targetLogId: targetLogId
@@ -2302,10 +2326,19 @@ public sealed class OttlineRepository : IDisposable
                     ? BuildTieConflictAuditJson(userId, matchedServer.Id, local.UpdatedAt, local.Note, matchedServer.Note)
                     : null;
 
+                // Explicit clears already have an outbox entry and skip recovery.
+                // A missing legacy rating alone cannot authorize clearing the server rating.
+                var recoveryIntent = SyncLogFeelingIntent.Unchanged;
+                if (local.Rating is double rating && RecordFeelings.IsValidRating(rating) &&
+                    (matchedServer.Rating is not double current || Math.Abs(rating - current) > 1e-6))
+                {
+                    recoveryIntent = SyncLogFeelingIntent.Set(rating);
+                }
+
                 _db.CommitRecoveryCandidateAtomic(
                     local: local,
                     outboxType: "UPDATE_LOG",
-                    payloadSerializer: SerializeLogOutboxPayload,
+                    payloadSerializer: savedLog => SerializeLogOutboxPayload(savedLog, recoveryIntent),
                     targetTitleId: targetTitleId,
                     canonicalTitle: canonicalTitle,
                     targetLogId: targetLogId,
@@ -2628,7 +2661,7 @@ public sealed class OttlineRepository : IDisposable
 
             if (activePushEvents.Count > 0)
             {
-                var pushPairs = new List<(OutboxEvent Event, WatchLog Log)>();
+                var pushPairs = new List<(OutboxEvent Event, WatchLog Log, SyncLogFeelingIntent Intent)>();
                 var titlesToPush = new List<TitleSummary>();
                 var seenLogIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -2641,6 +2674,7 @@ public sealed class OttlineRepository : IDisposable
                         continue;
                     }
 
+                    var intent = OttlineDatabase.ParseOutboxFeelingIntent(evt.PayloadJson, localLog);
                     var normalizedLog = EnsureValidSyncUuidsForLog(localLog);
                     if (!seenLogIds.Add(normalizedLog.Id))
                     {
@@ -2649,7 +2683,7 @@ public sealed class OttlineRepository : IDisposable
                         continue;
                     }
 
-                    pushPairs.Add((evt, normalizedLog));
+                    pushPairs.Add((evt, normalizedLog, intent));
                     titlesToPush.Add(normalizedLog.Title);
                 }
 
@@ -2659,7 +2693,7 @@ public sealed class OttlineRepository : IDisposable
                     {
                         var pushRes = await _api.PushSyncAsync(
                             titlesToPush,
-                            pushPairs.Select(p => p.Log).ToList(),
+                            pushPairs.Select(p => new SyncPushLogChange(p.Log, p.Intent)).ToList(),
                             ct
                         ).ConfigureAwait(false);
 
@@ -2670,7 +2704,7 @@ public sealed class OttlineRepository : IDisposable
                             rejectedMap[rej.Id] = rej.Reason;
                         }
 
-                        foreach (var (evt, normalizedLog) in pushPairs)
+                        foreach (var (evt, normalizedLog, _) in pushPairs)
                         {
                             if (acceptedSet.Contains(normalizedLog.Id))
                             {
@@ -2713,7 +2747,7 @@ public sealed class OttlineRepository : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        foreach (var (evt, normalizedLog) in pushPairs)
+                        foreach (var (evt, normalizedLog, _) in pushPairs)
                         {
                             _db.IncrementOutboxRetry(evt.Id, ex.Message);
                             _db.UpdateLogSyncState(normalizedLog.Id, "failed");
@@ -3179,7 +3213,8 @@ public sealed class OttlineRepository : IDisposable
                 occasion: null,
                 seasonNumber: item.SeasonNumber,
                 episodeNumber: null,
-                note: item.RawTitle != item.SeriesOrMovieTitle ? $"Netflix 시청: {item.RawTitle}" : null
+                note: item.RawTitle != item.SeriesOrMovieTitle ? $"Netflix 시청: {item.RawTitle}" : null,
+                feelingUpdateMode: FeelingUpdateMode.PreserveExisting
             );
             importedCount++;
         }

@@ -247,6 +247,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private TitleSummary? _quickSelectedTitle;
     private LogStatus _quickStatus = LogStatus.DONE;
     private RecordFeeling? _quickFeeling = RecordFeeling.SATISFIED;
+    private bool _isQuickFeelingEdited;
     private string _quickWatchedOn = RecordDate.TodayDate();
     private string _quickPlatform = string.Empty;
     private bool _isQuickPlatformCustomSelected;
@@ -1359,12 +1360,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         get => _quickFeeling;
         set
         {
-            _quickFeeling = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsQuickFeelingSatisfied));
-            OnPropertyChanged(nameof(IsQuickFeelingNeutral));
-            OnPropertyChanged(nameof(IsQuickFeelingDisappointed));
+            _isQuickFeelingEdited = true;
+            SetQuickFeelingInternal(value);
         }
+    }
+
+    private void SetQuickFeelingInitial(RecordFeeling? value)
+    {
+        _isQuickFeelingEdited = false;
+        SetQuickFeelingInternal(value);
+    }
+
+    private void SetQuickFeelingInternal(RecordFeeling? value)
+    {
+        _quickFeeling = value;
+        OnPropertyChanged(nameof(QuickFeeling));
+        OnPropertyChanged(nameof(IsQuickFeelingSatisfied));
+        OnPropertyChanged(nameof(IsQuickFeelingNeutral));
+        OnPropertyChanged(nameof(IsQuickFeelingDisappointed));
     }
 
     public bool IsQuickFeelingSatisfied => _quickFeeling == RecordFeeling.SATISFIED;
@@ -1381,6 +1394,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void ToggleQuickFeeling(RecordFeeling feeling)
     {
         QuickFeeling = _quickFeeling == feeling ? null : feeling;
+    }
+
+    public void ClearQuickFeeling()
+    {
+        QuickFeeling = null;
     }
 
     public string QuickWatchedOn
@@ -2562,7 +2580,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _isQuickPlatformCustomSelected = false;
             QuickSelectedTitle = existingLogToEdit.Title;
             QuickStatus = existingLogToEdit.Status;
-            QuickFeeling = RecordFeelings.ResolveRecordFeeling(existingLogToEdit.Rating, existingLogToEdit.Reaction);
+            SetQuickFeelingInitial(RecordFeelings.ResolveRecordFeeling(existingLogToEdit.Rating, existingLogToEdit.Reaction));
             QuickWatchedOn = RecordDate.OccurredAtToWatchedOnDate(existingLogToEdit.OccurredAt, existingLogToEdit.WatchedOn);
             QuickPlatform = existingLogToEdit.Ott ?? string.Empty;
             SyncQuickPlatformCustomSelectionFlag();
@@ -2579,7 +2597,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         _isQuickPlatformCustomSelected = false;
         QuickStatus = LogStatus.DONE;
-        QuickFeeling = RecordFeeling.SATISFIED;
+        SetQuickFeelingInitial(RecordFeeling.SATISFIED);
         QuickWatchedOn = RecordDate.TodayDate();
         QuickPlatform = prefilledPlatform ?? string.Empty;
         QuickPlace = string.Empty;
@@ -2613,13 +2631,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void SelectTitleForQuickRecord(TitleSummary title)
     {
-        var existing = _repo.GetLogByTitleId(title.Id);
+        var existing = _repo.FindExistingLogForTitle(title);
         _isQuickPlatformCustomSelected = false;
         QuickSelectedTitle = title;
         if (existing != null)
         {
             QuickStatus = existing.Status;
-            QuickFeeling = RecordFeelings.ResolveRecordFeeling(existing.Rating, existing.Reaction);
+            SetQuickFeelingInitial(RecordFeelings.ResolveRecordFeeling(existing.Rating, existing.Reaction));
             QuickWatchedOn = RecordDate.OccurredAtToWatchedOnDate(existing.OccurredAt, existing.WatchedOn);
             if (string.IsNullOrWhiteSpace(QuickPlatform)) QuickPlatform = existing.Ott ?? string.Empty;
             QuickPlace = OttlinePresets.FormatPlace(existing.Place, _settings.Locale);
@@ -2628,9 +2646,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             QuickEpisodeText = existing.EpisodeNumber?.ToString() ?? string.Empty;
             QuickNote = existing.Note ?? string.Empty;
         }
-        else if (title.Type.IsBook() && string.IsNullOrWhiteSpace(QuickPlatform))
+        else
         {
-            QuickPlatform = IsEnglishLocale ? "Print book" : "종이책";
+            SetQuickFeelingInitial(RecordFeeling.SATISFIED);
+            if (title.Type.IsBook() && string.IsNullOrWhiteSpace(QuickPlatform))
+            {
+                QuickPlatform = IsEnglishLocale ? "Print book" : "종이책";
+            }
         }
         SyncQuickPlatformCustomSelectionFlag();
         QuickStage = QuickRecordStage.FORM;
@@ -2678,6 +2700,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         int? season = int.TryParse(QuickSeasonText, out var s) && s > 0 ? s : null;
         int? episode = int.TryParse(QuickEpisodeText, out var ep) && ep > 0 ? ep : null;
 
+        var feelingUpdateMode = _isQuickFeelingEdited
+            ? FeelingUpdateMode.Explicit
+            : FeelingUpdateMode.PreserveExisting;
+
         var saved = _repo.SaveLogLocalFirst(
             title: QuickSelectedTitle,
             status: QuickStatus,
@@ -2690,9 +2716,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             episodeNumber: episode,
             note: QuickNote,
             spoiler: null,
-            shareToTogether: QuickShareTogether
+            shareToTogether: QuickShareTogether,
+            feelingUpdateMode: feelingUpdateMode
         );
 
+        _isQuickFeelingEdited = false;
         QuickLastSavedLog = saved;
         ActiveWatchBanner = null;
         QuickStage = QuickRecordStage.SAVED;

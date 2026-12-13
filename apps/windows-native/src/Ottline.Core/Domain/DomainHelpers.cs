@@ -174,27 +174,39 @@ public static class RecordDate
 
 public static class RecordFeelings
 {
+    public static bool IsValidRating(double? rating) =>
+        rating.HasValue && double.IsFinite(rating.Value) && rating.Value > 0.0 && rating.Value <= 5.0;
+
+    public static RecordFeeling? ResolveFromRating(double? rating)
+    {
+        if (!IsValidRating(rating)) return null;
+        if (rating!.Value >= 4.5) return RecordFeeling.SATISFIED;
+        if (rating.Value >= 3.0) return RecordFeeling.NEUTRAL;
+        return RecordFeeling.DISAPPOINTED;
+    }
+
     public static RecordFeeling? ResolveRecordFeeling(double? rating, string? reaction)
     {
-        var direct = RecordFeelingExtensions.FromWire(reaction);
-        if (direct.HasValue) return direct.Value;
-
         if (rating.HasValue)
         {
-            if (rating.Value >= 4.0) return RecordFeeling.SATISFIED;
-            if (rating.Value >= 2.5) return RecordFeeling.NEUTRAL;
-            if (rating.Value > 0.0) return RecordFeeling.DISAPPOINTED;
+            return ResolveFromRating(rating);
         }
-        return null;
+
+        return RecordFeelingExtensions.FromWire(reaction);
     }
 
     public static (double? Rating, string? Reaction) ToPayloadValues(RecordFeeling? feeling) => feeling switch
     {
-        RecordFeeling.SATISFIED => (4.5, "SATISFIED"),
+        RecordFeeling.SATISFIED => (5.0, "SATISFIED"),
         RecordFeeling.NEUTRAL => (3.0, "NEUTRAL"),
-        RecordFeeling.DISAPPOINTED => (1.5, "DISAPPOINTED"),
+        RecordFeeling.DISAPPOINTED => (1.0, "DISAPPOINTED"),
         _ => (null, null)
     };
+
+    public static string FormatNumericRating(double? rating) =>
+        IsValidRating(rating)
+            ? rating!.Value.ToString("0.###############", CultureInfo.InvariantCulture)
+            : string.Empty;
 
     public static string GetFeelingLabel(RecordFeeling? feeling, string locale = "ko", bool isBook = false)
     {
@@ -795,36 +807,59 @@ public static class CsvExporter
 {
     private static readonly char[] FormulaPrefixes = { '=', '+', '-', '@', '\t', '\r' };
 
-    public static string ExportLogsToCsv(IEnumerable<WatchLog> logs)
+    public static string ExportLogsToCsv(IEnumerable<WatchLog> logs, string locale = "ko")
     {
+        var isEn = string.Equals(locale?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
+        var resolvedLocale = isEn ? "en" : "ko";
         var sb = new StringBuilder();
         sb.Append('\uFEFF'); // UTF-8 BOM for Excel on Windows
-        sb.AppendLine("WatchedOn,Title,Type,Status,Feeling,Platform,Place,Occasion,Season,Episode,Note,Spoiler,Revision");
+        sb.Append(isEn
+            ? "Date,Title,Type,Status,Feeling,Platform,Place,Occasion,Season,Episode,Note,Spoiler,Revision,Rating"
+            : "기록일,제목,유형,상태,느낌,플랫폼,장소,상황,시즌,회차,메모,스포일러,수정본,평점");
+        sb.Append("\r\n");
 
         foreach (var log in logs)
         {
-            var feeling = RecordFeelings.ResolveRecordFeeling(log.Rating, log.Reaction)?.ToWire() ?? "";
+            var isBook = log.Title.Type.IsBook();
+            var feelingLabel = RecordFeelings.GetFeelingBadgeText(log, resolvedLocale);
             var fields = new[]
             {
                 EscapeCsvCell(RecordDate.OccurredAtToWatchedOnDate(log.OccurredAt, log.WatchedOn)),
                 EscapeCsvCell(log.Title.Title),
-                EscapeCsvCell(log.Title.Type.ToWire()),
-                EscapeCsvCell(log.Status.ToWire()),
-                EscapeCsvCell(feeling),
+                EscapeCsvCell(FormatTitleType(log.Title.Type, isEn)),
+                EscapeCsvCell(FormatLogStatus(log.Status, isBook, isEn)),
+                EscapeCsvCell(feelingLabel),
                 EscapeCsvCell(log.Ott),
-                EscapeCsvCell(log.Place),
-                EscapeCsvCell(log.Occasion),
+                EscapeCsvCell(OttlinePresets.FormatPlace(log.Place, resolvedLocale)),
+                EscapeCsvCell(OttlinePresets.FormatOccasion(log.Occasion, resolvedLocale)),
                 EscapeCsvCell(log.SeasonNumber?.ToString(CultureInfo.InvariantCulture)),
                 EscapeCsvCell(log.EpisodeNumber?.ToString(CultureInfo.InvariantCulture)),
                 EscapeCsvCell(log.Note),
-                EscapeCsvCell(log.Spoiler ? "true" : "false"),
-                EscapeCsvCell(log.Revision.ToString(CultureInfo.InvariantCulture))
+                EscapeCsvCell(log.Spoiler ? (isEn ? "Yes" : "예") : (isEn ? "No" : "아니오")),
+                EscapeCsvCell(log.Revision.ToString(CultureInfo.InvariantCulture)),
+                RecordFeelings.FormatNumericRating(log.Rating)
             };
-            sb.AppendLine(string.Join(",", fields));
+            sb.Append(string.Join(",", fields));
+            sb.Append("\r\n");
         }
 
         return sb.ToString();
     }
+
+    private static string FormatTitleType(TitleType type, bool isEn) => type switch
+    {
+        TitleType.book => isEn ? "Book" : "책",
+        TitleType.series => isEn ? "Series" : "시리즈",
+        _ => isEn ? "Movie" : "영화"
+    };
+
+    private static string FormatLogStatus(LogStatus status, bool isBook, bool isEn) => isEn
+        ? (isBook
+            ? status switch { LogStatus.IN_PROGRESS => "Reading", LogStatus.WISHLIST => "Want to read", _ => "Read" }
+            : status switch { LogStatus.IN_PROGRESS => "Watching", LogStatus.WISHLIST => "Want to watch", _ => "Watched" })
+        : (isBook
+            ? status switch { LogStatus.IN_PROGRESS => "읽는 중", LogStatus.WISHLIST => "읽고 싶어요", _ => "읽었어요" }
+            : status switch { LogStatus.IN_PROGRESS => "보는 중", LogStatus.WISHLIST => "보고 싶어요", _ => "봤어요" });
 
     public static string EscapeCsvCell(string? value)
     {
