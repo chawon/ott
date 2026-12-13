@@ -38,7 +38,7 @@
    1. `X-User-Id`와 `X-Device-Id`로 활성 기기를 확인한다. 기기 연결이 없거나 해제됐으면 401을 반환한다.
    2. 해당 타임라인에 남아 있는 기록만 조회한다. 조회 대상에 해당하지 않거나 수정 이력이 없으면 빈 목록을 반환한다.
    3. `recordedAt` 내림차순으로 정렬하고 시각이 같으면 이력 ID 내림차순으로 정렬한다. 기본값은 50건이다. `limit`이 1보다 작으면 1건, 200보다 크면 200건으로 제한한다. 기존 설치판 호환을 위해 현 배열 응답을 유지한다.
-   4. 재설치·기기 변경·새 브라우저 연결의 전체 이력 복원과 단건 전체 조회는 `GET /api/logs/history/page?logId=&limit=&cursor=`를 사용한다(동일 활성 기기·소유권·`Cache-Control: private, no-store`, `limit` 기본 50·범위 1~200, `(recordedAt DESC, id DESC)` 불투명 키셋 커서, 잘못된/범위 불일치 커서 `400`, 응답 `{items, nextCursor}`). 기존 `GET /api/sync/pull` 계약은 유지하며, 클라이언트는 기록 본문 커서와 이력 백필 완료 지점을 분리하고 원본 `id` 기준 멱등 `UPSERT`·로컬 미전송 편집 보존·세션 전환 시 지연 응답 차단을 적용한다. [이력 복원 계약 #280](changes/reinstall-history-recovery-2026-12-13.md)
+   4. **기획 검증 중 · 운영 미반영** — 재설치·기기 변경·새 브라우저 연결의 전체 이력 복원과 단건 전체 조회는 `GET /api/logs/history/page?logId=&limit=&cursor=`를 제안한다(동일 활성 기기·소유권·`Cache-Control: private, no-store`, `limit` 기본 50·범위 1~200, `(recordedAt DESC, id DESC)` 불투명 키셋 커서, 잘못된/범위 불일치 커서 `400`, 응답 `{items, nextCursor}`). 기존 `GET /api/sync/pull` 계약은 유지하며, 클라이언트는 기록 본문과 이력의 진행 상태를 분리한다. 전체 페이지 저장 뒤 복원 중 변경된 기록까지 대조하고, 원본 `id` 기준 멱등 `UPSERT`·로컬 미전송 편집 보존·세션 전환 시 지연 응답 차단을 적용한다. [이력 복원 계약 #280](changes/reinstall-history-recovery-2026-12-13.md)
 6. 로그 주요 필드
    1. `status`, `rating`, `note`, `ott`, `watchedAt`, `place`, `occasion`, `updatedAt`
    2. `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`

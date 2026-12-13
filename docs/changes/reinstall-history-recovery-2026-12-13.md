@@ -2,7 +2,7 @@
 
 > 연결: [기획 이슈 #280](https://github.com/chawon/ott/issues/280) · [12월 12일 본부 검토](https://github.com/chawon/ott/issues/280#issuecomment-7650615532) · [선행 API 권한 반영 PR #292](https://github.com/chawon/ott/pull/292) (`146aab6` 운영 배포 완료) · [기기 복구 기준 #234](native-reinstall-and-device-recovery-2026-12-05.md)
 >
-> 기획 검토 기준은 `main` [`f54d3cb`](https://github.com/chawon/ott/commit/f54d3cb)이다.
+> **기획 검증 중 · 구현 전**. 기준 소스는 [main ~f54d3cb~](https://github.com/chawon/ott/commit/f54d3cb)이다. 12월 13일 본부 검토에서 복원 중 편집과 기존 설치판 이력 보존 조건을 보완했다. 아래 신규 API와 저장 규칙은 출시 전 제안이다.
 
 ## 사용자 문제와 완료 조건
 
@@ -10,9 +10,9 @@
   1. **재설치·새 기기 복구 후 서버 수정 이력 누락**:
      - 네이티브 재설치·기기 변경 복구 기준([`native-reinstall-and-device-recovery-2026-12-05.md`](native-reinstall-and-device-recovery-2026-12-05.md#L31-L36))과 Windows 실기기 검증([#238](https://github.com/chawon/ott/issues/238#issuecomment-7551106887))은 서버에 전송된 기록과 수정 이력의 복원을 요구한다.
      - 그러나 현재 전체 동기화 응답([`SyncPullChanges.java`](../../apps/api/src/main/java/com/watchlog/api/dto/SyncPullChanges.java#L5-L8))은 최신 상태의 `logs`와 `titles`만 전달하고 `watch_log_history`를 포함하지 않는다.
-     - Windows Store `2.0.5.0`의 같은 PC 재설치에서 계정과 최신 기록은 돌아왔지만, 빈 로컬 DB에는 과거 수정 이력이 복원되지 않았다. Windows([`OttlineRepository.cs`](../../apps/windows-native/src/Ottline.Core/Data/OttlineRepository.cs#L1774-L1775))는 서버 이력 API를 호출하지 않고 로컬 `log_history`만 조회하며, [`ApplyPulledLog`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354)가 최신 상태 1건만 임의 ID(`hist:...`)와 현재 시각으로 합성 저장해 원본 이력 ID·시각·과거 스냅샷이 모두 유실된다.
+     - Windows Store `2.0.5.0`의 같은 PC 재설치에서 계정과 최신 기록은 돌아왔지만, 빈 로컬 DB에는 과거 수정 이력이 복원되지 않았다. Windows([`OttlineRepository.cs`](../../apps/windows-native/src/Ottline.Core/Data/OttlineRepository.cs#L1774-L1775))는 서버 이력 API를 호출하지 않고 로컬 `log_history`만 조회하며, [`ApplyPulledLog`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354)가 최신 상태 1건만 임의 ID(`hist:...`)와 기록의 `updatedAt`(없으면 현재 시각)으로 합성한다. 이 행만으로는 서버의 원본 이력 ID·시각과 과거 편집을 복원할 수 없다.
   2. **기록별 단건 조회의 상한(50/200건)·오프라인 공백·파괴적 덮어쓰기**:
-     - API `GET /api/logs/{id}/history?limit=`([`LogController.java`](../../apps/api/src/main/java/com/watchlog/api/web/LogController.java#L106-L117), [`WatchLogHistoryService.java`](../../apps/api/src/main/java/com/watchlog/api/service/WatchLogHistoryService.java#L44-L47))는 PR `#292`로 활성 기기·타임라인 소유권 검증이 적용됐으나, 페이지 커서가 없는 단일 배열이며 기본값 `50`건·상한 `200`건으로 잘린다(`51`건·`201`건 이상 전체 조회 불가).
+     - API `GET /api/logs/{id}/history?limit=`([`LogController.java`](../../apps/api/src/main/java/com/watchlog/api/web/LogController.java#L106-L117), [`WatchLogHistoryService.java`](../../apps/api/src/main/java/com/watchlog/api/service/WatchLogHistoryService.java#L44-L47))는 PR `#292`로 활성 기기·타임라인 소유권 검증이 적용됐으나, 페이지 커서가 없는 단일 배열이며 기본값 `50`건·상한 `200`건으로 잘린다(기본 요청은 51건부터, 최대 요청은 201건부터 한 번에 전부 조회할 수 없다).
      - Web([`title/[id]/page.tsx`](../../apps/web/app/[locale]/title/[id]/page.tsx#L439-L450)), Android([`OttlineRepository.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/OttlineRepository.kt#L1755-L1840)), Apple([`TitleDetailScreen.swift`](../../apps/apple-core/Sources/OttlineCore/UI/Components/TitleDetailScreen.swift#L593-L606))은 사용자가 상세 화면을 직접 열 때만 기본 `50`건을 불러온다. 따라서 재설치·새 기기 연결 직후 열어 보지 않은 기록을 오프라인에서 보면 수정 이력이 비어 있고, Android(`replaceAllForLog`)와 Apple(`replaceHistoryForLog`)은 `50`건 응답으로 로컬 이력을 통째로 덮어써 `51`건 이후 이력이 유실될 수 있으며, Apple 상세 조회에는 요청 중 계정 전환·기기 해제·계정 삭제 시 지연 응답을 버리는 세션 가드가 빠져 있다.
 - **변경 후 기대 동작 및 복원 범위**
   1. **복원 대상 범위**: 같은 기기 재설치(`device_local` 무조작 복원), 클라우드·코드 확인 후 새 기기 연결(`account_cloud` / `POST /api/auth/pair`), Web/PWA 새 브라우저 연결·저장소 초기화 후 재연결에서 **서버에 성공적으로 저장·동기화된 활성 기록(`deleted_at is null`)의 전체 원본 수정 이력 스냅샷**을 복원한다. 각 기록의 기존 `logId`와 각 이력 스냅샷의 서버 원본 `id`, `recordedAt`, 전체 필드값(`status`, `rating`, `note`, `spoiler`, `ott`, `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`, `origin`, `watchedAt`, `place`, `occasion`)을 원형 그대로 보존한다. (성공한 `sync/push` 이전의 기기 전용 미전송 편집은 서버에 없으므로 복원 범위에서 제외한다.)
@@ -21,7 +21,7 @@
      - 서버에 활성 기기·타임라인 소유권이 적용된 커서 페이지네이션 엔드포인트 **`GET /api/logs/history/page?logId=&limit=&cursor=`**를 신설한다.
      - 새 클라이언트는 `sync/pull` 완료로 **홈·타임라인 첫 화면을 즉시 연 뒤**, 백그라운드에서 계정 전체 이력(`logId` 생략)을 페이지 단위로 이어받는다. 백필 완료 전에 사용자가 특정 기록 상세를 열면 해당 기록(`logId=<id>`)의 이력을 최우선으로 페이지 조회해 즉시 표시·저장한다.
   3. **완료 지점 분리·멱등 재수신·비파괴 보존·세션 가드**:
-     - 기록 본문 동기화 커서(`lastSyncSince` / `lastSyncAt`)와 이력 복원 진행 지점(`historyBackfillStatus`, `historyBackfillCursor`, `historyBackfillUserId`)을 분리한다. `nextCursor == null` 응답을 로컬 DB에 커밋하기 전에는 오프라인·중단·오류 상태에서 절대 완료 처리하지 않는다.
+     - 본문과 이력의 진행 지점을 분리한다. 전체 이력의 마지막 페이지를 저장한 뒤 복원 중 다른 기기에서 바뀐 기록까지 대조한다. 마지막 페이지 수신이나 기록 상세 조회만으로 전체 복원을 완료로 표시하지 않는다.
      - 원본 `id` 기준 `UPSERT`로 재수신 중복을 `0건`으로 보장하고, 기존 로컬 이력과 미전송 편집(`outbox`)을 보존하며, 복원 자체로 새 편집이나 `outbox` 전송 대기 항목을 만들지 않는다.
      - 기기 해제(`401`), 계정 전환, 로컬 초기화, 계정 삭제가 요청 도중에 발생하면 뒤늦게 도착한 이력 응답을 로컬 DB와 화면에 절대 반영하지 않는다.
 - **동작을 확인할 완료 조건 시나리오와 기대 결과**
@@ -41,7 +41,7 @@
 - **역할과 추적 카드**
   - **기획 담당**: 제품 기획 담당 · [#280](https://github.com/chawon/ott/issues/280)
   - **선행 완료**: API 기록별 이력 권한 경계 [PR #292](https://github.com/chawon/ott/pull/292) (`146aab6` 운영 배포 완료)
-  - **후속 실행 및 실기기 확인**: 본부 검토·승인 후 **API 담당**(페이지네이션 엔드포인트·인덱스) 선행 구현·배포 → **Windows 담당**([#238](https://github.com/chawon/ott/issues/238) 연계) · **Android 담당**([#236](https://github.com/chawon/ott/issues/236) 연계) · **Apple 공통 담당**([#237](https://github.com/chawon/ott/issues/237) 연계) · **Web/PWA 담당** 순으로 반영한다.
+  - 본부가 구현을 승인하면 공통 API와 Web/PWA를 같은 커밋에서 검증한다. 운영은 API 확인 후 Web/PWA 순서로 반영한다. 네이티브 실기기 확인은 [Windows #238](https://github.com/chawon/ott/issues/238), [Android #236](https://github.com/chawon/ott/issues/236), [Apple #237](https://github.com/chawon/ott/issues/237)에서 추적한다.
 
 ## 공통 목표와 플랫폼 차이
 
@@ -50,7 +50,7 @@
   - 어느 플랫폼에서 재설치하거나 새 기기·새 브라우저를 연결하더라도, 서버에 전송된 수정 이력의 **`id`·`logId`·`recordedAt`·필드값·정렬 순서(`recordedAt DESC, id DESC`)**가 동일하게 복원되어야 하며, 완료 후에는 오프라인에서도 기록 상세의 전체 수정 이력을 열람할 수 있어야 한다.
 - **플랫폼 특화·허용된 차이·명시적 미지원 대상과 사유**
   - **Web/PWA 적용 범위 포함**: Web/PWA는 OS 재설치 금고 대상은 아니지만, 새 브라우저·기기에서 `기록 연결 코드`로 연결하거나 브라우저 사이트 데이터 초기화 후 재연결할 때 빈 `IndexedDB`로 시작하며 설치형 PWA 오프라인 열람을 지원한다. 따라서 동일한 `GET /api/logs/history/page` 백그라운드 백필과 상세 우선 페이지 조회를 Web/PWA에도 함께 적용한다.
-  - **Windows `log_history` 테이블 스키마·합성 스냅샷 정리(플랫폼 특화 보완)**: Windows는 기존에 `ApplyPulledLog`가 원격 최신 상태 1건을 임의 ID(`hist:...`)와 현재 시각으로 합성 삽입하고 `ORDER BY revision DESC, recorded_at DESC`로 정렬하며 `season_poster_url`·`season_year` 열이 빠져 있다. 이번 보완에서 서버 이력 열을 추가하고 원격 pull 시 합성 행 생성을 중단하며, 정렬을 `recorded_at DESC, id DESC`로 통일한다.
+  - **Windows `log_history` 테이블 스키마·합성 스냅샷 정리(플랫폼 특화 보완)**: Windows는 기존에 `ApplyPulledLog`가 원격 최신 상태 1건을 임의 ID(`hist:...`)와 현재 시각으로 합성 삽입하고 `ORDER BY revision DESC, recorded_at DESC`로 정렬하며 `season_poster_url`·`season_year` 열이 빠져 있다. 이번 보완에서 서버 이력 열을 추가하고 원격 pull 시 합성 행 생성을 중단하며, 정렬은 마이크로초를 보존하는 UTC 시각·UUID 내림차순으로 통일한다.
   - **기존 설치판 업데이트 자가 보정(In-place Upgrade)**: 이미 앱을 설치해 사용 중인 사용자(특히 과거에 서버 이력을 한 번도 받지 않은 Windows `2.0.5.0` 사용자와 `50`건만 받았던 모바일·웹 사용자)도 새 버전 업데이트 후 `historyBackfillStatus != completed`이면 백그라운드 백필을 1회 수행해 누락된 서버 이력을 채운다(기존 로컬 이력·미전송 `outbox` 비파괴 보존).
   - **명시적 미지원 / 영향 없음**:
     - **확장 프로그램 (Chrome·Edge·Whale)**: 로컬 기록·이력 DB가 없으며 빠른 기록 프리필 전용이다.
@@ -107,34 +107,47 @@
     ```
     - 각 요소는 기존 [`WatchLogHistoryDto`](../../apps/api/src/main/java/com/watchlog/api/dto/WatchLogHistoryDto.java)와 100% 동일한 스키마를 재사용한다.
   - **DB 인덱스 보강 (비파괴 추가 마이그레이션)**:
-    - 기존 `V6`의 `(log_id, recorded_at desc)`에 더해 키셋 페이징과 계정 조인 성능을 보장하는 인덱스(`watch_log_history (log_id, recorded_at desc, id desc)`, `watch_log_history (recorded_at desc, id desc)` 및 필요 시 `watch_logs (user_id, id) where deleted_at is null`)를 추가 마이그레이션(`V37`)으로 둔다. 기존 테이블 열·데이터 변경이 없어 구 API 이미지 롤백과 호환된다.
+    - 기존 `V6` 인덱스를 유지한다. `(log_id, recorded_at DESC, id DESC)`, `(recorded_at DESC, id DESC)` 및 활성 기록의 `(user_id, id)` 인덱스는 후보로 둔다. 계정별 분포와 이력 건수가 다른 합성 DB에서 전체·상세 조회의 실행 계획과 쓰기 비용을 비교한다. 필요한 인덱스만 다음 미사용 Flyway 버전(현재 후보 `V37`)으로 추가하고 구 API 이미지의 읽기·쓰기를 재검증한다.
 
 ### 2. 클라이언트 상태 머신·체크포인트 분리·비파괴 병합·세션 가드
 
 1. **기록 본문과 이력 복원의 완료 지점 분리**:
    - 기록 본문 동기화 커서(`lastSyncSince` / `lastSyncAt` / `pendingFullPull`)와 별개로, 로컬 설정/DB에 계정 귀속 이력 복원 체크포인트를 둔다:
      - `historyBackfillUserId`: 현재 이력 백필이 귀속된 `userId`
-     - `historyBackfillStatus`: `pending` | `in_progress` | `completed`
-     - `historyBackfillCursor`: 마지막으로 로컬 DB 커밋까지 마친 페이지의 `nextCursor` (`null`이면 첫 페이지부터)
-   - **완료 판정 불변식**: `GET /api/logs/history/page`가 **`nextCursor == null`을 반환하고 해당 페이지 항목을 로컬 DB에 커밋한 트랜잭션 안에서만** `historyBackfillStatus = completed`로 전이한다. 네트워크 끊김, 타임아웃, 앱 종료, `401`/`5xx`, 또는 상세 화면 일부 조회만으로는 절대 `completed`로 표시하지 않는다.
-   - **재개 규칙**: 페이지 `N`의 응답을 로컬 DB에 커밋할 때 `historyBackfillCursor = pageN.nextCursor`를 함께 저장(원자적 또는 DB 커밋 직후 저장)한다. 도중 오프라인·재시작·응답 유실이 발생하면 다음 온라인 복귀 또는 앱 재실행 시 저장된 `historyBackfillCursor`부터 이어받는다.
+     - `historyBackfillStatus`는 시작 전 `pending`, 전체 페이지 수신 중 `in_progress`, 변경분 확인 중 `reconciling`, 확인한 전달 시점까지 복원된 `completed`로 구분한다.
+     - `historyBackfillCursor`는 로컬에 저장한 마지막 전체 페이지의 `nextCursor`다. `in_progress`의 첫 요청만 빈 커서로 시작한다. 상세·변경분 요청은 전체 커서를 갱신하지 않는다.
+   - **페이지 저장**은 이력 행, 다음 커서, 진행 상태를 한 로컬 DB 트랜잭션에 기록한다. 계정 전체 요청에서 `nextCursor`가 `null`인 페이지를 저장할 때 `reconciling`으로 전환한다. 쓰기 실패 시 이전 커서부터 다시 요청한다. 상세 요청이나 재시도 응답이 이미 진행된 전체 커서를 되돌리지 않게 한다.
+   - **재개**할 때 마지막 커밋의 계정과 상태를 확인한다. 이전 계정의 커서나 상세 조회 커서를 전체 복원 요청에 재사용하지 않는다. `reconciling`이면 변경분 대조부터 재개한다. 오프라인·타임아웃·앱 종료·`401`·`5xx`는 완료 사유가 될 수 없다. 서버가 커서를 거절하면 범위와 계정을 다시 확인한 뒤 기존 행을 유지한 채 해당 범위의 처음부터 다시 읽는다.
 2. **비차단 첫 화면 + 상세 우선 처리 + 이후 교차 기기 갱신**:
    - **1단계 (`sync/pull`)**: 재설치·새 기기 연결·계정 전환 직후 기존대로 `sync/pull (since = null)`로 `logs`·`titles`를 먼저 복원해 홈·타임라인 첫 화면을 즉시 표시한다.
    - **2단계 (백그라운드 계정 전체 백필)**: `sync/pull` 성공 직후 백그라운드 코루틴/태스크에서 `GET /api/logs/history/page?limit=200&cursor=...`를 순차 실행한다.
    - **3단계 (기록 상세 우선 처리)**: 사용자가 특정 기록 상세 화면을 열면, 백필 완료 여부와 무관하게 ① 로컬 DB의 기존 이력을 먼저 렌더하고, ② 온라인이면 `GET /api/logs/history/page?logId={log.id}&limit=50`을 최우선 실행해 로컬에 `UPSERT`한 뒤 화면을 갱신한다. `nextCursor != null`이면 해당 기록의 나머지 페이지도 이어받거나 사용자가 전체를 바로 볼 수 있도록 순차 적재한다.
-   - **4단계 (백필 완료 후 타 기기 수정 반영)**: 백필이 `completed`된 뒤 다른 기기에서 기록이 수정되어 `sync/pull`로 해당 기록의 최신 상태(`updatedAt` 변경)를 받으면, 해당 `logId`를 로컬 `pendingHistoryRefreshLogIds`에 기록해 `GET /api/logs/history/page?logId={log.id}&limit=50`으로 새 스냅샷만 멱등 보충한다(이미 로컬에 존재하는 서버 `id`에 도달하거나 `nextCursor == null`이면 조기 종료).
+   - **4단계 · 복원 중 변경분 확인**. 첫 본문 동기화 이후부터 모든 정상 `sync/pull`에서 전달된 변경 기록의 ID를 계정별 `pendingHistoryRefreshLogIds`에 남긴다. `updatedAt`의 대소만으로 건너뛰지 않는다. 본문 커서를 전진시키기 전에 대상 ID를 영속화한다. 서버에서 수락된 이 기기의 편집도 원본 이력 대조 대상으로 둔다.
+   - 전체 이력의 마지막 페이지를 저장한 뒤 기존 동기화 경로로 한 번 더 증분 조회한다. [서버가 발급한 전달 시점](../product-contracts.md#sync)까지 변경된 활성 기록은 각각 첫 페이지부터 끝까지 다시 읽는다. 복원 중 이미 본문 쪽에서 소비한 변경도 포함한다. 삭제된 기록은 복원·표시 대상에서 빼고 진행 중인 해당 이력 응답을 폐기한다. 본문 동기화와 경합할 때 새로 추가된 작업은 이전 작업의 완료로 지우지 않는다.
+   - **완료 판정**. 위 시점까지 필요한 모든 이력과 대조 결과를 저장한 뒤 같은 트랜잭션에서 `completed`로 전환한다. 이후 변경은 다음 전달 시점의 작업으로 이어간다. 상세 조회에서 본 ID가 하나 있어도 그 뒤의 과거 페이지까지 받았다는 보장은 없다. 해당 기록을 끝까지 읽었다는 연속 범위의 근거가 없으면 `nextCursor == null`까지 받는다.
 3. **원본 `id` 기준 멱등 `UPSERT`, 비파괴 보존, 무부작용 불변식**:
-   - 모든 클라이언트는 로컬 이력 테이블에 서버 스냅샷을 **`id`(서버 UUID) 기본키 기준 `UPSERT` (`INSERT OR REPLACE` / `bulkPut`)**로 반영한다.
+   - 모든 클라이언트는 서버 원본 `id`로 중복을 확인하고 같은 계정·기록에 속한 같은 서버 이력만 갱신한다. 다른 계정·기록이나 로컬 전용 행과 ID가 충돌하면 덮어쓰지 않고 출처별로 분리한다.
    - **부분 페이지로 `DELETE FROM watch_log_history WHERE log_id = ?` 금지**: Android(`replaceAllForLog`)·Apple(`replaceHistoryForLog`)의 단건 덮어쓰기 대신 `id` 기준 비파괴 `UPSERT`를 기본으로 사용한다.
-   - **임시 로컬 이력(`local-hist-*`) 정리 조건**: 아직 `outbox`에 미전송 편집이 남아 있는 기록의 로컬 이력은 절대 삭제하지 않는다. 해당 `logId`에 미전송 `outbox`가 없고 서버 이력이 반영되어 **동일 내용의 확정 스냅샷이 서버 이력에 존재함**이 확인된 경우에만 임시 로컬 스냅샷을 정리해 중복 표시를 막는다.
-   - **Windows 합성 스냅샷 중복 방지**: Windows [`ApplyPulledLog`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354)는 원격 `sync/pull` 반영 시 가짜 `hist:...` 행을 새로 만들지 않는다. 기존 `2.0.5.0`에서 이미 만들어진 원격 합성 행은 해당 `logId`의 서버 이력이 1건 이상 커밋될 때(미전송 `outbox`가 없는 조건에서) 정리한다.
-   - **무부작용(Read-Only Restoration)**: 이력 복원은 로컬 이력 테이블과 `historyBackfill*` 체크포인트만 갱신한다. `logs` 테이블의 내용·`updatedAt`, `outbox` 대기열, `sync/push`를 절대 건드리지 않는다.
-   - **결정론적 로컬 정렬**: 모든 클라이언트는 서버 `recordedAt` 원문(마이크로초 정밀도)을 보존하고, 조회 시 **`recordedAt` 내림차순 → 시각 동일 시 원본 `id` 내림차순**으로 정렬해 서버와 100% 같은 순서를 유지한다.
+   - **로컬 이력 보존**. 서버 원본과 로컬 편집을 구분한다. [Android는 `local:`](../../apps/android-native/app/src/main/java/app/ottline/data/OttlineRepository.kt#L987), [Apple은 UUID](../../apps/apple-core/Sources/OttlineCore/Data/OttlineRepository.swift#L1084-L1104)를 로컬 이력에도 쓴다. 기기에서 만든 편집과 서버가 확정한 이력의 대응을 입증할 때만 중복 표시를 합친다. 값이 같아도 서로 다른 시점의 편집일 수 있다. 확인되지 않은 행과 미전송 변경은 보존한다.
+   - **Windows 구버전 이관**. 새 버전은 [원격 반영](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354) 시 합성 행을 만들지 않는다. 구버전은 [직접 저장](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L532)과 [합성 저장](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L1516)에 모두 `hist:` 형식을 쓴다. 접두사, 빈 `outbox`, 서버 이력 한 건의 도착을 근거로 기존 행을 삭제하지 않는다. 출처가 불확실한 행은 보존하고 서버 원본 대조 건수와 구분한다.
+   - **무부작용(Read-Only Restoration)**: 이력 복원기는 이력 행과 복원 진행 상태·변경분 대조 목록만 갱신한다. `logs` 테이블의 내용·`updatedAt`, `outbox` 대기열, `sync/push`를 절대 건드리지 않는다.
+   - **정렬**은 서버 원문과 마이크로초 정밀도를 보존한다. UTC 시각 내림차순, 동시각은 서버 UUID 바이트 순서의 내림차순이다. 밀리초로 자르거나 소수점 자릿수가 다른 시각 원문을 그대로 문자열 비교하지 않는다.
 4. **세션 세대(`sessionGeneration`) 가드 — 기기 해제·계정 전환·초기화·계정 삭제 시 지연 응답 차단**:
    - 모든 이력 HTTP 요청 시작 전에 현재 `(userId, deviceId, sessionGeneration)` 스냅샷을 캡처한다.
    - 응답 도착 후 로컬 DB 쓰기·커서 갱신·UI 반영 직전에 현재 활성 세션과 캡처 스냅샷이 여전히 일치하는지 확인한다. 도중에 **기기 해제(`401`), 다른 계정으로 전환/페어링, `이 기기 초기화`, `서버 데이터 전체 삭제`(`2xx`)**가 한 번이라도 발생해 `sessionGeneration`이나 `(userId, deviceId)`가 바뀌었으면 응답을 즉시 폐기한다.
    - `401 Unauthorized` 응답 시 백필을 즉시 중단(완료 처리 금지, 로컬 DB·`outbox` 삭제 금지)하고 기존 `#234`의 해제 기기 재연결 흐름으로 넘긴다.
-   - `이 기기 초기화`·`서버 데이터 전체 삭제`(`2xx`)·계정 전환 시 진행 중 이력 요청을 취소하고 `sessionGeneration`을 증가시키며 로컬 이력 테이블과 `historyBackfill*`·`pendingHistoryRefreshLogIds`를 함께 초기화한다.
+   - 계정 전환 시 이전 작업을 취소하고 `sessionGeneration`을 증가시킨다. 이전 계정의 로컬 편집·이력·전송 대기열과 진행 상태를 새 계정에서 읽거나 전송하지 못하도록 분리한다. 이전 계정의 미전송 자료는 보존하고 같은 계정이 다시 연결된 뒤에만 이어간다. 계정별 분리가 불가능한 저장소에서는 기존 복구 절차에 따라 미전송 편집을 해결할 때까지 전환을 보류한다. 전환만으로 기존 계정의 저장소를 비우지 않는다.
+   - 사용자가 명시한 기기 초기화와 성공한 서버 계정 삭제는 [기존 복구 기준](native-reinstall-and-device-recovery-2026-12-05.md)에 따라 대상 범위의 이력과 진행 상태도 지운다. 세션 검사와 쓰기 사이에 초기화가 끼어들지 않도록 같은 저장소에서 직렬화한다. 이미 교체된 세션의 늦은 `401`로 새 연결을 해제하지 않는다.
+
+#### 본부 검토에서 추가한 회귀 조건
+
+| 합성 사례 | 기대 결과 |
+| --- | --- |
+| 201건 중 첫 200건을 저장한 뒤 다른 기기가 최신 이력 한 건을 추가한다. 마지막 페이지 전에 본문 동기화가 그 변경을 먼저 받아도 같은 조건으로 확인한다. | 마지막 페이지까지 201건만 받은 상태는 미완료다. 앱을 종료하고 재실행해도 해당 기록을 다시 대조해 원본 202건이 한 번씩 남는다. |
+| 상세 화면에서 51건 중 최근 50건만 받은 뒤 최신 이력 한 건을 추가한다. | 이미 받은 ID가 보이더라도 맨 뒤 한 건을 생략하지 않는다. 최종 52건의 ID와 값을 대조한다. |
+| 같은 밀리초 안에서 1마이크로초 차이가 나는 두 이력에 시각 순서와 반대인 UUID를 쓴다. | 서버와 오프라인 조회의 순서가 일치한다. 동일 마이크로초에서만 UUID를 비교한다. |
+| Windows 기존 DB에 직접 편집과 합성 행이 같이 있고 전송 대기열은 비어 있다. | 서버 첫 페이지 수신·재시도 후에도 원본과 대응이 입증되지 않은 기존 편집은 남아 있다. |
+| A 계정에 미전송 편집이 있을 때 B로 전환하고 A의 이력 응답과 `401`이 뒤늦게 도착한다. | B의 화면·커서·연결은 그대로다. A로 돌아오면 A의 편집과 전송 대기열이 보존돼 있다. |
 
 ### 3. 검토한 대안과 결정 근거
 
@@ -146,12 +159,12 @@
 
 ### 4. 상세 화면 미완료·오프라인·재시도 확정 한·영 문구 ([DESIGN.md](../../DESIGN.md) 해요체 · `sentence case`)
 
-백그라운드 이력 백필이 완료된 상태에서는 기존 상세 화면 이력 영역을 그대로 사용한다. **이력 복원이 아직 끝나지 않았거나(`historyBackfillStatus != completed`) 상세 우선 조회가 실패한 경우에만** 아래 비침습 안내를 표시해 “이력이 없음”과 “아직 다 불러오지 못함”을 구분한다.
+해당 기록의 이력을 모두 받았다면 다른 기록을 복원하는 동안에도 기존 상세 화면을 유지한다. 해당 기록의 수신이 끝나지 않았거나 변경분이 남아 있다면 아래 안내를 표시한다. 서버에서 마지막 페이지까지 확인하기 전에 빈 목록을 이력 없음으로 표시하지 않는다.
 
 | 상태 | 한국어 (`ko`, 해요체) | 영어 (`en`, `sentence case`) | 노출 조건 |
 | --- | --- | --- | --- |
 | 백필/상세 이력 불러오는 중 | `수정 이력을 불러오고 있어요.` | `Loading edit history.` | 해당 기록의 서버 이력 우선 조회 진행 중 |
-| 오프라인·중단으로 전체 복원 미완료 | `오프라인이라 이전 수정 이력을 아직 다 불러오지 못했어요. 연결되면 자동으로 이어서 가져와요.` | `You’re offline, so older edit history hasn’t finished loading yet. It will resume automatically when you’re back online.` | `historyBackfillStatus != completed`이고 해당 기록 우선 조회가 오프라인으로 실패한 경우(로컬 이력이 0건이어도 `수정 이력이 없어요` 대신 표시) |
+| 오프라인·중단으로 전체 복원 미완료 | `오프라인이라 이전 수정 이력을 아직 다 불러오지 못했어요. 연결되면 자동으로 이어서 가져와요.` | `You’re offline, so older edit history hasn’t finished loading yet. It will resume automatically when you’re back online.` | 해당 기록의 전체 이력이나 변경분을 아직 다 받지 못했고 오프라인인 경우. 로컬 이력이 비어 있어도 같은 안내를 표시한다. |
 | 일시 오류 + 다음 행동 | `수정 이력을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.` | `Couldn’t load edit history. Check your connection and try again.` | 온라인 오류(`5xx`/타임아웃) 시 표시 (`다시 시도` / `Try again` 버튼 함께 제공) |
 | 재시도 버튼 | `다시 시도` | `Try again` | 오류 안내 하단/인라인 액션 |
 
@@ -159,12 +172,12 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| API | ① [`LogController.java`](../../apps/api/src/main/java/com/watchlog/api/web/LogController.java): `GET /api/logs/history/page?logId=&limit=&cursor=` 추가(`requireActiveDevice`, `Cache-Control: private, no-store`), ② [`WatchLogHistoryService.java`](../../apps/api/src/main/java/com/watchlog/api/service/WatchLogHistoryService.java) · [`WatchLogHistoryRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogHistoryRepository.java) · 신규 `WatchLogHistoryCursor` · `WatchLogHistoryPageDto`: `logId` 선택 필터, `limit` `1..200`(기본 `50`), `(recorded_at DESC, id DESC)` 키셋 페이징, 잘못된/범위 불일치 커서 `400`, ③ Flyway `V37` 키셋 인덱스 추가(`V6` 기존 열 유지) | `./gradlew test` (실제 PostgreSQL 포함): ① `0/1/50/51/200/201`건 및 동일 마이크로초 시각 스냅샷 페이지네이션 누락·중복 `0건`, ② `logId` 유/무 범위 일치·교차 커서 `400`, ③ 미인증·해제 기기·삭제 계정 `401`, 타인/삭제 기록 `logId` 빈 페이지 `200`, ④ 기존 `GET /api/sync/pull` 및 `GET /api/logs/{id}/history` 회귀 통과 | 대기 ([#280](https://github.com/chawon/ott/issues/280)) |
+| API | ① [`LogController.java`](../../apps/api/src/main/java/com/watchlog/api/web/LogController.java): `GET /api/logs/history/page?logId=&limit=&cursor=` 추가(`requireActiveDevice`, `Cache-Control: private, no-store`), ② [`WatchLogHistoryService.java`](../../apps/api/src/main/java/com/watchlog/api/service/WatchLogHistoryService.java) · [`WatchLogHistoryRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogHistoryRepository.java) · 신규 `WatchLogHistoryCursor` · `WatchLogHistoryPageDto`: `logId` 선택 필터, `limit` `1..200`(기본 `50`), `(recorded_at DESC, id DESC)` 키셋 페이징, 잘못된/범위 불일치 커서 `400`, ③ 실행 계획으로 선정한 인덱스 추가(`V6` 기존 열 유지) | `./gradlew test` (실제 PostgreSQL 포함): ① `0/1/50/51/200/201`건 및 동일 마이크로초 시각 스냅샷 페이지네이션 누락·중복 `0건`, ② `logId` 유/무 범위 일치·교차 커서 `400`, ③ 미인증·해제 기기·삭제 계정 `401`, 타인/삭제 기록 `logId` 빈 페이지 `200`, ④ 기존 `GET /api/sync/pull` 및 `GET /api/logs/{id}/history` 회귀 통과 | 대기 ([#280](https://github.com/chawon/ott/issues/280)) |
 | Web/PWA | ① API 호출 유틸 및 [`sync.ts`](../../apps/web/lib/sync.ts) · [`localStore.ts`](../../apps/web/lib/localStore.ts): `historyBackfill*` 체크포인트 분리(계정 소유권 `requireLogCacheOwner` + `sessionGeneration` 가드), `sync/pull` 후 비차단 `GET /api/logs/history/page?limit=200` 백필 및 `upsertHistoryLocal` 멱등 병합, `listHistoryLocal`의 `(recordedAt DESC, id DESC)` 정렬 및 상한 제거, ② [`title/[id]/page.tsx`](../../apps/web/app/[locale]/title/[id]/page.tsx#L439-L450): 상세 진입 시 `logId=` 우선 페이지 조회 및 미완료·오프라인·재시도 안내 문구 반영 | Web 테스트(`sync.test.mjs` 등): `0/1/50/51/200/201`건·동일 시각·페이지 도중 오프라인/재시작/응답 유실·계정 전환/기기 해제/계정 삭제 지연 응답 차단·미전송 편집 보존·설치형 PWA 오프라인 열람 확인 | 대기 ([#280](https://github.com/chawon/ott/issues/280)) |
-| Android | ① [`OttlineApiClient.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/remote/OttlineApiClient.kt) `getLogHistoryPage(logId, limit, cursor)` 추가, ② [`OttlineDatabase.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/local/OttlineDatabase.kt#L384-L416) `WatchLogHistoryDao`: `ORDER BY recordedAt DESC, id DESC` 정렬 및 비파괴 `upsertAll`(부분 페이지 `deleteByLogId` 제거), ③ [`OttlineRepository.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/OttlineRepository.kt#L1740-L1845): 분리된 `historyBackfill*` 체크포인트·백그라운드 전체 백필·상세 우선 조회·`sessionGeneration` 가드·임시 로컬 이력(`local-hist-*`) 안전 정리 | `./gradlew testDebugUnitTest` (`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·계정 전환/해제/삭제 차단·기존 로컬 이력 및 `outbox` 보존) + **서명 Play 설치판 재설치·Block Store 새 기기 검증([#236](https://github.com/chawon/ott/issues/236) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#236](https://github.com/chawon/ott/issues/236)) |
-| iPhone | `apple-core` 공통 반영: ① [`OttlineApiClient.swift`](../../apps/apple-core/Sources/OttlineCore/Data/Remote/OttlineApiClient.swift#L319-L322) `getLogHistoryPage(logId:limit:cursor:)` 추가, ② [`OttlineDatabase.swift`](../../apps/apple-core/Sources/OttlineCore/Data/Local/OttlineDatabase.swift#L662-L725): `ORDER BY recorded_at DESC, id DESC` 정렬 및 `id` 기준 비파괴 `upsertHistory`(부분 페이지 전체 삭제 제거), ③ [`OttlineRepository.swift`](../../apps/apple-core/Sources/OttlineCore/Data/OttlineRepository.swift) · [`TitleDetailScreen.swift`](../../apps/apple-core/Sources/OttlineCore/UI/Components/TitleDetailScreen.swift#L593-L606): `historyBackfill*` 체크포인트·백그라운드 백필·상세 우선 조회·`sessionGeneration` 가드(요청 중 계정 전환/해제/삭제 시 폐기) 및 한·영 미완료 안내 | `OttlineCoreTests` 단위·동기화 회귀 테스트(`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·세션 전환 차단) + **서명 App Store 설치판 재설치·iCloud 새 기기 검증([#237](https://github.com/chawon/ott/issues/237) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#237](https://github.com/chawon/ott/issues/237)) |
+| Android | ① [`OttlineApiClient.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/remote/OttlineApiClient.kt) `getLogHistoryPage(logId, limit, cursor)` 추가, ② [`OttlineDatabase.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/local/OttlineDatabase.kt#L384-L416) `WatchLogHistoryDao`: 마이크로초를 보존하는 UTC 시각·UUID 내림차순 정렬 및 비파괴 `upsertAll`(부분 페이지 `deleteByLogId` 제거), ③ [`OttlineRepository.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/OttlineRepository.kt#L1740-L1845): 분리된 `historyBackfill*` 체크포인트·백그라운드 전체 백필·상세 우선 조회·`sessionGeneration` 가드·임시 로컬 이력(`local:`) 안전 정리 | `./gradlew testDebugUnitTest` (`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·계정 전환/해제/삭제 차단·기존 로컬 이력 및 `outbox` 보존) + **서명 Play 설치판 재설치·Block Store 새 기기 검증([#236](https://github.com/chawon/ott/issues/236) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#236](https://github.com/chawon/ott/issues/236)) |
+| iPhone | `apple-core` 공통 반영: ① [`OttlineApiClient.swift`](../../apps/apple-core/Sources/OttlineCore/Data/Remote/OttlineApiClient.swift#L319-L322) `getLogHistoryPage(logId:limit:cursor:)` 추가, ② [`OttlineDatabase.swift`](../../apps/apple-core/Sources/OttlineCore/Data/Local/OttlineDatabase.swift#L662-L725): 마이크로초를 보존하는 UTC 시각·UUID 내림차순 정렬 및 `id` 기준 비파괴 `upsertHistory`(부분 페이지 전체 삭제 제거), ③ [`OttlineRepository.swift`](../../apps/apple-core/Sources/OttlineCore/Data/OttlineRepository.swift) · [`TitleDetailScreen.swift`](../../apps/apple-core/Sources/OttlineCore/UI/Components/TitleDetailScreen.swift#L593-L606): `historyBackfill*` 체크포인트·백그라운드 백필·상세 우선 조회·`sessionGeneration` 가드(요청 중 계정 전환/해제/삭제 시 폐기) 및 한·영 미완료 안내 | `OttlineCoreTests` 단위·동기화 회귀 테스트(`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·세션 전환 차단) + **서명 App Store 설치판 재설치·iCloud 새 기기 검증([#237](https://github.com/chawon/ott/issues/237) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#237](https://github.com/chawon/ott/issues/237)) |
 | iPad | iPhone과 동일(`apple-core` 공유) | iPad 서명 설치판 재설치·iCloud 새 기기 이력 복원 검증([#237](https://github.com/chawon/ott/issues/237) 연계) | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#237](https://github.com/chawon/ott/issues/237)) |
-| Windows | ① [`OttlineApiClient.cs`](../../apps/windows-native/src/Ottline.Core/Remote/OttlineApiClient.cs) `GetLogHistoryPageAsync(logId, limit, cursor)` 추가, ② [`OttlineDatabase.cs`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L114-L135): `log_history`에 `season_poster_url`·`season_year` 추가 마이그레이션, [`ApplyPulledLog`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354) 원격 pull 시 합성 `hist:...` 생성 중단, `id` 기준 멱등 `UPSERT`, [`GetHistoryForTitle`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L664-L674) 정렬을 `ORDER BY recorded_at DESC, id DESC`로 변경, ③ [`OttlineRepository.cs`](../../apps/windows-native/src/Ottline.Core/Data/OttlineRepository.cs#L1774) · [`MainViewModel.cs`](../../apps/windows-native/src/Ottline.App/ViewModels/MainViewModel.cs#L2530-L2540): `historyBackfill*` 체크포인트·백그라운드 백필·상세 열기 시 `logId=` 우선 조회·`sessionGeneration` 가드·오프라인 미완료 안내 | `dotnet test` (`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·합성 행 중복 `0건`·기존 로컬 이력 및 `outbox` 보존·세션 전환 차단) + **서명 Microsoft Store MSIX 같은 PC 재설치 실기기 대조([#238](https://github.com/chawon/ott/issues/238) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#238](https://github.com/chawon/ott/issues/238)) |
+| Windows | ① [`OttlineApiClient.cs`](../../apps/windows-native/src/Ottline.Core/Remote/OttlineApiClient.cs) `GetLogHistoryPageAsync(logId, limit, cursor)` 추가, ② [`OttlineDatabase.cs`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L114-L135): `log_history`에 `season_poster_url`·`season_year` 추가 마이그레이션, [`ApplyPulledLog`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L334-L354) 원격 pull 시 합성 `hist:...` 생성 중단, `id` 기준 멱등 `UPSERT`, [`GetHistoryForTitle`](../../apps/windows-native/src/Ottline.Core/Local/OttlineDatabase.cs#L664-L674) 정렬을 마이크로초를 보존하는 UTC 시각·UUID 내림차순으로 변경, ③ [`OttlineRepository.cs`](../../apps/windows-native/src/Ottline.Core/Data/OttlineRepository.cs#L1774) · [`MainViewModel.cs`](../../apps/windows-native/src/Ottline.App/ViewModels/MainViewModel.cs#L2530-L2540): `historyBackfill*` 체크포인트·백그라운드 백필·상세 열기 시 `logId=` 우선 조회·`sessionGeneration` 가드·오프라인 미완료 안내 | `dotnet test` (`0/1/50/51/200/201`건·동일 시각·중단/재시작/응답 유실·합성 행 중복 `0건`·기존 로컬 이력 및 `outbox` 보존·세션 전환 차단) + **서명 Microsoft Store MSIX 같은 PC 재설치 실기기 대조([#238](https://github.com/chawon/ott/issues/238) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#238](https://github.com/chawon/ott/issues/238)) |
 | macOS | `apple-core` 공통 반영 및 상세 화면 이력 로딩·오프라인 안내 공유 | macOS XCTest + **서명 Mac App Store 설치판 재설치·iCloud 새 Mac 검증([#237](https://github.com/chawon/ott/issues/237) 연계)** | 대기 ([#280](https://github.com/chawon/ott/issues/280) · [#237](https://github.com/chawon/ott/issues/237)) |
 | 확장 프로그램 (Chrome·Edge·Whale) | 영향 없음 (로컬 기록·이력 저장소 없음) | 해당 없음 | 명시적 미지원 |
 | 토스 인앱 | 영향 없음 (별도 번들 유지, 오프라인 이력 복원 미제공) | 해당 없음 | 명시적 미지원 |
@@ -174,20 +187,20 @@
 
 - **선행 변경과 적용 순서**
   1. **선행 완료**: API 기록별 이력 권한 경계([PR #292](https://github.com/chawon/ott/pull/292) · `146aab6` 운영 배포 완료).
-  2. **1단계 — API 배포 및 실제 운영 확인**: `GET /api/logs/history/page` + `V37` 인덱스 마이그레이션을 `main` 전체 SHA로 운영 배포하고, 격리된 합성 계정에서 `0/1/50/51/200/201`건·동일 시각·`401` 해제 기기·타인/삭제 `logId` 빈 응답·잘못된 커서 `400` 및 기존 `/api/sync/pull`·`/api/logs/{id}/history` 무회귀를 확인한다.
+  2. **1단계 — API 배포 및 실제 운영 확인**: `GET /api/logs/history/page` + 선정한 인덱스 마이그레이션을 `main` 전체 SHA로 운영 배포하고, 격리된 합성 계정에서 `0/1/50/51/200/201`건·동일 시각·`401` 해제 기기·타인/삭제 `logId` 빈 응답·잘못된 커서 `400` 및 기존 `/api/sync/pull`·`/api/logs/{id}/history` 무회귀를 확인한다.
   3. **2단계 — Web/PWA 배포**: API 운영 검증을 마친 같은 `main` 전체 SHA로 Web/PWA를 배포하고, 새 브라우저 페어링·오프라인 열람·계정 전환 지연 응답 차단을 확인한다.
   4. **3단계 — Windows · Android · Apple 네이티브 순차 출시 및 서명 설치판 실기기 확인**:
      - API 배포 완료 후 세 네이티브 팀이 병렬로 구현·CI 검증한다(특히 Windows는 현재 서버 이력 조회 자체가 없으므로 최우선 적용).
      - 각 스토어 서명 설치판에서 합성 계정 다중 수정 → 빈 DB 재설치(및 새 기기 연결) → 원본 이력 개수·`id`·순서·시각·값 1:1 대조 결과를 [Windows #238](https://github.com/chawon/ott/issues/238), [Android #236](https://github.com/chawon/ott/issues/236), [Apple #237](https://github.com/chawon/ott/issues/237)에 각각 기록해 전체 복원을 종결한다.
 - **배포 SHA·스토어 버전·실행 및 검증 링크 (구현 후 갱신)**
-  - API 운영 배포 SHA (`GET /api/logs/history/page`, `V37`): 미반영
+  - API 운영 배포 SHA (`GET /api/logs/history/page`, 실제 마이그레이션 번호): 미반영
   - Web/PWA 운영 배포 SHA: 미반영
   - Windows Microsoft Store 서명 설치판 검증 (`#238` 연계): 미반영
   - Android Google Play 서명 설치판 검증 (`#236` 연계): 미반영
   - Apple App Store (iPhone·iPad·macOS) 서명 설치판 검증 (`#237` 연계): 미반영
 - **기존 데이터 보존, 되돌리는 조건과 방법, 남은 확인**
-  - **데이터 보존**: 읽기 전용 신규 엔드포인트와 추가 인덱스(`V37`)만 도입하며 기존 `watch_logs`·`watch_log_history` 행을 변경하지 않는다. 구 설치판은 계속 기존 `sync/pull`과 `/api/logs/{id}/history`를 문제없이 사용한다.
-  - **되돌리는 조건과 방법**: API 배포 직후 대용량 계정 조회 지연·오류가 확인되면 Web/클라이언트 백필을 중단하고 API를 검증된 직전 `main` SHA로 재배포한다(`V37` 인덱스는 기존 쿼리와 무충돌이므로 down-migration하지 않는다). 특정 클라이언트에서 백필 오류나 중복 표시가 발생하면 해당 클라이언트의 백그라운드 백필 트리거만 비활성화한 패치로 안전하게 되돌릴 수 있으며 기존 기록·로컬 이력·`outbox`는 보존된다.
+  - **데이터 보존**: 읽기 전용 신규 엔드포인트와 검증된 추가 인덱스만 도입하며 기존 `watch_logs`·`watch_log_history` 행을 변경하지 않는다. 구 설치판은 계속 기존 `sync/pull`과 `/api/logs/{id}/history`를 문제없이 사용한다.
+  - **되돌리는 조건과 방법**: API 배포 직후 대용량 계정 조회 지연·오류가 확인되면 Web/클라이언트 백필을 중단하고 API를 검증된 직전 `main` SHA로 재배포한다(구 API와 호환을 확인한 추가 인덱스는 유지한다). 특정 클라이언트에서 백필 오류나 중복 표시가 발생하면 해당 클라이언트의 백그라운드 백필 트리거만 비활성화한 패치로 안전하게 되돌릴 수 있으며 기존 기록·로컬 이력·`outbox`는 보존된다.
 
 ## 출시 후 개선 판단
 
