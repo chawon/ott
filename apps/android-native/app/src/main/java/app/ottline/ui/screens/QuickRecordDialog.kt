@@ -106,6 +106,7 @@ import app.ottline.model.Occasion
 import app.ottline.model.PersonaKey
 import app.ottline.model.Place
 import app.ottline.model.Provider
+import app.ottline.model.RatingChangeIntent
 import app.ottline.model.SeasonOption
 import app.ottline.model.Title
 import app.ottline.model.TitleSearchItem
@@ -121,7 +122,6 @@ import app.ottline.ui.i18n.tr
 import app.ottline.ui.theme.LocalOttlinePalette
 import java.time.LocalDate
 import java.util.UUID
-import kotlin.math.abs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -252,6 +252,7 @@ fun QuickRecordDialog(
                     selectedOccasion = existingForTitle.occasion,
                     selectedPlatform = existingForTitle.ott ?: cur.selectedPlatform,
                     feelingScore = existingForTitle.rating,
+                    ratingIntent = RatingChangeIntent.UNCHANGED,
                     noteText = existingForTitle.note.orEmpty(),
                     spoiler = existingForTitle.spoiler,
                     selectedSeason = existingForTitle.seasonNumber,
@@ -439,6 +440,7 @@ fun QuickRecordDialog(
                         selectedOccasion = existingForTitle.occasion,
                         selectedPlatform = existingForTitle.ott ?: cur.selectedPlatform,
                         feelingScore = existingForTitle.rating,
+                        ratingIntent = RatingChangeIntent.UNCHANGED,
                         noteText = existingForTitle.note.orEmpty(),
                         spoiler = existingForTitle.spoiler,
                         selectedSeason = existingForTitle.seasonNumber,
@@ -456,6 +458,8 @@ fun QuickRecordDialog(
                         googleBooksSourceUrl = googleBooksUrl,
                         savedLog = null,
                         chosenStatus = null,
+                        feelingScore = null,
+                        ratingIntent = RatingChangeIntent.UNCHANGED,
                         statusMomentPreviewExpanded = true
                     )
                 }
@@ -470,6 +474,7 @@ fun QuickRecordDialog(
         return LogDraft(
             status = status,
             rating = state.feelingScore,
+            ratingIntent = state.ratingIntent,
             note = state.noteText.trim().takeIf { it.isNotEmpty() },
             spoiler = state.spoiler,
             ott = state.selectedPlatform.trim().takeIf { it.isNotEmpty() },
@@ -495,7 +500,9 @@ fun QuickRecordDialog(
                             stage = QuickRecordStage.SEARCH,
                             selectedTitle = null,
                             savedLog = null,
-                            chosenStatus = null
+                            chosenStatus = null,
+                            feelingScore = null,
+                            ratingIntent = RatingChangeIntent.UNCHANGED
                         )
                     }
                 }
@@ -1179,6 +1186,8 @@ fun QuickRecordDialog(
                                                                     chosenStatus = st,
                                                                     savedLog = saved,
                                                                     selectedTitle = saved.title,
+                                                                    feelingScore = saved.rating,
+                                                                    ratingIntent = RatingChangeIntent.UNCHANGED,
                                                                     stage = QuickRecordStage.SAVED
                                                                 )
                                                             }
@@ -1550,6 +1559,11 @@ fun QuickRecordDialog(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(vertical = 24.dp)
                                     ) {
+                                        val selectedBucket = RecordFeelings.resolveFeeling(
+                                            rating = draft.feelingScore,
+                                            isBook = isBook,
+                                            locale = locale
+                                        )?.value
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1563,7 +1577,7 @@ fun QuickRecordDialog(
                                                 ),
                                                 color = palette.ink
                                             )
-                                            if (draft.feelingScore != null && !RecordFeelings.isPresetScore(draft.feelingScore)) {
+                                            if (selectedBucket != null && !RecordFeelings.isPresetScore(draft.feelingScore)) {
                                                 Text(
                                                     text = tr("기존 기록 유지됨", "Legacy feeling kept"),
                                                     style = MaterialTheme.typography.labelSmall,
@@ -1571,11 +1585,6 @@ fun QuickRecordDialog(
                                                 )
                                             }
                                         }
-                                        val selectedBucket = RecordFeelings.resolveFeeling(
-                                            rating = draft.feelingScore,
-                                            isBook = isBook,
-                                            locale = locale
-                                        )?.value
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxWidth()
@@ -1584,11 +1593,21 @@ fun QuickRecordDialog(
                                                 val optionValue = score.toInt()
                                                 val label = RecordFeelings.feelingLabel(score, isBook, locale).orEmpty()
                                                 val selected = selectedBucket == optionValue
-                                                val isExactPreset = draft.feelingScore != null && abs(draft.feelingScore - score) < 0.01
+                                                val isExactPreset = draft.feelingScore != null && draft.feelingScore == score
                                                 Surface(
                                                     onClick = {
                                                         onUpdateDraft {
-                                                            it.copy(feelingScore = if (isExactPreset) null else score)
+                                                            if (isExactPreset) {
+                                                                it.copy(
+                                                                    feelingScore = null,
+                                                                    ratingIntent = RatingChangeIntent.CLEAR
+                                                                )
+                                                            } else {
+                                                                it.copy(
+                                                                    feelingScore = score,
+                                                                    ratingIntent = RatingChangeIntent.SET
+                                                                )
+                                                            }
                                                         }
                                                     },
                                                     shape = RoundedCornerShape(8.dp),
@@ -1628,9 +1647,16 @@ fun QuickRecordDialog(
                                                 }
                                             }
                                         }
-                                        if (draft.feelingScore != null) {
+                                        if (selectedBucket != null) {
                                             TextButton(
-                                                onClick = { onUpdateDraft { it.copy(feelingScore = null) } },
+                                                onClick = {
+                                                    onUpdateDraft {
+                                                        it.copy(
+                                                            feelingScore = null,
+                                                            ratingIntent = RatingChangeIntent.CLEAR
+                                                        )
+                                                    }
+                                                },
                                                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
                                             ) {
                                                 Text(
@@ -1833,7 +1859,12 @@ fun QuickRecordDialog(
                                                                 existingLogId = draft.savedLog?.id
                                                             )
                                                             onUpdateDraft {
-                                                                it.copy(savedLog = finalLog, selectedTitle = finalLog.title)
+                                                                it.copy(
+                                                                    savedLog = finalLog,
+                                                                    selectedTitle = finalLog.title,
+                                                                    feelingScore = finalLog.rating,
+                                                                    ratingIntent = RatingChangeIntent.UNCHANGED
+                                                                )
                                                             }
 
                                                             if (needCanonicalSync) {

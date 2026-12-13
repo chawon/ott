@@ -29,6 +29,7 @@ import app.ottline.data.remote.OttlineApiClient
 import app.ottline.domain.RecordDate
 import app.ottline.model.LogDraft
 import app.ottline.model.LogStatus
+import app.ottline.model.RatingChangeIntent
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -742,6 +743,7 @@ class ReminderQuickNoteReceiver : BroadcastReceiver() {
                     draft = LogDraft(
                         status = existingModel.status,
                         rating = existingModel.rating,
+                        ratingIntent = RatingChangeIntent.UNCHANGED,
                         note = combinedNote,
                         spoiler = existingModel.spoiler,
                         ott = existingModel.ott,

@@ -16,6 +16,8 @@ import app.ottline.model.WatchLog
 import app.ottline.model.YearEndShareCardPayload
 import app.ottline.model.YearEndShareMoment
 import app.ottline.model.YearEndSharePosterItem
+import app.ottline.ui.i18n.OttlineStrings
+import java.math.BigDecimal
 import java.net.URI
 import java.net.URLDecoder
 import java.time.Duration
@@ -180,7 +182,7 @@ object RecordDate {
 /**
  * Qualitative feeling mapping (`ratingDisplay` in `apps/web/lib/utils.ts` + `RecordParts.tsx` parity).
  * - Valid ratings are finite numbers in `(0.0, 5.0]`.
- * - Buckets: `>= 5` -> `5`, `>= 3` -> `3`, `< 3` -> `1` (legacy 2 / 4 / 4.5 select a display bucket while keeping their saved numeric score until edited).
+ * - Buckets: `>= 4.5` -> `5`, `>= 3.0` -> `3`, `< 3.0` -> `1` (legacy 2 / 4 / 4.5 select a display bucket while keeping their saved numeric score until edited).
  */
 object RecordFeelings {
     data class FeelingDisplay(
@@ -191,13 +193,13 @@ object RecordFeelings {
     val PRESET_SCORES = listOf(5.0, 3.0, 1.0)
 
     fun isPresetScore(rating: Double?): Boolean =
-        rating != null && PRESET_SCORES.any { kotlin.math.abs(it - rating) < 0.01 }
+        rating != null && rating.isFinite() && PRESET_SCORES.any { it == rating }
 
     fun resolveFeeling(rating: Double?, isBook: Boolean, locale: String): FeelingDisplay? {
         if (rating == null || !rating.isFinite() || rating <= 0.0 || rating > 5.0) return null
         val bucket = when {
-            rating >= 4.99 -> 5
-            rating >= 2.99 -> 3
+            rating >= 4.5 -> 5
+            rating >= 3.0 -> 3
             else -> 1
         }
         val label = when (bucket) {
@@ -1214,7 +1216,11 @@ object CsvExporter {
         val value = raw.orEmpty()
         if (value.isEmpty()) return ""
         val neutralized = if (value.first() in DANGEROUS_PREFIXES) "'$value" else value
-        val needsQuotes = neutralized.contains(',') || neutralized.contains('"') || neutralized.contains('\n') || neutralized.contains('\r')
+        val needsQuotes = neutralized.contains(',') ||
+            neutralized.contains('"') ||
+            neutralized.contains('\n') ||
+            neutralized.contains('\r') ||
+            neutralized.contains('\t')
         return if (needsQuotes) {
             "\"${neutralized.replace("\"", "\"\"")}\""
         } else {
@@ -1222,35 +1228,46 @@ object CsvExporter {
         }
     }
 
+    fun formatNumericRating(rating: Double?): String {
+        if (rating == null || !rating.isFinite() || rating <= 0.0 || rating > 5.0) return ""
+        return BigDecimal.valueOf(rating).stripTrailingZeros().toPlainString()
+    }
+
     fun buildCsv(logs: List<WatchLog>, locale: String): String {
-        val sb = StringBuilder()
-        sb.append('\uFEFF')
         val headers = if (locale == "en") {
-            listOf("Date", "Type", "Title", "Year", "Author/Creator", "Status", "Feeling", "Platform", "Place", "Occasion", "Season", "Episode", "Note")
+            listOf(
+                "Date", "Type", "Title", "Year", "Author/Creator", "Status",
+                "Feeling", "Platform", "Place", "Occasion", "Season", "Episode", "Note", "Rating"
+            )
         } else {
-            listOf("기록일", "유형", "제목", "연도", "저자/제작", "상태", "느낌", "플랫폼", "장소", "상황", "시즌", "회차", "메모")
+            listOf(
+                "기록일", "유형", "제목", "연도", "저자/제작", "상태",
+                "느낌", "플랫폼", "장소", "상황", "시즌", "회차", "메모", "평점"
+            )
         }
-        sb.appendLine(headers.joinToString(",") { sanitizeCell(it) })
+        val lines = ArrayList<String>(logs.size + 1)
+        lines.add(headers.joinToString(",") { sanitizeCell(it) })
         for (log in logs) {
             val isBook = log.title.type == TitleType.BOOK
-            val row = listOf(
-                RecordDate.recordDateInput(log.watchedAt),
-                log.title.type.wireValue,
+            val textCells = listOf(
+                RecordDate.recordDateInput(log.watchedAt.ifBlank { log.createdAt }),
+                OttlineStrings.titleTypeLabel(log.title.type, locale),
                 log.title.name,
                 log.title.year?.toString().orEmpty(),
                 log.title.author ?: log.title.directors?.joinToString(" / ").orEmpty(),
-                log.status.name,
+                OttlineStrings.statusLabel(log.status, log.title.type, locale),
                 RecordFeelings.feelingLabel(log.rating, isBook, locale).orEmpty(),
                 log.ott.orEmpty(),
-                log.place?.name.orEmpty(),
-                log.occasion?.name.orEmpty(),
+                log.place?.let { OttlineStrings.placeLabel(it, locale) }.orEmpty(),
+                log.occasion?.let { OttlineStrings.occasionLabel(it, locale) }.orEmpty(),
                 log.seasonNumber?.toString().orEmpty(),
                 log.episodeNumber?.toString().orEmpty(),
                 log.note.orEmpty()
             )
-            sb.appendLine(row.joinToString(",") { sanitizeCell(it) })
+            val numericRatingCell = formatNumericRating(log.rating)
+            lines.add((textCells.map { sanitizeCell(it) } + numericRatingCell).joinToString(","))
         }
-        return sb.toString()
+        return "\uFEFF" + lines.joinToString("\r\n")
     }
 }
 

@@ -298,10 +298,18 @@ data class UpdateUserProfileRequest(
 )
 
 @Serializable
+enum class RatingChangeIntent {
+    UNCHANGED,
+    SET,
+    CLEAR
+}
+
+@Serializable
 data class SyncLogUpsertPayload(
     val titleId: String,
     val status: LogStatus,
     val rating: Double? = null,
+    val clearRating: Boolean? = null,
     val note: String? = null,
     val ott: String? = null,
     val seasonNumber: Int? = null,
@@ -793,6 +801,7 @@ data class ShareResolveResponse(
 data class LogDraft(
     val status: LogStatus,
     val rating: Double? = null,
+    val ratingIntent: RatingChangeIntent = if (rating != null) RatingChangeIntent.SET else RatingChangeIntent.UNCHANGED,
     val note: String? = null,
     val ott: String? = null,
     val seasonNumber: Int? = null,
