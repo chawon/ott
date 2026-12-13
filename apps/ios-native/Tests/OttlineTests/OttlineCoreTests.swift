@@ -124,9 +124,13 @@ final class OttlineCoreTests: XCTestCase {
     func testDatabaseMonotonicOutboxRevisionPreventsRaceLoss() {
         let tempPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("test_db_\(UUID().uuidString).db").path
-        defer { try? FileManager.default.removeItem(atPath: tempPath) }
-
         let db = OttlineDatabase(path: tempPath)
+        defer {
+            db.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: tempPath + suffix)
+            }
+        }
         let rev1 = db.enqueueOutbox(entityType: "LOG", entityId: "log-1", op: "UPSERT", payloadJson: "{\"v\":1}")
         let rev2 = db.enqueueOutbox(entityType: "LOG", entityId: "log-1", op: "UPSERT", payloadJson: "{\"v\":2}")
         XCTAssertGreaterThan(rev2, rev1)
@@ -245,6 +249,7 @@ final class OttlineCoreTests: XCTestCase {
             keychainService: "app.ottline.test.\(UUID().uuidString)"
         )
         let v2Db = OttlineDatabase(path: v2DbPath)
+        defer { v2Db.close() }
 
         let fakeLegacyKeychain: [String: String] = [
             "ottline.native.userId": "legacy-user-999",
@@ -454,7 +459,6 @@ final class OttlineCoreTests: XCTestCase {
         let dbPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("test_dedup_\(UUID().uuidString).db")
             .path
-        defer { try? FileManager.default.removeItem(atPath: dbPath) }
 
         let suiteName = "ottline.test.dedup.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -466,6 +470,12 @@ final class OttlineCoreTests: XCTestCase {
             keychainService: "app.ottline.test.dedup.\(UUID().uuidString)"
         )
         let db = OttlineDatabase(path: dbPath)
+        defer {
+            db.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: dbPath + suffix)
+            }
+        }
         let api = OttlineApiClient(prefs: prefs)
         let repo = OttlineRepository(db: db, prefs: prefs, api: api)
 
@@ -569,7 +579,9 @@ final class OttlineCoreTests: XCTestCase {
             note: "서버 정규화 완료",
             watchedAt: "2026-11-13T03:00:00Z"
         ))
+        db.close()
         let reopenedDb = OttlineDatabase(path: dbPath)
+        defer { reopenedDb.close() }
         let cleaned = reopenedDb.getHistoryForLog("canonical-log-uuid")
         XCTAssertEqual(cleaned.filter { $0.id == "dup-client" }.count, 0)
         XCTAssertEqual(cleaned.filter { $0.id == "dup-server" }.count, 1)
@@ -744,6 +756,12 @@ final class OttlineCoreTests: XCTestCase {
             .appendingPathComponent("test_share_drain_\(UUID().uuidString).db")
             .path
         let drainDb = OttlineDatabase(path: dbPath2)
+        defer {
+            drainDb.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: dbPath2 + suffix)
+            }
+        }
         let drainRepo = OttlineRepository(db: drainDb, prefs: prefs, api: OttlineApiClient(prefs: prefs))
         let drainedCount = await drainRepo.drainSharedExtensionQueue()
         XCTAssertEqual(drainedCount, 1)
@@ -1435,7 +1453,6 @@ final class OttlineCoreTests: XCTestCase {
         let tempDbPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("test_delete_\(UUID().uuidString).db")
             .path
-        defer { try? FileManager.default.removeItem(atPath: tempDbPath) }
 
         let prefs = AppPreferences(
             defaults: defaults,
@@ -1445,8 +1462,15 @@ final class OttlineCoreTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DeleteMockProtocol.self]
         let mockSession = URLSession(configuration: config)
+        let deleteDb = OttlineDatabase(path: tempDbPath)
+        defer {
+            deleteDb.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: tempDbPath + suffix)
+            }
+        }
         let repo = OttlineRepository(
-            db: OttlineDatabase(path: tempDbPath),
+            db: deleteDb,
             prefs: prefs,
             api: OttlineApiClient(prefs: prefs, session: mockSession)
         )
@@ -2227,6 +2251,7 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
     nonisolated(unsafe) static var profilePairingCode: String? = "ORIGCODE"
     nonisolated(unsafe) static var pullTitlesJson = "[]"
     nonisolated(unsafe) static var pullLogsJson = "[]"
+    nonisolated(unsafe) static var onFirstPushAttempt: (() -> Void)?
 
     static var seen: [Seen] { lock.withLock { _seen } }
 
@@ -2243,6 +2268,7 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
         profilePairingCode = "ORIGCODE"
         pullTitlesJson = "[]"
         pullLogsJson = "[]"
+        onFirstPushAttempt = nil
     }
 
     static func requests(_ method: String, _ path: String) -> [Seen] {
@@ -2282,7 +2308,17 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
             ))
         }
 
-        if Self.offline {
+        let isOffline = Self.offline
+        if method == "POST", url.path == "/api/sync/push" {
+            let hook: (() -> Void)? = Self.lock.withLock {
+                let h = Self.onFirstPushAttempt
+                Self.onFirstPushAttempt = nil
+                return h
+            }
+            hook?()
+        }
+
+        if isOffline {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
@@ -2343,12 +2379,27 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
 }
 
 /// One app install: its own settings + SQLite file, sharing the device's keychain vault.
-fileprivate struct RecoveryInstall {
+fileprivate final class RecoveryInstall {
     let suiteName: String
     let defaults: UserDefaults
     let dbPath: String
     let vault: InMemoryRecoveryVaultStore
     let keychainService: String
+    private var openedDatabases: [OttlineDatabase] = []
+
+    init(
+        suiteName: String,
+        defaults: UserDefaults,
+        dbPath: String,
+        vault: InMemoryRecoveryVaultStore,
+        keychainService: String
+    ) {
+        self.suiteName = suiteName
+        self.defaults = defaults
+        self.dbPath = dbPath
+        self.vault = vault
+        self.keychainService = keychainService
+    }
 
     static func fresh(vault: InMemoryRecoveryVaultStore) -> RecoveryInstall {
         let suite = "ottline.test.recovery.\(UUID().uuidString)"
@@ -2372,13 +2423,21 @@ fileprivate struct RecoveryInstall {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RecoveryMockURLProtocol.self]
         let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
-        let repo = OttlineRepository(db: OttlineDatabase(path: dbPath), prefs: prefs, api: api)
+        let db = OttlineDatabase(path: dbPath)
+        openedDatabases.append(db)
+        let repo = OttlineRepository(db: db, prefs: prefs, api: api)
         return (repo, prefs)
     }
 
     func cleanUp() {
+        for db in openedDatabases {
+            db.close()
+        }
+        openedDatabases.removeAll()
         defaults.removePersistentDomain(forName: suiteName)
-        try? FileManager.default.removeItem(atPath: dbPath)
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: dbPath + suffix)
+        }
     }
 }
 
@@ -2801,6 +2860,7 @@ extension OttlineCoreTests {
         defer { copied.cleanUp() }
         do {
             let copiedDb = OttlineDatabase(path: copied.dbPath)
+            defer { copiedDb.close() }
             let keepTitle = recoveryTitle("t-keep")
             let unsentTitle = recoveryTitle("t-unsent")
             copiedDb.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:05:00Z")
@@ -2872,6 +2932,7 @@ extension OttlineCoreTests {
 
         let seedDb: (String) -> Void = { path in
             let db = OttlineDatabase(path: path)
+            defer { db.close() }
             let keepTitle = self.recoveryTitle("t-def-keep")
             let unsentTitle = self.recoveryTitle("t-def-unsent")
             db.upsertTitle(keepTitle, updatedAt: "2026-12-06T09:00:00Z")
@@ -3304,5 +3365,81 @@ extension OttlineCoreTests {
         let dev2Log = try XCTUnwrap(dev2Repo.db.getWatchLogById(logId)?.log)
         XCTAssertNil(dev2Log.rating)
         XCTAssertNil(RecordFeelings.resolveFeeling(rating: dev2Log.rating, isBook: false, locale: "ko"))
+    }
+
+    func testSyncOutboxCoalescesRetryRequestedDuringInFlightOfflineFailure() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore()
+
+        let original = RecoveryInstall.fresh(vault: vault)
+        defer { original.cleanUp() }
+        let (_, originalPrefs) = original.launch()
+        originalPrefs.saveAuth(userId: "u-orig", deviceId: "d-orig", pairingCode: "ORIGCODE")
+
+        // Same-device reinstall launching offline with an in-flight push failure
+        RecoveryMockURLProtocol.offline = true
+        let reinstall = RecoveryInstall.fresh(vault: vault)
+        defer { reinstall.cleanUp() }
+        let (repo, prefs) = reinstall.launch()
+        XCTAssertTrue(prefs.snapshot.pendingFullPull)
+
+        let enteredOfflinePush = DispatchSemaphore(value: 0)
+        let releaseOfflinePush = DispatchSemaphore(value: 0)
+        defer {
+            RecoveryMockURLProtocol.onFirstPushAttempt = nil
+            releaseOfflinePush.signal()
+        }
+        RecoveryMockURLProtocol.onFirstPushAttempt = {
+            enteredOfflinePush.signal()
+            _ = releaseOfflinePush.wait(timeout: .now() + 5)
+        }
+
+        // Offline edit starts `triggerSyncAsync()` -> `syncOutbox()` while push is held in flight
+        _ = await repo.saveLogForTitle(
+            candidateTitle: recoveryTitle("t-race"),
+            draft: LogDraft(status: .done, watchedAt: "2026-12-06T09:00:00Z"),
+            existingLogId: "log-race"
+        )
+
+        let entered = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: enteredOfflinePush.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        XCTAssertTrue(entered)
+
+        // Restore connectivity and invoke `syncOutbox()` while the offline run is still in flight
+        RecoveryMockURLProtocol.offline = false
+        let onlineTask = Task { await repo.syncOutbox() }
+        var attempts = 0
+        while !repo.hasPendingSyncRetryForTesting && attempts < 200 {
+            attempts += 1
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(repo.hasPendingSyncRetryForTesting)
+
+        // Let the offline attempt fail into `catch`: queued retry must NOT be dropped and waiter receives `true`
+        releaseOfflinePush.signal()
+        let ok = await onlineTask.value
+        XCTAssertTrue(ok)
+        let pushes = RecoveryMockURLProtocol.requests("POST", "/api/sync/push")
+        XCTAssertEqual(pushes.count, 2)
+        let push = try XCTUnwrap(pushes.last)
+        XCTAssertEqual(push.headers["X-User-Id"], "u-orig")
+        XCTAssertEqual(push.headers["X-Device-Id"], "d-orig")
+        let pulls = RecoveryMockURLProtocol.requests("GET", "/api/sync/pull")
+        XCTAssertEqual(pulls.count, 1)
+        let pull = try XCTUnwrap(pulls.last)
+        XCTAssertFalse(pull.query?.contains("since=") ?? false)
+        XCTAssertFalse(prefs.snapshot.pendingFullPull)
+        XCTAssertEqual(prefs.snapshot.lastSyncSince, "2026-12-06T10:00:00Z")
+        XCTAssertEqual(repo.outboxCount, 0)
+        XCTAssertTrue(RecoveryMockURLProtocol.requests("POST", "/api/auth/register").isEmpty)
+
+        // Standalone offline failure with no queued retry must fail immediately without endless retrying
+        RecoveryMockURLProtocol.offline = true
+        let standaloneOffline = await repo.syncOutbox()
+        XCTAssertFalse(standaloneOffline)
+        XCTAssertEqual(repo.syncState.status, .failed)
     }
 }

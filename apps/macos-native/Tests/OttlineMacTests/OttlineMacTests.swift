@@ -4,6 +4,8 @@ import XCTest
 @testable import OttlineMacApp
 
 final class OttlineMacTests: XCTestCase {
+    private var macOpenDbsByPath: [String: [OttlineDatabase]] = [:]
+
     func testMacCorePlatformPathsPreferencesAndShareDrain() async throws {
         XCTAssertNotNil(NSImage(named: "menubar_icon"))
         let suiteName = "ottline.mac.test.\(UUID().uuidString)"
@@ -41,7 +43,14 @@ final class OttlineMacTests: XCTestCase {
         let tempDbPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("mac_test_\(UUID().uuidString).db")
             .path
-        let repo = OttlineRepository(db: OttlineDatabase(path: tempDbPath), prefs: prefs, api: OttlineApiClient(prefs: prefs))
+        let tempDb = OttlineDatabase(path: tempDbPath)
+        defer {
+            tempDb.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: tempDbPath + suffix)
+            }
+        }
+        let repo = OttlineRepository(db: tempDb, prefs: prefs, api: OttlineApiClient(prefs: prefs))
         let count = await repo.drainSharedExtensionQueue()
         XCTAssertEqual(count, 1)
         XCTAssertEqual(repo.logs.first?.id, "mac-shared-1")
@@ -192,7 +201,6 @@ final class OttlineMacTests: XCTestCase {
         let tempDbPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("mac_handoff_\(UUID().uuidString).db")
             .path
-        defer { try? FileManager.default.removeItem(atPath: tempDbPath) }
 
         HandoffMockProtocol.seenClientPlatforms = []
         HandoffMockProtocol.seenPaths = []
@@ -200,8 +208,15 @@ final class OttlineMacTests: XCTestCase {
         config.protocolClasses = [HandoffMockProtocol.self]
         let mockSession = URLSession(configuration: config)
 
+        let handoffDb = OttlineDatabase(path: tempDbPath)
+        defer {
+            handoffDb.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: tempDbPath + suffix)
+            }
+        }
         let repo = OttlineRepository(
-            db: OttlineDatabase(path: tempDbPath),
+            db: handoffDb,
             prefs: prefs,
             api: OttlineApiClient(prefs: prefs, session: mockSession)
         )
@@ -419,13 +434,19 @@ final class OttlineMacTests: XCTestCase {
         let tempDbPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("mac_del_\(UUID().uuidString).db")
             .path
-        defer { try? FileManager.default.removeItem(atPath: tempDbPath) }
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MacDeleteMockProtocol.self]
         let mockSession = URLSession(configuration: config)
+        let delDb = OttlineDatabase(path: tempDbPath)
+        defer {
+            delDb.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: tempDbPath + suffix)
+            }
+        }
         let repo = OttlineRepository(
-            db: OttlineDatabase(path: tempDbPath),
+            db: delDb,
             prefs: prefs,
             api: OttlineApiClient(prefs: prefs, session: mockSession)
         )
@@ -690,6 +711,7 @@ extension OttlineMacTests {
         seed(defaults)
         let resolvedDbPath = dbPath ?? FileManager.default.temporaryDirectory.appendingPathComponent("mac_recovery_\(UUID().uuidString).db").path
         let db = OttlineDatabase(path: resolvedDbPath)
+        macOpenDbsByPath[resolvedDbPath, default: []].append(db)
         seedDb(db)
         let prefs = AppPreferences(
             defaults: defaults,
@@ -702,9 +724,13 @@ extension OttlineMacTests {
         config.protocolClasses = [protocolClass]
         let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
         let repo = OttlineRepository(db: db, prefs: prefs, api: api)
-        return (repo, prefs, suite, resolvedDbPath, {
+        return (repo, prefs, suite, resolvedDbPath, { [weak self] in
+            self?.macOpenDbsByPath[resolvedDbPath]?.forEach { $0.close() }
+            self?.macOpenDbsByPath.removeValue(forKey: resolvedDbPath)
             defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(atPath: resolvedDbPath)
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: resolvedDbPath + suffix)
+            }
         })
     }
 

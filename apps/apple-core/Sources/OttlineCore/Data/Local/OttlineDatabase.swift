@@ -58,10 +58,17 @@ public final class OttlineDatabase: @unchecked Sendable {
         openAndMigrate()
     }
 
-    deinit {
-        if let db {
-            sqlite3_close(db)
+    public func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let handle = db {
+            sqlite3_close_v2(handle)
+            db = nil
         }
+    }
+
+    deinit {
+        close()
     }
 
     private func openAndMigrate() {
