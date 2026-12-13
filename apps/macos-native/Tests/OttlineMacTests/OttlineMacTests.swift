@@ -1092,4 +1092,86 @@ extension OttlineMacTests {
             XCTAssertGreaterThan(png?.count ?? 0, 1000)
         }
     }
+
+    @MainActor
+    func testMacFeelingBoundariesClearSyncAnd11ColumnCsv() async throws {
+        // 1. Unified 4.5 / 3.0 read boundaries + fallback share card rendering
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.5, isBook: false, locale: "ko")?.label, "최고예요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.49, isBook: false, locale: "ko")?.label, "볼만해요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 3.0, isBook: true, locale: "en")?.label, "Not bad")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 2.99, isBook: true, locale: "en")?.label, "Disappointing")
+        XCTAssertNil(RecordFeelings.resolveFeeling(rating: 0.0, isBook: false, locale: "ko"))
+        XCTAssertNil(RecordFeelings.resolveFeeling(rating: 5.01, isBook: false, locale: "ko"))
+
+        let macLog = WatchLog(
+            id: "mac-feel-1",
+            title: Title(id: "t-mac-feel", provider: .tmdb, providerId: "tm-f", type: .movie, name: "=Mac Formula", year: 2025),
+            status: .done,
+            rating: 4.5,
+            note: "+good movie",
+            ott: "Netflix",
+            watchedAt: "2026-12-09T12:00:00Z",
+            place: .theater,
+            occasion: .friend
+        )
+        let cardImg = MacImageExportHelper.renderFallbackShareCard(log: macLog, ratioKey: "4:5", locale: "ko")
+        XCTAssertEqual(Int(cardImg.size.width), 1080)
+        XCTAssertEqual(Int(cardImg.size.height), 1350)
+
+        // 2. KO/EN 11-column CSV export contract on Mac
+        let koCsv = CsvExporter.buildCsv([macLog], locale: "ko")
+        XCTAssertTrue(koCsv.hasPrefix("\u{FEFF}제목,유형,연도,상태,평점,플랫폼,장소,상황,메모,기록일,느낌\r\n"))
+        XCTAssertTrue(koCsv.contains("'=Mac Formula,영화,2025,봤어요,4.5,Netflix,극장,친구,'+good movie,2026-12-09,최고예요"))
+
+        let enCsv = CsvExporter.buildCsv([macLog], locale: "en")
+        XCTAssertTrue(enCsv.hasPrefix("\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note,Date,Feeling\r\n"))
+        XCTAssertTrue(enCsv.contains("'=Mac Formula,Movie,2025,Watched,4.5,Netflix,Theater,Friends,'+good movie,2026-12-09,Excellent"))
+
+        // 3. Offline clearRating + follow-up `.preserveExisting` edit + quick-done preservation
+        MacRecoveryMockProtocol.reset(pairUserId: "u-mac-feel", pairDeviceId: "d-mac-feel")
+        MacRecoveryMockProtocol.offline = true
+        let vault = InMemoryRecoveryVaultStore(
+            deviceLocal: DeviceLocalVaultPayload(userId: "u-mac-feel", deviceId: "d-mac-feel", pairingCode: "MACCODE1")
+        )
+        let install = launchMacInstall(vault: vault, protocolClass: MacRecoveryMockProtocol.self)
+        defer { install.cleanUp() }
+
+        _ = await install.repo.saveLogForTitle(
+            candidateTitle: macLog.title,
+            draft: LogDraft(status: .done, rating: 4.5, note: "seeded 4.5", watchedAt: "2026-12-09T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: macLog.id
+        )
+        // Simulate quick menu-bar Done action with `.preserveExisting`: keeps raw 4.5 untouched
+        _ = await install.repo.saveLogForTitle(
+            candidateTitle: macLog.title,
+            draft: LogDraft(status: .done, rating: 4.5, note: "quick done", watchedAt: "2026-12-09T12:00:00Z", ratingIntent: .preserveExisting),
+            existingLogId: macLog.id
+        )
+        XCTAssertEqual(install.repo.db.getWatchLogById(macLog.id)?.log.rating, 4.5)
+
+        // Offline explicit clear + follow-up `.preserveExisting` note edit keeps `clearRating: true`
+        _ = await install.repo.saveLogForTitle(
+            candidateTitle: macLog.title,
+            draft: LogDraft(status: .done, rating: nil, note: "cleared", watchedAt: "2026-12-09T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: macLog.id
+        )
+        _ = await install.repo.saveLogForTitle(
+            candidateTitle: macLog.title,
+            draft: LogDraft(status: .done, rating: nil, note: "follow-up note", watchedAt: "2026-12-09T12:00:00Z", ratingIntent: .preserveExisting),
+            existingLogId: macLog.id
+        )
+        let outboxRow = try XCTUnwrap(install.repo.db.getOutboxById("LOG:\(macLog.id)"))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(outboxRow.payloadJson.utf8)) as? [String: Any])
+        let payload = try XCTUnwrap(json["payload"] as? [String: Any])
+        XCTAssertNil(payload["rating"])
+        XCTAssertEqual(payload["clearRating"] as? Bool, true)
+
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        MacRecoveryMockProtocol.offline = false
+        let synced = await install.repo.syncOutbox()
+        XCTAssertTrue(synced)
+        let push = try XCTUnwrap(MacRecoveryMockProtocol.recorded.last { $0.path == "/api/sync/push" })
+        XCTAssertTrue(push.body.contains(#""clearRating":true"#))
+        XCTAssertFalse(push.body.contains(#""rating":"#))
+    }
 }

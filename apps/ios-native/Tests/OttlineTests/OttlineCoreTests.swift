@@ -10,26 +10,41 @@ final class OttlineCoreTests: XCTestCase {
     // MARK: - 1. 3-Level Feeling System (`RecordFeelings`)
 
     func testRecordFeelingsMapping() {
+        // Unified read display boundary (#263): exact 4.5 and 3.0 in 0.0 < r <= 5.0
         XCTAssertNil(RecordFeelings.ratingToFeelingValue(nil))
-        XCTAssertEqual(RecordFeelings.ratingToFeelingValue(2.0), 1)
-        XCTAssertEqual(RecordFeelings.ratingToFeelingValue(3.5), 2)
-        XCTAssertEqual(RecordFeelings.ratingToFeelingValue(5.0), 3)
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(.nan))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(.infinity))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(-.infinity))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(-1.0))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(0.0))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(5.01))
+        XCTAssertNil(RecordFeelings.ratingToFeelingValue(6.0))
 
-        let videoGood = RecordFeelings.resolveFeeling(rating: 5.0, isBook: false, locale: "ko")
-        XCTAssertEqual(videoGood?.value, 3)
-        XCTAssertEqual(videoGood?.label, "최고예요")
+        for lower in [0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 2.9, 2.99] {
+            XCTAssertEqual(RecordFeelings.ratingToFeelingValue(lower), 1, "Expected 1 for \(lower)")
+        }
+        for mid in [3.0, 3.5, 4.0, 4.4, 4.49] {
+            XCTAssertEqual(RecordFeelings.ratingToFeelingValue(mid), 2, "Expected 2 for \(mid)")
+        }
+        for top in [4.5, 4.8, 5.0] {
+            XCTAssertEqual(RecordFeelings.ratingToFeelingValue(top), 3, "Expected 3 for \(top)")
+        }
 
-        let videoOkay = RecordFeelings.resolveFeeling(rating: 3.5, isBook: false, locale: "ko")
-        XCTAssertEqual(videoOkay?.value, 2)
-        XCTAssertEqual(videoOkay?.label, "볼만해요")
+        // Write scores standardized to 5.0 / 3.0 / 1.0
+        XCTAssertEqual(RecordFeelings.options(isBook: false, locale: "ko").map(\.score), [5.0, 3.0, 1.0])
+        XCTAssertEqual(RecordFeelings.options(isBook: true, locale: "en").map(\.score), [5.0, 3.0, 1.0])
 
-        let bookOkayKo = RecordFeelings.resolveFeeling(rating: 3.5, isBook: true, locale: "ko")
-        XCTAssertEqual(bookOkayKo?.value, 2)
-        XCTAssertEqual(bookOkayKo?.label, "무난해요")
-
-        let bookFeelingEn = RecordFeelings.resolveFeeling(rating: 3.5, isBook: true, locale: "en")
-        XCTAssertEqual(bookFeelingEn?.value, 2)
-        XCTAssertEqual(bookFeelingEn?.label, "Not bad")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.5, isBook: false, locale: "ko")?.label, "최고예요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.5, isBook: false, locale: "en")?.label, "Excellent")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.5, isBook: true, locale: "ko")?.label, "인생책")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.5, isBook: true, locale: "en")?.label, "Life-changing")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.49, isBook: false, locale: "ko")?.label, "볼만해요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 4.49, isBook: true, locale: "en")?.label, "Not bad")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 3.0, isBook: true, locale: "ko")?.label, "무난해요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 2.99, isBook: false, locale: "ko")?.label, "아쉬워요")
+        XCTAssertEqual(RecordFeelings.resolveFeeling(rating: 1.5, isBook: true, locale: "en")?.label, "Disappointing")
+        XCTAssertNil(RecordFeelings.resolveFeeling(rating: 0.0, isBook: false, locale: "ko"))
+        XCTAssertNil(RecordFeelings.resolveFeeling(rating: 5.01, isBook: true, locale: "en"))
     }
 
     // MARK: - 2. KST Date & Month Formatting (`RecordDate`)
@@ -94,14 +109,14 @@ final class OttlineCoreTests: XCTestCase {
             watchedAt: "2026-08-18T12:00:00Z"
         )
         let csvKo = CsvExporter.buildCsv([log], locale: "ko")
-        XCTAssertTrue(csvKo.hasPrefix("\u{FEFF}제목,유형,연도,상태,평점,시청처,장소,상황,메모"))
+        XCTAssertTrue(csvKo.hasPrefix("\u{FEFF}제목,유형,연도,상태,평점,플랫폼,장소,상황,메모,기록일,느낌"))
         XCTAssertTrue(csvKo.contains("\"듄, 파트 2\""))
         XCTAssertTrue(csvKo.contains("\"극장 사운드가 \"\"압도적\"\"이었어요\""))
-        XCTAssertTrue(csvKo.contains("최고예요"))
+        XCTAssertTrue(csvKo.contains(",5,,,,\"극장 사운드가 \"\"압도적\"\"이었어요\",2026-08-18,최고예요"))
 
         let csvEn = CsvExporter.buildCsv([log], locale: "en")
-        XCTAssertTrue(csvEn.hasPrefix("\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note"))
-        XCTAssertTrue(csvEn.contains("Excellent"))
+        XCTAssertTrue(csvEn.hasPrefix("\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note,Date,Feeling"))
+        XCTAssertTrue(csvEn.contains(",5,,,,\"극장 사운드가 \"\"압도적\"\"이었어요\",2026-08-18,Excellent"))
     }
 
     // MARK: - 5. OttlineDatabase & Monotonic Outbox Revision Check
@@ -2210,6 +2225,8 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
     nonisolated(unsafe) static var revokedDeviceIds: Set<String> = []
     nonisolated(unsafe) static var devicesCount = 1
     nonisolated(unsafe) static var profilePairingCode: String? = "ORIGCODE"
+    nonisolated(unsafe) static var pullTitlesJson = "[]"
+    nonisolated(unsafe) static var pullLogsJson = "[]"
 
     static var seen: [Seen] { lock.withLock { _seen } }
 
@@ -2224,6 +2241,8 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
         revokedDeviceIds = []
         devicesCount = 1
         profilePairingCode = "ORIGCODE"
+        pullTitlesJson = "[]"
+        pullLogsJson = "[]"
     }
 
     static func requests(_ method: String, _ path: String) -> [Seen] {
@@ -2300,7 +2319,7 @@ fileprivate final class RecoveryMockURLProtocol: URLProtocol {
                 ]
                 body = String(data: (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
             case ("GET", "/api/sync/pull"):
-                body = #"{"serverTime":"\#(Self.pullServerTime)","changes":{"logs":[],"titles":[]}}"#
+                body = #"{"serverTime":"\#(Self.pullServerTime)","changes":{"logs":\#(Self.pullLogsJson),"titles":\#(Self.pullTitlesJson)}}"#
             case ("GET", "/api/auth/profile"):
                 let code = Self.profilePairingCode.map { "\"\($0)\"" } ?? "null"
                 body = #"{"userId":"u-orig","pairingCode":\#(code)}"#
@@ -3087,10 +3106,203 @@ extension OttlineCoreTests {
             XCTAssertGreaterThan(img.pngData()?.count ?? 0, 1000)
         }
 
-        // #263 boundary: CsvExporter header & structure remain untouched by #266
+        // 11-column Apple CSV contract (#263/#277): preserves A..I, adds Date (J) and Feeling (K)
         let koCsv = CsvExporter.buildCsv([], locale: "ko")
         let enCsv = CsvExporter.buildCsv([], locale: "en")
-        XCTAssertEqual(koCsv, "\u{FEFF}제목,유형,연도,상태,평점,시청처,장소,상황,메모")
-        XCTAssertEqual(enCsv, "\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note")
+        XCTAssertEqual(koCsv, "\u{FEFF}제목,유형,연도,상태,평점,플랫폼,장소,상황,메모,기록일,느낌")
+        XCTAssertEqual(enCsv, "\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note,Date,Feeling")
+    }
+
+    func testCsvExportContractColumnsNumericRatingAndFormulaInjection() async {
+        // Check A..K columns, numeric E column, KO/EN feeling K column, and 6-char formula defense
+        let logs: [WatchLog] = [
+            WatchLog(
+                id: "c1",
+                title: Title(id: "t1", type: .movie, name: "=SUM(1,2)", year: 2024),
+                status: .done,
+                rating: 4.5,
+                note: "+plus note",
+                ott: "@netflix",
+                watchedAt: "2026-12-08T12:00:00Z",
+                place: .home,
+                occasion: .alone
+            ),
+            WatchLog(
+                id: "c2",
+                title: Title(id: "t2", type: .book, name: "-minus book", year: 2023),
+                status: .done,
+                rating: 4.49,
+                note: "\tlead tab",
+                ott: "\r\ncarriage",
+                watchedAt: "2026-12-07T03:00:00Z"
+            ),
+            WatchLog(
+                id: "c3",
+                title: Title(id: "t3", type: .series, name: "Normal Series"),
+                status: .done,
+                rating: 5.01,
+                note: "out of range rating stays blank",
+                watchedAt: "invalid-date"
+            )
+        ]
+
+        let koCsv = CsvExporter.buildCsv(logs, locale: "ko")
+        XCTAssertTrue(koCsv.hasPrefix("\u{FEFF}제목,유형,연도,상태,평점,플랫폼,장소,상황,메모,기록일,느낌\r\n"))
+        XCTAssertFalse(koCsv.contains("'\(4.5)"))
+        // Row 1: movie 4.5 -> E=4.5, K=최고예요, formula defense on Title/Platform/Note
+        XCTAssertTrue(koCsv.contains("\"'=SUM(1,2)\",영화,2024,봤어요,4.5,'@netflix,집,혼자,'+plus note,2026-12-08,최고예요"))
+        // Row 2: book 4.49 -> E=4.49, K=무난해요, tab and CRLF quoted + guarded
+        XCTAssertTrue(koCsv.contains("'-minus book,책,2023,읽었어요,4.49,\"'\r\ncarriage\",,,\"'\tlead tab\",2026-12-07,무난해요"))
+        // Row 3: rating 5.01 -> E="", K="", invalid watchedAt -> J=""
+        XCTAssertTrue(koCsv.contains("Normal Series,시리즈,,봤어요,,,,,out of range rating stays blank,,"))
+
+        let enCsv = CsvExporter.buildCsv(logs, locale: "en")
+        XCTAssertTrue(enCsv.hasPrefix("\u{FEFF}Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note,Date,Feeling\r\n"))
+        XCTAssertTrue(enCsv.contains("\"'=SUM(1,2)\",Movie,2024,Watched,4.5,'@netflix,Home,Alone,'+plus note,2026-12-08,Excellent"))
+        XCTAssertTrue(enCsv.contains("'-minus book,Book,2023,Read,4.49,\"'\r\ncarriage\",,,\"'\tlead tab\",2026-12-07,Not bad"))
+
+        // Share card renders with 4.5 rating in both locales without crashing
+        for loc in ["ko", "en"] {
+            let shareImg = await CardExporter.renderShareCardImage(log: logs[0], ratio: .feed4x5, locale: loc)
+            XCTAssertEqual(Int(shareImg.size.width), 1080)
+            XCTAssertEqual(Int(shareImg.size.height), 1350)
+        }
+    }
+
+    func testFeelingClearAndPreserveSyncContractOfflineChainedEditsAndPull() async throws {
+        RecoveryMockURLProtocol.reset()
+        let vault = InMemoryRecoveryVaultStore()
+        let install = RecoveryInstall.fresh(vault: vault)
+        defer { install.cleanUp() }
+        let (repo, prefs) = install.launch()
+        prefs.saveAuth(userId: "u-orig", deviceId: "d-dev-1", pairingCode: "ORIGCODE")
+
+        let title = Title(id: "t-feel-1", provider: .tmdb, providerId: "tm-feel", type: .movie, name: "Feelings Sync Movie")
+        let logId = "log-feel-1"
+
+        // 1. Seed existing 4.5 rating (legacy score preserved cleanly)
+        _ = await repo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: 4.5, note: "initial note", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: logId
+        )
+        await settle(0.3)
+        _ = await repo.syncOutbox()
+        XCTAssertEqual(repo.outboxCount, 0)
+
+        // 2. Offline memo-only edit with `.preserveExisting` keeps 4.5 and omits rating & clearRating from outbox
+        RecoveryMockURLProtocol.offline = true
+        _ = await repo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: 4.5, note: "note without touching feeling", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .preserveExisting),
+            existingLogId: logId
+        )
+        let preserveRow = try XCTUnwrap(repo.db.getOutboxById("LOG:\(logId)"))
+        let preserveJson = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(preserveRow.payloadJson.utf8)) as? [String: Any])
+        let preservePayload = try XCTUnwrap(preserveJson["payload"] as? [String: Any])
+        XCTAssertNil(preservePayload["rating"])
+        XCTAssertNil(preservePayload["clearRating"])
+        XCTAssertEqual(repo.db.getWatchLogById(logId)?.log.rating, 4.5)
+        let prevUpdatedMs = RecordDate.parseInstantMillis(preserveRow.updatedAt)
+
+        // 3. Offline explicit clear emits `clearRating: true`, omits `rating`, updates local record & history to nil
+        _ = await repo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: nil, note: "cleared feeling offline", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: logId
+        )
+        let clearedLogRow = try XCTUnwrap(repo.db.getWatchLogById(logId))
+        XCTAssertNil(clearedLogRow.log.rating)
+        let latestHistAfterClear = try XCTUnwrap(repo.db.getHistoryForLog(logId).first)
+        XCTAssertNil(latestHistAfterClear.rating)
+
+        let clearRow = try XCTUnwrap(repo.db.getOutboxById("LOG:\(logId)"))
+        XCTAssertGreaterThan(RecordDate.parseInstantMillis(clearRow.updatedAt), prevUpdatedMs)
+        let clearJson = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(clearRow.payloadJson.utf8)) as? [String: Any])
+        let clearPayload = try XCTUnwrap(clearJson["payload"] as? [String: Any])
+        XCTAssertNil(clearPayload["rating"])
+        XCTAssertEqual(clearPayload["clearRating"] as? Bool, true)
+
+        // 4. Follow-up offline non-feeling edit (`.preserveExisting`) preserves `clearRating: true` & advances updatedAt
+        _ = await repo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: nil, note: "edited note while still offline", watchedAt: "2026-12-07T12:00:00Z", place: .home, ratingIntent: .preserveExisting),
+            existingLogId: logId
+        )
+        let chainedRow = try XCTUnwrap(repo.db.getOutboxById("LOG:\(logId)"))
+        XCTAssertGreaterThan(RecordDate.parseInstantMillis(chainedRow.updatedAt), RecordDate.parseInstantMillis(clearRow.updatedAt))
+        let chainedJson = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(chainedRow.payloadJson.utf8)) as? [String: Any])
+        let chainedPayload = try XCTUnwrap(chainedJson["payload"] as? [String: Any])
+        XCTAssertNil(chainedPayload["rating"])
+        XCTAssertEqual(chainedPayload["clearRating"] as? Bool, true)
+        XCTAssertEqual(chainedPayload["note"] as? String, "edited note while still offline")
+        XCTAssertNil(repo.db.getWatchLogById(logId)?.log.rating)
+
+        // 5. Cold relaunch preserves pending clearRating and pushes it when online
+        await settle(0.3)
+        let (relaunchRepo, _) = install.launch()
+        RecoveryMockURLProtocol.offline = false
+        let pushedClear = await relaunchRepo.syncOutbox()
+        XCTAssertTrue(pushedClear)
+        XCTAssertEqual(relaunchRepo.outboxCount, 0)
+        let pushReq = try XCTUnwrap(RecoveryMockURLProtocol.requests("POST", "/api/sync/push").last)
+        XCTAssertTrue(pushReq.body.contains(#""clearRating":true"#))
+        XCTAssertFalse(pushReq.body.contains(#""rating":"#))
+
+        // 6. Explicit offline select (3.0) after an unpushed clear switches cleanly to `rating: 3` without `clearRating`
+        RecoveryMockURLProtocol.offline = true
+        _ = await relaunchRepo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: 3.0, note: "re-rated 3", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: logId
+        )
+        _ = await relaunchRepo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: nil, note: "then cleared before push", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: logId
+        )
+        _ = await relaunchRepo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: 3.0, note: "re-selected 3", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .explicit),
+            existingLogId: logId
+        )
+        let reselectedRow = try XCTUnwrap(relaunchRepo.db.getOutboxById("LOG:\(logId)"))
+        let reselectedJson = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(reselectedRow.payloadJson.utf8)) as? [String: Any])
+        let reselectedPayload = try XCTUnwrap(reselectedJson["payload"] as? [String: Any])
+        XCTAssertEqual(reselectedPayload["rating"] as? Double, 3.0)
+        XCTAssertNil(reselectedPayload["clearRating"])
+
+        // 7. Follow-up `.preserveExisting` carries forward pending `rating: 3.0` as well
+        _ = await relaunchRepo.saveLogForTitle(
+            candidateTitle: title,
+            draft: LogDraft(status: .done, rating: 3.0, note: "follow-up note on 3.0", watchedAt: "2026-12-07T12:00:00Z", ratingIntent: .preserveExisting),
+            existingLogId: logId
+        )
+        let follow3Row = try XCTUnwrap(relaunchRepo.db.getOutboxById("LOG:\(logId)"))
+        let follow3Json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(follow3Row.payloadJson.utf8)) as? [String: Any])
+        let follow3Payload = try XCTUnwrap(follow3Json["payload"] as? [String: Any])
+        XCTAssertEqual(follow3Payload["rating"] as? Double, 3.0)
+        XCTAssertNil(follow3Payload["clearRating"])
+
+        // 8. Second device pulling `"rating": null` clears its cached `4.5` locally
+        RecoveryMockURLProtocol.reset()
+        let dev2Install = RecoveryInstall.fresh(vault: InMemoryRecoveryVaultStore())
+        defer { dev2Install.cleanUp() }
+        let (dev2Repo, dev2Prefs) = dev2Install.launch()
+        dev2Prefs.saveAuth(userId: "u-orig", deviceId: "d-dev-2", pairingCode: "ORIGCODE")
+        dev2Repo.db.upsertTitle(title, updatedAt: "2026-12-07T12:00:00Z")
+        dev2Repo.db.upsertWatchLog(
+            WatchLog(id: logId, title: title, status: .done, rating: 4.5, note: "old cached 4.5", watchedAt: "2026-12-07T12:00:00Z"),
+            updatedAt: "2026-12-07T12:00:00Z",
+            syncStatus: "SYNCED"
+        )
+        RecoveryMockURLProtocol.pullServerTime = "2026-12-08T01:00:00Z"
+        RecoveryMockURLProtocol.pullTitlesJson = #"[{"id":"t-feel-1","provider":"TMDB","providerId":"tm-feel","type":"MOVIE","name":"Feelings Sync Movie","updatedAt":"2026-12-08T01:00:00Z"}]"#
+        RecoveryMockURLProtocol.pullLogsJson = #"[{"id":"log-feel-1","titleId":"t-feel-1","status":"DONE","rating":null,"note":"edited note while still offline","spoiler":false,"origin":"LOG","createdAt":"2026-12-07T12:00:00Z","watchedAt":"2026-12-07T12:00:00Z","updatedAt":"2026-12-08T01:00:00Z"}]"#
+        let pulled = await dev2Repo.syncOutbox()
+        XCTAssertTrue(pulled)
+        let dev2Log = try XCTUnwrap(dev2Repo.db.getWatchLogById(logId)?.log)
+        XCTAssertNil(dev2Log.rating)
+        XCTAssertNil(RecordFeelings.resolveFeeling(rating: dev2Log.rating, isBook: false, locale: "ko"))
     }
 }

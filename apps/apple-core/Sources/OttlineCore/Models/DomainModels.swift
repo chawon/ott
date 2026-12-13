@@ -457,6 +457,16 @@ public struct WatchLogPageResponse: Codable, Sendable {
     }
 }
 
+public enum RatingChangeIntent: String, Codable, Equatable, Sendable {
+    /// Infer set/clear/unchanged from existing vs. draft rating.
+    case auto = "AUTO"
+    /// Preserve the existing local raw rating without sending a rating change on the wire
+    /// (carrying forward any unpushed pending outbox rating or `clearRating` intent).
+    case preserveExisting = "PRESERVE_EXISTING"
+    /// Explicitly apply `draft.rating`: valid numbers set it; nil on an existing/pending log emits `clearRating: true`.
+    case explicit = "EXPLICIT"
+}
+
 public struct LogDraft: Codable, Equatable, Sendable {
     public var status: LogStatus
     public var rating: Double?
@@ -470,6 +480,7 @@ public struct LogDraft: Codable, Equatable, Sendable {
     public var watchedAt: String
     public var place: Place?
     public var occasion: Occasion?
+    public var ratingIntent: RatingChangeIntent
 
     public init(
         status: LogStatus,
@@ -483,7 +494,8 @@ public struct LogDraft: Codable, Equatable, Sendable {
         seasonYear: Int? = nil,
         watchedAt: String,
         place: Place? = nil,
-        occasion: Occasion? = nil
+        occasion: Occasion? = nil,
+        ratingIntent: RatingChangeIntent = .auto
     ) {
         self.status = status
         self.rating = rating
@@ -497,6 +509,7 @@ public struct LogDraft: Codable, Equatable, Sendable {
         self.watchedAt = watchedAt
         self.place = place
         self.occasion = occasion
+        self.ratingIntent = ratingIntent
     }
 }
 
@@ -987,6 +1000,7 @@ public struct SyncLogPayload: Codable, Sendable {
     public var watchedAt: String
     public var place: String?
     public var occasion: String?
+    public var clearRating: Bool?
 
     public init(
         titleId: String,
@@ -1002,11 +1016,11 @@ public struct SyncLogPayload: Codable, Sendable {
         origin: String = "LOG",
         watchedAt: String,
         place: String? = nil,
-        occasion: String? = nil
+        occasion: String? = nil,
+        clearRating: Bool? = nil
     ) {
         self.titleId = titleId
         self.status = status
-        self.rating = rating
         self.note = note
         self.spoiler = spoiler
         self.ott = ott
@@ -1018,6 +1032,14 @@ public struct SyncLogPayload: Codable, Sendable {
         self.watchedAt = watchedAt
         self.place = place
         self.occasion = occasion
+        // Wire invariant (#263): `clearRating: true` must never coexist with a non-nil `rating`.
+        if clearRating == true {
+            self.rating = nil
+            self.clearRating = true
+        } else {
+            self.rating = rating
+            self.clearRating = nil
+        }
     }
 }
 

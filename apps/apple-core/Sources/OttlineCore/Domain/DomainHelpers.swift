@@ -4,7 +4,7 @@ import Foundation
 
 public struct FeelingOption: Equatable, Sendable {
     public let value: Int // 3 (good), 2 (okay), 1 (bad)
-    public let score: Double // 5.0, 3.5, 2.0
+    public let score: Double // 5.0, 3.0, 1.0
     public let label: String
     public let shortLabel: String
 }
@@ -33,9 +33,15 @@ public enum RecordFeelings {
         }
     }
 
+    public static func isValidRating(_ rating: Double?) -> Bool {
+        guard let r = rating else { return false }
+        return r.isFinite && r > 0.0 && r <= 5.0
+    }
+
+    /// Unified read display bucket (#263): `4.5 <= r <= 5.0` -> 3, `3.0 <= r < 4.5` -> 2, `0.0 < r < 3.0` -> 1.
     public static func ratingToFeelingValue(_ rating: Double?) -> Int? {
-        guard let r = rating, r.isFinite, r > 0.0 else { return nil }
-        if r >= 5.0 { return 3 }
+        guard let r = rating, r.isFinite, r > 0.0, r <= 5.0 else { return nil }
+        if r >= 4.5 { return 3 }
         if r >= 3.0 { return 2 }
         return 1
     }
@@ -200,6 +206,12 @@ public enum RecordDate {
             return isoFrac.string(from: Date())
         }
 
+        func isoFromEpochMillis(_ ms: Int64) -> String {
+            lock.lock()
+            defer { lock.unlock() }
+            return isoFrac.string(from: Date(timeIntervalSince1970: (Double(ms) + 0.1) / 1000.0))
+        }
+
         func todayDateString() -> String {
             lock.lock()
             defer { lock.unlock() }
@@ -329,6 +341,10 @@ public enum RecordDate {
         FormatterCache.shared.nowIso()
     }
 
+    public static func isoFromEpochMillis(_ ms: Int64) -> String {
+        FormatterCache.shared.isoFromEpochMillis(ms)
+    }
+
     public static func todayIsoDateTime() -> String {
         nowIso()
     }
@@ -343,7 +359,7 @@ public enum RecordDate {
 
     public static func parseInstantMillis(_ iso: String?) -> Int64 {
         guard let d = parseDate(iso) else { return 0 }
-        return Int64(d.timeIntervalSince1970 * 1000.0)
+        return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
     }
 
     /// Strict check for sync cursors (`serverTime`): ISO-8601 date-time with an explicit timezone and a real
@@ -1541,12 +1557,26 @@ public enum TitleFallback {
 }
 
 public enum CsvExporter {
+    private static let formulaLeadScalars: Set<Unicode.Scalar> = ["=", "+", "-", "@", "\t", "\r"]
+    private static let quoteTriggerScalars: Set<Unicode.Scalar> = [",", "\"", "\t", "\n", "\r"]
+
+    private static let numericRatingFormatter: NumberFormatter = {
+        let nf = NumberFormatter()
+        nf.locale = Locale(identifier: "en_US_POSIX")
+        nf.numberStyle = .decimal
+        nf.usesGroupingSeparator = false
+        nf.minimumFractionDigits = 0
+        nf.maximumFractionDigits = 6
+        return nf
+    }()
+
     public static func buildCsv(_ logs: [WatchLog], locale: String = "ko") -> String {
         let isEn = locale == "en"
         var rows: [String] = []
+        // Preserve existing A..I positions, normalize E (numeric rating) & KO F (플랫폼), append J (Date) & K (Feeling) (#263).
         let header = isEn
-            ? "Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note"
-            : "제목,유형,연도,상태,평점,시청처,장소,상황,메모"
+            ? "Title,Type,Year,Status,Rating,Platform,Place,Occasion,Note,Date,Feeling"
+            : "제목,유형,연도,상태,평점,플랫폼,장소,상황,메모,기록일,느낌"
         rows.append("\u{FEFF}\(header)")
         for log in logs {
             let typeLabel: String = {
@@ -1557,21 +1587,26 @@ public enum CsvExporter {
                 }
             }()
             let statusLabel = OttlineStrings.statusLabel(log.status, type: log.title.type, locale: locale)
+            let numericRating = formatNumericRating(log.rating)
             let feelingText = RecordFeelings.resolveFeeling(rating: log.rating, isBook: log.title.type == .book, locale: locale)?.label ?? ""
             let placeText = log.place.map { OttlineStrings.placeLabel($0, locale: locale) } ?? ""
             let occasionText = log.occasion.map { OttlineStrings.occasionLabel($0, locale: locale) } ?? ""
-            let cols: [String] = [
-                log.title.name,
-                typeLabel,
+            let rawIso = log.watchedAt.isEmpty ? log.createdAt : log.watchedAt
+            let dateText = RecordDate.parseDate(rawIso) != nil ? RecordDate.recordDateInput(rawIso) : ""
+            let row = [
+                escapeCsvStringField(log.title.name),
+                escapeCsvStringField(typeLabel),
                 log.title.year.map(String.init) ?? "",
-                statusLabel,
-                feelingText,
-                log.ott ?? "",
-                placeText,
-                occasionText,
-                log.note ?? ""
-            ]
-            rows.append(cols.map(escapeCsvField).joined(separator: ","))
+                escapeCsvStringField(statusLabel),
+                numericRating,
+                escapeCsvStringField(log.ott ?? ""),
+                escapeCsvStringField(placeText),
+                escapeCsvStringField(occasionText),
+                escapeCsvStringField(log.note ?? ""),
+                escapeCsvStringField(dateText),
+                escapeCsvStringField(feelingText)
+            ].joined(separator: ",")
+            rows.append(row)
         }
         return rows.joined(separator: "\r\n")
     }
@@ -1589,12 +1624,23 @@ public enum CsvExporter {
         }
     }
 
-    private static func escapeCsvField(_ value: String) -> String {
-        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
-            let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
+    private static func formatNumericRating(_ rating: Double?) -> String {
+        guard let r = rating, RecordFeelings.isValidRating(r) else { return "" }
+        return numericRatingFormatter.string(from: NSNumber(value: r)) ?? ""
+    }
+
+    private static func escapeCsvStringField(_ value: String) -> String {
+        let guarded: String = {
+            guard let first = value.unicodeScalars.first, formulaLeadScalars.contains(first) else {
+                return value
+            }
+            return "'\(value)"
+        }()
+        if guarded.unicodeScalars.contains(where: { quoteTriggerScalars.contains($0) }) {
+            let escaped = guarded.replacingOccurrences(of: "\"", with: "\"\"")
             return "\"\(escaped)\""
         }
-        return value
+        return guarded
     }
 }
 

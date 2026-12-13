@@ -1909,7 +1909,8 @@ public struct MacMenuBarQuickLogView: View {
                                 seasonYear: continuing.seasonYear,
                                 watchedAt: RecordDate.todayIsoDateTime(),
                                 place: continuing.place,
-                                occasion: continuing.occasion
+                                occasion: continuing.occasion,
+                                ratingIntent: .preserveExisting
                             )
                             _ = await repository.saveLogForTitle(
                                 candidateTitle: continuing.title,
@@ -2070,7 +2071,11 @@ public struct MacMenuBarQuickLogView: View {
                                 Spacer()
                                 Button(OttlineStrings.statusLabel(.done, type: item.type, locale: locale)) {
                                     Task {
-                                        let draft = LogDraft(status: .done, watchedAt: RecordDate.todayIsoDateTime())
+                                        let draft = LogDraft(
+                                            status: .done,
+                                            watchedAt: RecordDate.todayIsoDateTime(),
+                                            ratingIntent: .preserveExisting
+                                        )
                                         _ = await repository.saveLogForTitle(
                                             candidateTitle: item.toNewTitle(),
                                             draft: draft,

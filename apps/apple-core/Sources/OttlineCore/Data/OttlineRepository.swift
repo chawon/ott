@@ -200,7 +200,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 note: entry.note,
                 spoiler: false,
                 ott: entry.ott,
-                watchedAt: entry.watchedAt
+                watchedAt: entry.watchedAt,
+                ratingIntent: entry.rating != nil ? .explicit : .preserveExisting
             )
             _ = await saveLogForTitle(
                 candidateTitle: entry.title,
@@ -1012,97 +1013,127 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         existingLogId: String? = nil,
         source: String = "quick_record"
     ) async -> WatchLog {
-        let now = RecordDate.nowIso()
-        let wasEmptyBefore = db.getActiveLogs().isEmpty
+        var resolvedTitle = candidateTitle
+        var wasExistingLog = false
+        var updatedLog: WatchLog!
 
-        let matchedLocalTitle = findMatchingLocalTitle(candidateTitle)
-        let resolvedTitle: Title = {
-            if let existing = matchedLocalTitle {
-                return Title(
-                    id: existing.id,
-                    provider: existing.provider,
-                    providerId: existing.providerId ?? candidateTitle.providerId,
-                    type: existing.type,
-                    name: candidateTitle.name.isEmpty ? existing.name : candidateTitle.name,
-                    year: candidateTitle.year ?? existing.year,
-                    posterUrl: candidateTitle.posterUrl ?? existing.posterUrl,
-                    overview: candidateTitle.overview ?? existing.overview,
-                    genres: candidateTitle.genres ?? existing.genres,
-                    directors: candidateTitle.directors ?? existing.directors,
-                    cast: candidateTitle.cast ?? existing.cast,
-                    author: candidateTitle.author ?? existing.author,
-                    publisher: candidateTitle.publisher ?? existing.publisher,
-                    isbn10: candidateTitle.isbn10 ?? existing.isbn10,
-                    isbn13: candidateTitle.isbn13 ?? existing.isbn13,
-                    pubdate: candidateTitle.pubdate ?? existing.pubdate
-                )
+        db.inTransaction {
+            let matchedLocalTitle = findMatchingLocalTitle(candidateTitle)
+            resolvedTitle = {
+                if let existing = matchedLocalTitle {
+                    return Title(
+                        id: existing.id,
+                        provider: existing.provider,
+                        providerId: existing.providerId ?? candidateTitle.providerId,
+                        type: existing.type,
+                        name: candidateTitle.name.isEmpty ? existing.name : candidateTitle.name,
+                        year: candidateTitle.year ?? existing.year,
+                        posterUrl: candidateTitle.posterUrl ?? existing.posterUrl,
+                        overview: candidateTitle.overview ?? existing.overview,
+                        genres: candidateTitle.genres ?? existing.genres,
+                        directors: candidateTitle.directors ?? existing.directors,
+                        cast: candidateTitle.cast ?? existing.cast,
+                        author: candidateTitle.author ?? existing.author,
+                        publisher: candidateTitle.publisher ?? existing.publisher,
+                        isbn10: candidateTitle.isbn10 ?? existing.isbn10,
+                        isbn13: candidateTitle.isbn13 ?? existing.isbn13,
+                        pubdate: candidateTitle.pubdate ?? existing.pubdate
+                    )
+                }
+                return candidateTitle
+            }()
+
+            let existingLogRow: (log: WatchLog, updatedAt: String, deletedAt: String?, syncStatus: String)? = {
+                if let existingLogId, let found = db.getWatchLogById(existingLogId) {
+                    return found
+                }
+                if let active = db.getActiveLogsByTitleId(resolvedTitle.id).first {
+                    return db.getWatchLogById(active.id)
+                }
+                return nil
+            }()
+
+            let logId = existingLogRow?.log.id ?? existingLogId ?? UUID().uuidString.lowercased()
+            let existingOutbox = db.getOutboxById("LOG:\(logId)")
+            let pendingOutboxPayload: SyncLogPayload? = existingOutbox.flatMap {
+                try? JSONDecoder().decode(SyncLogChange.self, from: Data($0.payloadJson.utf8)).payload
             }
-            return candidateTitle
-        }()
 
-        db.upsertTitle(resolvedTitle, updatedAt: now)
-        enqueueTitleUpsert(resolvedTitle, updatedAt: now)
-
-        let existingLogRow: (log: WatchLog, updatedAt: String, deletedAt: String?, syncStatus: String)? = {
-            if let existingLogId, let found = db.getWatchLogById(existingLogId) {
-                return found
+            let prevLogMs = existingLogRow.map { RecordDate.parseInstantMillis($0.updatedAt) } ?? 0
+            let prevOutboxMs = existingOutbox.map { RecordDate.parseInstantMillis($0.updatedAt) } ?? 0
+            let prevMs = max(prevLogMs, prevOutboxMs)
+            let targetMs = max(Int64((Date().timeIntervalSince1970 * 1000.0).rounded()), prevMs + 1)
+            var now = RecordDate.isoFromEpochMillis(targetMs)
+            if RecordDate.parseInstantMillis(now) <= prevMs {
+                now = RecordDate.isoFromEpochMillis(prevMs + 2)
             }
-            if let active = db.getActiveLogsByTitleId(resolvedTitle.id).first {
-                return db.getWatchLogById(active.id)
+
+            db.upsertTitle(resolvedTitle, updatedAt: now)
+            enqueueTitleUpsert(resolvedTitle, updatedAt: now)
+
+            wasExistingLog = (existingLogRow != nil)
+            let createdAt = existingLogRow?.log.createdAt ?? now
+            let watchedAt = draft.watchedAt.isEmpty ? (existingLogRow?.log.watchedAt ?? now) : draft.watchedAt
+            let resolvedRating = Self.resolveRatingUpdate(
+                existingRating: existingLogRow?.log.rating,
+                isExistingLog: wasExistingLog,
+                pendingOutboxPayload: pendingOutboxPayload,
+                draftRating: draft.rating,
+                intent: draft.ratingIntent
+            )
+
+            updatedLog = WatchLog(
+                id: logId,
+                title: resolvedTitle,
+                status: draft.status,
+                rating: resolvedRating.localRating,
+                note: draft.note,
+                spoiler: draft.spoiler,
+                ott: draft.ott,
+                seasonNumber: draft.seasonNumber,
+                episodeNumber: draft.episodeNumber,
+                seasonPosterUrl: draft.seasonPosterUrl,
+                seasonYear: draft.seasonYear,
+                origin: existingLogRow?.log.origin ?? .log,
+                createdAt: createdAt,
+                watchedAt: watchedAt,
+                place: draft.place,
+                occasion: draft.occasion,
+                updatedAt: now
+            )
+
+            db.upsertWatchLog(updatedLog, updatedAt: now, deletedAt: nil, syncStatus: "PENDING")
+            if prefs.snapshot.outboxOwnerUserId == nil,
+               let owner = Self.nonEmpty(prefs.snapshot.userId) ?? Self.nonEmpty(prefs.snapshot.authRevokedUserId) {
+                prefs.setOutboxOwnerUserId(owner)
             }
-            return nil
-        }()
 
-        let logId = existingLogRow?.log.id ?? existingLogId ?? UUID().uuidString.lowercased()
-        let createdAt = existingLogRow?.log.createdAt ?? now
-        let watchedAt = draft.watchedAt.isEmpty ? (existingLogRow?.log.watchedAt ?? now) : draft.watchedAt
-
-        let updatedLog = WatchLog(
-            id: logId,
-            title: resolvedTitle,
-            status: draft.status,
-            rating: draft.rating,
-            note: draft.note,
-            spoiler: draft.spoiler,
-            ott: draft.ott,
-            seasonNumber: draft.seasonNumber,
-            episodeNumber: draft.episodeNumber,
-            seasonPosterUrl: draft.seasonPosterUrl,
-            seasonYear: draft.seasonYear,
-            origin: existingLogRow?.log.origin ?? .log,
-            createdAt: createdAt,
-            watchedAt: watchedAt,
-            place: draft.place,
-            occasion: draft.occasion,
-            updatedAt: now
-        )
-
-        db.upsertWatchLog(updatedLog, updatedAt: now, deletedAt: nil, syncStatus: "PENDING")
-        if prefs.snapshot.outboxOwnerUserId == nil,
-           let owner = Self.nonEmpty(prefs.snapshot.userId) ?? Self.nonEmpty(prefs.snapshot.authRevokedUserId) {
-            prefs.setOutboxOwnerUserId(owner)
+            let historyItem = WatchLogHistoryItem(
+                id: UUID().uuidString.lowercased(),
+                logId: logId,
+                recordedAt: now,
+                status: updatedLog.status,
+                rating: updatedLog.rating,
+                note: updatedLog.note,
+                spoiler: updatedLog.spoiler,
+                ott: updatedLog.ott,
+                seasonNumber: updatedLog.seasonNumber,
+                episodeNumber: updatedLog.episodeNumber,
+                seasonPosterUrl: updatedLog.seasonPosterUrl,
+                seasonYear: updatedLog.seasonYear,
+                origin: updatedLog.origin,
+                watchedAt: updatedLog.watchedAt,
+                place: updatedLog.place,
+                occasion: updatedLog.occasion
+            )
+            db.insertHistory(historyItem)
+            enqueueLogUpsert(
+                updatedLog,
+                updatedAt: now,
+                wireRating: resolvedRating.wireRating,
+                wireClearRating: resolvedRating.wireClearRating
+            )
         }
-
-        let historyItem = WatchLogHistoryItem(
-            id: UUID().uuidString.lowercased(),
-            logId: logId,
-            recordedAt: now,
-            status: updatedLog.status,
-            rating: updatedLog.rating,
-            note: updatedLog.note,
-            spoiler: updatedLog.spoiler,
-            ott: updatedLog.ott,
-            seasonNumber: updatedLog.seasonNumber,
-            episodeNumber: updatedLog.episodeNumber,
-            seasonPosterUrl: updatedLog.seasonPosterUrl,
-            seasonYear: updatedLog.seasonYear,
-            origin: updatedLog.origin,
-            watchedAt: updatedLog.watchedAt,
-            place: updatedLog.place,
-            occasion: updatedLog.occasion
-        )
-        db.insertHistory(historyItem)
-        enqueueLogUpsert(updatedLog, updatedAt: now)
 
         if let platform = draft.ott?.trimmingCharacters(in: .whitespacesAndNewlines), !platform.isEmpty {
             let defaults = PlatformCatalog.allDefaultLabels(isBook: resolvedTitle.type == .book, locale: prefs.snapshot.locale)
@@ -1111,6 +1142,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
         }
 
+        let isFirstLog = !wasExistingLog && db.getActiveLogs().count <= 1
         reloadFromLocalDb()
 
         if resolvedTitle.type == .book {
@@ -1119,7 +1151,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
         }
 
-        if wasEmptyBefore && existingLogRow == nil {
+        if isFirstLog {
             trackEvent(
                 "first_log_create",
                 properties: [
@@ -1130,7 +1162,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             )
         } else {
             trackEvent(
-                existingLogRow == nil ? "log_create" : "log_update",
+                wasExistingLog ? "log_update" : "log_create",
                 properties: [
                     "titleType": resolvedTitle.type.rawValue,
                     "status": draft.status.rawValue,
@@ -1141,6 +1173,93 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
         triggerSyncAsync()
         return updatedLog
+    }
+
+    private enum EffectiveRatingAction {
+        case set(Double)
+        case clear
+        case unchanged
+    }
+
+    private static func resolveRatingUpdate(
+        existingRating: Double?,
+        isExistingLog: Bool,
+        pendingOutboxPayload: SyncLogPayload?,
+        draftRating: Double?,
+        intent: RatingChangeIntent
+    ) -> (localRating: Double?, wireRating: Double?, wireClearRating: Bool?) {
+        let pendingClear = pendingOutboxPayload?.clearRating == true
+        let pendingSet: Double? = {
+            guard !pendingClear, let r = pendingOutboxPayload?.rating, RecordFeelings.isValidRating(r) else { return nil }
+            return r
+        }()
+        let validDraftRating: Double? = {
+            guard let r = draftRating, RecordFeelings.isValidRating(r) else { return nil }
+            return r
+        }()
+
+        let localRating: Double?
+        let action: EffectiveRatingAction
+        switch intent {
+        case .preserveExisting:
+            localRating = existingRating
+            action = .unchanged
+
+        case .explicit:
+            if let r = validDraftRating {
+                localRating = r
+                action = .set(r)
+            } else {
+                localRating = nil
+                action = (isExistingLog || pendingClear || pendingSet != nil) ? .clear : .unchanged
+            }
+
+        case .auto:
+            if !isExistingLog {
+                if let r = validDraftRating {
+                    localRating = r
+                    action = .set(r)
+                } else {
+                    localRating = nil
+                    action = .unchanged
+                }
+            } else {
+                switch (existingRating, draftRating) {
+                case (nil, nil):
+                    localRating = nil
+                    action = .unchanged
+                case (let a?, let b?) where abs(a - b) < 1e-6:
+                    localRating = existingRating
+                    action = .unchanged
+                case (_?, nil):
+                    localRating = nil
+                    action = .clear
+                default:
+                    if let r = validDraftRating {
+                        localRating = r
+                        action = .set(r)
+                    } else {
+                        localRating = nil
+                        action = (existingRating != nil) ? .clear : .unchanged
+                    }
+                }
+            }
+        }
+
+        switch action {
+        case .set(let r):
+            return (localRating, r, nil)
+        case .clear:
+            return (nil, nil, true)
+        case .unchanged:
+            if pendingClear {
+                return (nil, nil, true)
+            }
+            if let r = pendingSet {
+                return (localRating, r, nil)
+            }
+            return (localRating, nil, nil)
+        }
     }
 
     private func enqueueTitleUpsert(_ title: Title, updatedAt: String) {
@@ -1178,7 +1297,12 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func enqueueLogUpsert(_ log: WatchLog, updatedAt: String) {
+    private func enqueueLogUpsert(
+        _ log: WatchLog,
+        updatedAt: String,
+        wireRating: Double?,
+        wireClearRating: Bool?
+    ) {
         let change = SyncLogChange(
             id: log.id,
             op: "UPSERT",
@@ -1186,7 +1310,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             payload: SyncLogPayload(
                 titleId: log.title.id,
                 status: log.status.rawValue,
-                rating: log.rating,
+                rating: wireRating,
                 note: log.note,
                 spoiler: log.spoiler,
                 ott: log.ott,
@@ -1197,7 +1321,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 origin: log.origin.rawValue,
                 watchedAt: log.watchedAt,
                 place: log.place?.rawValue,
-                occasion: log.occasion?.rawValue
+                occasion: log.occasion?.rawValue,
+                clearRating: wireClearRating
             )
         )
         if let data = try? JSONEncoder().encode(change),
@@ -1627,7 +1752,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 let autoStatus: LogStatus = (type == .done) ? .done : .wishlist
                 let draft = LogDraft(
                     status: autoStatus,
-                    watchedAt: RecordDate.todayIsoDateTime()
+                    watchedAt: RecordDate.todayIsoDateTime(),
+                    ratingIntent: .preserveExisting
                 )
                 _ = await saveLogForTitle(
                     candidateTitle: existingTitle ?? title,
