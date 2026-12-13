@@ -1,13 +1,13 @@
 # AI 채팅 타임라인 연결 한·영 안내, 외부 디렉터리 제출 시트 및 분리 측정안 (2026-12-08)
 
-- **기준일**: `2026-12-08` (`main` [`ed62672`](https://github.com/chawon/ott/commit/ed62672) · 통합 후보 기준 [API PR #232](https://github.com/chawon/ott/pull/232) `498856e` · [Web PR #233](https://github.com/chawon/ott/pull/233) `197d5d0`)
+- **기준일**: `2026-12-13` (초안 `2026-12-08` · `12/09` 본부 리뷰 반영 · `12/11` 공용 AI 연결 API·Web 운영 배포 [`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6) 및 `12/12` Claude 실사용 재조회 확인 반영)
 - **담당 역할**: 마케팅 담당 (`플랫폼=공통`, `담당 역할=마케팅 담당`)
 - **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244)
 - **기준 문서**: [1차 AI 연결 변경안](../changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리·무코드 온보딩 확정안](../changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [ChatGPT 재심사 준비·접수 기록](../changes/chatgpt-resubmission-prep-2026-12-04.md) · [DESIGN.md](../../DESIGN.md) · [마케팅 운영](../marketing-operations.md) · [플랫폼 현황](../platforms.md) · [오티티라인 브랜드 ASO](store-search-visibility-and-ko-brand-aso-2026-11-28.md)
 
-> **공개·제출 경계**: 이 문서는 `12월 9일(수)` 마케팅 마감 산출물(`#226` · `#242` · `#243`)을 본부 `12월 10일(목)` 대조 및 `12월 11일(금)` 운영 인수 일정에 맞춰 정리합니다.
-> - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 `main` SHA로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
-> - **심사형 디렉터리 비노출 경계**: OpenAI ChatGPT 앱([#227](https://github.com/chawon/ott/issues/227), `2026-12-05 22:41 KST` 접수 · `Submitted / In review` · `Not published`)과 Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242), `12/11` 운영 검증 후 제출)는 **각각 승인일과 실제 공개 URL을 확인한 뒤** `/about`, `/en/about`, 스토어 설명에 공식 등재로 표기합니다.
+> **공개·제출 경계 (`12/11` 운영 배포 완료 반영)**: 이 문서는 `12월 9일(수)` 마케팅 마감 산출물(`#226` · `#242` · `#243`)을 바탕으로 **`12/09` 본부 측정 리뷰**와 **`12/11` 운영 배포(`88d3bd6`) · `12/12` Claude 실연결 확인**을 반영한 기준 문서입니다.
+> - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 커밋 `88d3bd6`으로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
+> - **심사형 디렉터리 비노출 경계**: OpenAI ChatGPT 앱([#227](https://github.com/chawon/ott/issues/227), `2026-12-05 22:41 KST` 접수 · `Submitted / In review` · `Not published`)과 Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242), 남은 실기기 2건 확인 후 제출 예정)는 **각각 승인일과 실제 공개 URL을 확인한 뒤** `/about`, `/en/about`, 스토어 설명에 공식 등재로 표기합니다.
 > - **오프라인 복사 범위 정합 (`#259`)**: Web/PWA `내 공간`의 오프라인 추천 질문 복사는 **이미 열어 둔 `내 공간` 및 설치형 PWA 캐시 경로(`/account` · `/en/account`)** 기준으로 안내하며, 미캐시 콜드 오프라인 진입에서도 타임라인을 열 수 있는 것처럼 과장하지 않습니다.
 
 ---
@@ -77,7 +77,7 @@
 
 ## 2. Claude 공식 커넥터 디렉터리 제출 시트 (`#242`)
 
-`12월 11일(금)` 본부 운영 인수(공용 `https://ottline.app/mcp`, OAuth 2.1 승인·만료 후 회전 갱신·해제, 첫 기록 귀환 실증) 확인 직후 채널 소유자가 [`https://claude.ai/directory/manage`](https://claude.ai/directory/manage)에 제출할 최종 문안과 검증 시트입니다.
+`12월 11일(금)` 본부 운영 인수(`88d3bd6`)와 `12월 12일(토)` 운영 Claude 1시간+ 재조회 실연결 확인을 마쳤으며, 남은 실기기 2건(Claude 연결 해제 후 이전 권한 거부, 휴대폰 첫 기록 저장 후 같은 대화 재조회) 확인 직후 채널 소유자가 [`https://claude.ai/directory/manage`](https://claude.ai/directory/manage)에 제출할 최종 문안과 검증 시트입니다.
 
 ### 2-1. 포털 제출 메타데이터 초안 (글자 수 제한 검증 완료)
 
@@ -149,7 +149,7 @@
 
 ### 3-1. Official MCP Registry `server.json` 초안 (`#243`)
 
-`12월 11일(금)` 본부 운영 검증 완료 직후 `mcp-publisher validate` → `mcp-publisher publish`로 공식 Registry(`registry.modelcontextprotocol.io`)에 등록할 원격 서버 매니페스트 초안입니다. *(공식 스키마 `description` 길이 제한 `<= 100자` 준수: 아래 영문 설명 **`78자`**)*
+`12월 11일(금)` 운영 배포([`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6))로 `https://ottline.app/mcp`가 준비되었으므로, `app.ottline` 도메인 소유권 검증 후 `mcp-publisher validate` → `mcp-publisher publish`로 공식 Registry(`registry.modelcontextprotocol.io`)에 등록할 원격 서버 매니페스트입니다. *(공식 스키마 `description` 길이 제한 `<= 100자` 준수: 아래 영문 설명 **`78자`**, [`mcpServer.ts`](../../apps/web/lib/ai/mcpServer.ts#L37) 서버 버전 **`0.1.0`** 일치)*
 
 ```json
 {
@@ -157,7 +157,7 @@
   "name": "app.ottline/ottline",
   "title": "ottline",
   "description": "Read your synced movie, series, and book timeline from ottline with OAuth 2.1.",
-  "version": "2.0.0",
+  "version": "0.1.0",
   "websiteUrl": "https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry",
   "remotes": [
     {
@@ -168,9 +168,10 @@
 }
 ```
 
-- **네임스페이스 소유권 확인 (`app.ottline/ottline` · 본부 `#223` 지원 연계)**:
-  - `app.ottline` 도메인 네임스페이스 검증은 **① `ottline.app` DNS TXT 레코드** 또는 **② `https://ottline.app/.well-known/mcp-registry-auth` HTTP 챌린지 파일** 중 본부가 선택한 방식으로 `12/11` 게시 전 완료합니다.
-  - `version` 값은 `12/11` 운영 배포 릴리스 버전에 맞춰 확정합니다. (`mcpServer.ts` 내부 서버 버전과 불일치 없이 관리)
+- **네임스페이스 소유권 확인 (`app.ottline/ottline`)**:
+  - **권장 — DNS TXT 방식 (코드 배포 불필요)**: `ottline.app` 루트 DNS TXT 레코드에 `v=MCPv1; k=ed25519; p=<BASE64_PUBLIC_KEY>`를 등록한 뒤 `mcp-publisher login dns --domain ottline.app --private-key <HEX_KEY>`로 인증합니다.
+  - **대안 — HTTP 챌린지 방식**: Web 정적 파일 또는 라우트로 `https://ottline.app/.well-known/mcp-registry-auth` (`200 OK` · `text/plain` · 4,096B 미만 · 리다이렉트 금지)를 제공한 뒤 `mcp-publisher login http`로 인증합니다.
+  - `version` 값은 운영 [`mcpServer.ts`](../../apps/web/lib/ai/mcpServer.ts#L37)의 `"0.1.0"`과 일치시켰으며, 향후 서버 버전 상향 시 함께 갱신합니다.
 
 ### 3-2. 오픈 카탈로그 순차 등록 절차 및 한·영 소개 문안 (`#243`)
 
@@ -189,13 +190,13 @@
 
 > **사실 표기 원칙 (`#243` · `marketing-operations.md`)**: 카탈로그 등재는 공식 제휴나 클라이언트 기본 탑재를 의미하지 않습니다. 아래 표의 **‘실제 연결·조회 확인 환경’** 칸은 실제 검증을 완료한 클라이언트·OS·날짜만 기록합니다.
 
-| 클라이언트 / 채널 | 구분 | 등록·심사 상태 (`12/08` 기준) | 실제 연결·조회 확인 환경 | 공개 URL / 비고 |
+| 클라이언트 / 채널 | 구분 | 등록·심사 상태 (`12/13` 기준) | 실제 연결·조회 확인 환경 | 공개 URL / 비고 |
 | --- | --- | --- | --- | --- |
 | **ChatGPT 앱** | 공식 디렉터리 | `Submitted / In review` (`12/05 22:41 KST`, [#227](https://github.com/chawon/ott/issues/227)) | `chatgpt.com` 합성 데모 검증 완료(`bf35c34`·`6c174df`) | `Not published` (승인·게시 후 공개) |
-| **Claude** | 공식 디렉터리 + 커스텀 커넥터 | `12/11` 운영 확인 후 제출 예정 ([#242](https://github.com/chawon/ott/issues/242)) | `Claude Code` 루프백 통과(`PR #233`); `12/10~11` 클라우드 커넥터(웹·모바일) 확인 예정 | 커스텀 연결은 실연결 확인 후 안내, 공식 등재는 승인 후 표기 |
-| **Official MCP Registry · Glama · Smithery · MCP.so** | 오픈 카탈로그 | `12/11` 운영 확인 후 순차 등록 ([#243](https://github.com/chawon/ott/issues/243)) | 카탈로그 등재 대상(클라이언트 지원과 분리) | 등록 후 공개 URL 개별 기록 |
+| **Claude** | 공식 디렉터리 + 커스텀 커넥터 | 남은 실기기 2건 확인 후 제출 예정 ([#242](https://github.com/chawon/ott/issues/242)) | `12/11` 운영 배포(`88d3bd6`) 및 `12/12` 운영 Claude 커스텀 커넥터 1시간+ 재조회 실사용 확인 완료; 남은 2건(연결 해제 후 거부 · 모바일 첫 기록 귀환) 확인 중 | 커스텀 연결은 실연결 확인 기반 안내, 공식 등재는 승인 후 표기 |
+| **Official MCP Registry · Glama · Smithery · MCP.so** | 오픈 카탈로그 | 운영 배포 완료(`88d3bd6`) · 등록 실행 가능 ([#243](https://github.com/chawon/ott/issues/243)) | 카탈로그 등재 대상(`https://ottline.app/mcp` `401` · 메타데이터 `200` · `/ai/connect` `200` 운영 확인, 클라이언트 지원과 분리) | 등록 후 공개 URL 개별 기록 |
 | **Perplexity · Grok · Mistral Le Chat · Raycast** | 외부 AI 클라이언트 | 미확인 | **미확인** *(클라이언트별 실제 원격 MCP 연결·조회 확인 전 지원 표기 금지)* | 확인 완료 클라이언트만 별도 기록 |
-| **Google Gemini Connected Apps** | 개발자 프리뷰 콘솔 | **소유자 계정 프리뷰 자격·콘솔 확인 대기** ([#226](https://github.com/chawon/ott/issues/226)) | `developers.google.com/connected-apps` 및 `gemini.google.com/devmode` 확인 후 테스트 범위 확정 | 미개방 구간은 `12/11` Web `내 공간` 질문 복사로 즉시 대응 |
+| **Google Gemini Connected Apps** | 개발자 프리뷰 콘솔 | **소유자 계정 프리뷰 자격·콘솔 확인 대기** ([#226](https://github.com/chawon/ott/issues/226)) | `developers.google.com/connected-apps` 및 `gemini.google.com/devmode` 확인 후 테스트 범위 확정 | 미개방 구간은 `12/11` 운영 `내 공간` 질문 복사로 즉시 대응 |
 
 ---
 
@@ -217,32 +218,34 @@
 
 > **집계 해석 주의**: 현행 `AcquisitionAnalyticsQuery.channelForKnownSource`는 `chatgpt`·`perplexity`·`claude`·`gemini`·`copilot` 5종만 `ai_referral`로 분류하고 `mcp_widget`과 오픈 카탈로그 출처는 `referral`로 분류합니다. 따라서 운영 보고 시에는 `byChannel` 합산에 의존하지 않고 **`byCampaign`과 `bySource` 각 행을 기준 축**으로 분리 보고하며, 출처가 비어 있는 방문은 `unknown` 또는 `direct`로 유지합니다.
 
-### 4-2. 출시 후 완료 28일(KST) 3트랙 분리 측정표 (운영자·QA·심사 데모 계정 제외)
+### 4-2. 출시 후 완료 28일(KST) 3트랙 분리 측정표 (`12/09` 본부 리뷰 · 추출 근거 대조 반영)
 
 - **관찰 구간**:
-  - **트랙 1(`내 공간` 복사) 및 공용 연결 기본 구간**: `[12/11 운영 공개 시각, 공개 + 완료 28일)` KST
+  - **트랙 1(`내 공간` 복사) 및 공용 연결 기본 구간**: `[2026-12-11 운영 공개 시각, 공개 + 완료 28일)` KST (`88d3bd6`)
   - **채널별 디렉터리 성과 구간**: 각 디렉터리(`Claude #242`, `Official MCP Registry #243`, `ChatGPT #227`)의 **실제 공개 URL 확인일**부터 완료 28일(KST)을 별도로 기산
 - **공통 제외 기준**: 운영자(`EXCLUDED_ADMIN_ID`), QA 계정, 심사용 합성 데모 계정(`Demo-Main` · `Demo-Empty` · `Demo-Isolation`), 테스트 토큰/세션 제외. 프롬프트 원문, 메모 내용, 연결 코드, 내부 ID는 공개 보고 및 분석 이벤트에서 완전 제외.
+- **수집 상태 구분 원칙 (`12/09` 본부 리뷰 · `12/11` 운영 인수 반영)**: 현재 이벤트·집계 쿼리로 직접 확인 가능한 **세션 카운트·캠페인 귀환 지표**와, 별도 진입 이벤트 또는 검증된 DB 추출 쿼리가 확보되기 전까지 **`미측정`** 으로 유지할 **비율·집단 전환율·재조회율**을 명확히 분리합니다.
 
-| 관찰 트랙 / 집단 | 핵심 지표 | 분모 (단위 명시) | 분자 (단위 명시) | 데이터 출처 및 분리·해석 규칙 |
-| --- | --- | --- | --- | --- |
-| **트랙 1 · `내 공간` 추천 질문 복사** | 복사 활용률 및 선택 맥락 비율 | 기간 내 `내 공간`(`/account`, `/en/account`) 진입 웹/PWA 고유 세션 수 (`session_id`) | `ai_prompt_copy` (`properties.success = true`) 발생 고유 세션 수 (`session_id`) · 보조: `includeContext = true` 비율 | **`PR #233` `analytics.ts` 실측 반영**: `ai_prompt_copy`는 개인정보 보호를 위해 `userId`·`clientId`를 의도적으로 `null`로 전송하므로 **세션(`session_id`) 단위**로 집계하며 고유 사용자 수로 환산하지 않음. 복사 클릭과 외부 AI 붙여넣기 실제 완료는 구분함. 28일 결과로 네이티브 복사 확대 판단 |
-| **트랙 2 · 집단 ① 기존 기록 보유 연결** *(연결 시점 활성 기록 `≥ 1편`)* | 원격 실조회율 및 7일+ 재조회율 | 기간 내 공용 OAuth 연결을 완료한 **기존 기록 보유 계정 수** (`연결 시점 활성 기록 ≥ 1편`, 클라이언트별 분리) | ① 기간 내 `timeline.list_recent_logs` 실조회 `≥ 1회` 계정 수<br>② 연결 시점 기준 **7일 이후 재조회** 발생 계정 수 | 집단 ②(`신규 0편`)와 절대 합산하지 않음. 연결 해제된 기기·토큰은 이후 재조회 없음으로 자연 반영 |
-| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** *(이번 경로 `mode="empty"` 신규 생성 계정 한정)* | **① 발견 → 신규 `0편` 연결** | 확인 가능한 출처별 공용 승인 화면 도달 고유 방문자/세션 *(출처 미식별 `unknown` 분리)* | 이번 공용 온보딩(`mode="empty"`)으로 **새로 생성되어 0편 상태로 연결 완료된 계정 수** | **분모 엄격 제외**: 이미 존재하던 `0편` 기존 계정 및 재연결은 신규 생성 분모에서 제외. 디렉터리 출처(`byCampaign`)와 실제 AI 클라이언트(`client_name`/OAuth client)를 별도 열로 분리 |
-| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **② 귀환 방문** | — (별도 세션 지표) | `utm_campaign=ai_first_record` (`utm_source=mcp_widget`) 진입 웹 세션 수(`appOpenSessions` · `engagedSessions`) | 링크 클릭/방문 세션과 실제 첫 기록 저장 계정 수를 별도 행으로 분리 |
-| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **③ 7일 내 실제 첫 저장 (`FirstLogActivation`)** | 집단 ② 중 **연결 후 7일 관찰이 완전히 끝난 신규 연결 계정 수** | 연결 후 7일 이내 ottline에서 **직접 저장·동기화가 확인된 첫 기록(`first_log_create`, 계정당 1회)** 발생 계정 수 | 7일이 아직 지나지 않은 최근 연결 계정은 분모에서 제외해 전환율 과소 왜곡 방지 |
-| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** | **④ 첫 저장 후 AI 재조회** | ③에서 첫 기록 저장을 완료한 계정 수 | 첫 기록 동기화 이후 같은 AI에서 `timeline.list_recent_logs` 재조회가 발생한 계정 수 *(보조: 연결 7일 이후 재조회 계정 수)* | `0편 → 첫 기록 → AI 재대화` 완결 루프 검증용 핵심 지표 |
+| 관찰 트랙 / 집단 | 핵심 지표 | 측정 상태 (`12/13`) | 분모 (단위 명시) | 분자 (단위 명시) | 실제 수집 근거 및 분리·해석 규칙 |
+| --- | --- | --- | --- | --- | --- |
+| **트랙 1 · `내 공간` 추천 질문 복사** | **① 온라인 복사 실행 규모 · 선택 맥락 비율** | **측정 가능** *(세션 절대 건수 · `12/11` 운영 확인)* | 선택 맥락 비율 분모: 온라인 `ai_prompt_copy` (`properties.success = true`) 발생 고유 세션 수 (`session_id`) *(절대 세션 건수는 단일 지표)* | ① 온라인 `ai_prompt_copy` (`properties.success = true`) 발생 고유 세션 수 (`session_id`)<br>② 선택 맥락 비율 분자: 동일 조건 중 `properties.includeContext = true` 세션 수 | [복사 이벤트 호출](../../apps/web/app/%5Blocale%5D/account/page.tsx#L722-L729)은 **온라인일 때만** `ai_prompt_copy`를 전송하며, `12/11` 운영 검증에서 `userId`·`clientId` `null` 및 `success`·`includeContext` 적재를 확인. 고유 사람 수로 환산하지 않으며 오프라인 복사와 외부 붙여넣기 완료는 범위 밖 |
+| **트랙 1 · `내 공간` 추천 질문 복사** | **② `내 공간` 전체 진입 대비 복사 활용률** | **`미측정`** *(별도 진입 이벤트/추출 근거 확보 시 전환)* | *(보류 — 기간 내 `/account`, `/en/account` 전체 진입 웹/PWA 고유 세션 수)* | 온라인 `ai_prompt_copy` (`properties.success = true`) 발생 고유 세션 수 (`session_id`) | [세션 진입 수집](../../apps/web/lib/analytics.ts#L394-L424)과 [랜딩 추출](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java#L80-L111)의 `app_open` `landingPath`는 **해당 세션의 최초 랜딩 경로**만 남기므로, 홈(`/`)에서 `내 공간`(`/account`)으로 내부 이동한 전체 세션을 분모로 셀 수 없음. 별도 진입 이벤트나 추출 근거 확보 전까지 활용률 산출 보류 |
+| **트랙 2 · 디렉터리/귀환 웹 유입** | **디렉터리별 유입 및 `0편` 귀환 웹 세션** | **측정 가능** *(웹 세션 단위 · `12/11` 운영 확인)* | — *(채널·캠페인별 독립 웹 세션 지표)* | ① `utm_campaign=ai_first_record` (`utm_source=mcp_widget`) 진입 `appOpenSessions` · `engagedSessions` · `firstLogSessions`<br>② 각 디렉터리 고정 `byCampaign`(`ai_directory_*`)·`bySource` 웹 세션 | [첫 기록 경로](../../apps/web/lib/ai/paths.ts#L13-L20)와 [랜딩 추출](../../apps/api/src/main/java/com/watchlog/api/service/AcquisitionAnalyticsQuery.java#L94-L111) 기준 `12/11` 격리 API·운영 데스크톱 검증 통과. 웹 방문 세션(`session_id`)과 실제 첫 저장 계정 수는 합산하지 않음 |
+| **트랙 2 · 집단 ① 기존 기록 보유 연결** *(연결 시점 활성 기록 `≥ 1편`)* | **원격 실조회율 및 7일+ 재조회율** | **`미측정`** *(추출 쿼리 연결·검증 전 산출 보류)* | *(보류 — 기간 내 공용 OAuth 연결 완료 기존 기록 보유 계정 수)* | *(보류 — ① `GET /api/ai/timeline/logs` 실조회 `≥ 1회` 계정 수, ② 연결 7일 이후 재조회 계정 수)* | [온보딩 이력](../../apps/api/src/main/java/com/watchlog/api/service/PublicAiOnboardingService.java#L74-L100) (`public_ai_onboardings`)은 `key_hash`·`request_hash`·`user_id`·`device_id`를, [읽기 API](../../apps/api/src/main/java/com/watchlog/api/web/PublicAiTimelineController.java#L85-L94)는 응답(`Timeline(items, emptyReason)`)만 반환하며, 두 이력을 집계표의 집단 분모·실조회율로 연결하는 추출 쿼리와 검증 결과가 아직 없음. 검증 전까지 **`미측정`** 유지(집단 ②와 합산 금지) |
+| **트랙 2 · 집단 ② 신규 생성 `0편` 연결** *(공용 OAuth 신규 계정)* | **① 발견 → 신규 `0편` 연결 전환율<br>② 7일 내 첫 저장 · ③ AI 재조회율** | **`미측정`** *(추출 쿼리 연결·검증 전 산출 보류)* | *(보류 — ① 출처별 승인 화면 도달 세션, ② 7일 관찰 완료 신규 연결 계정 수, ③ 첫 저장 완료 계정 수)* | *(보류 — ① 신규 `0편` 연결 계정 수, ② 7일 내 `first_log_create`/직접 저장 확인 계정 수, ③ 첫 저장 후 AI 재조회 계정 수)* | 승인 화면 도달 분모, `public_ai_onboardings` 기반 신규 `0편` vs 기존 `≥ 1편` 연결 계정 분류, `first_log_create` 및 이후 `/api/ai/timeline/logs` 재조회를 연결하는 검증된 추출 쿼리가 확보되기 전까지 전환율·실조회율을 **`미측정`** 으로 유지 |
+
+> **운영 참고치 표기 원칙**: 후속 추출 근거가 검증되기 전이라도 운영 점검 시 `public_ai_onboardings` 누적 건수나 연결된 AI 기기 등록 스냅샷을 참고할 수 있으나, 이를 `미측정` 항목(전환율·실조회율·재조회율)의 대체값으로 보고하지 않습니다.
 
 ---
 
-## 5. `12월 10일(목)` 본부 대조 및 `12월 11일(금)` 실행 체크리스트
+## 5. 실행·추적 현황 체크리스트 (`2026-12-13` 갱신)
 
-- [ ] **`12/09(수)` 마감 인계 (본 PR)**: 한·영 사용자 안내 초안, Claude 공식 제출 시트(`#242`), 공식 MCP Registry `server.json` 및 오픈 카탈로그 등록안(`#243`), 고정 UTM 규격 및 3트랙 분리 측정표(`#226`) 인계 완료.
-- [ ] **계정 소유자 확인 대기 2건**:
-  1. Claude 유료 계정의 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출 포털 접근 및 웹·모바일 커스텀 커넥터 실확인 환경
-  2. Google 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 프리뷰 자격 및 콘솔 접근 상태
-- [ ] **`12/10(목)` 본부 통합 대조**: 운영 배포 전 `PR #232`·`PR #233` 최종 통합 후보에서 한·영 문구 일치, `ai_prompt_copy` 및 `ai_first_record` 수집 예시, `app.ottline/ottline` 도메인 소유권 인증 방식(HTTP 챌린지 vs DNS TXT) 확정.
-- [ ] **`12/11(금)` 운영 배포 인수 후 실행**:
-  1. 운영 집계 시작일·분모·제외 기준을 비공개 운영 기준선 카드(`313863452`)에 기록.
-  2. 본부가 운영 검증한 공용 경로(`https://ottline.app/mcp`)·실연결 증거를 바탕으로 **Claude 공식 제출([#242](https://github.com/chawon/ott/issues/242))** 및 **Official MCP Registry → Glama → Smithery → MCP.so 등록([#243](https://github.com/chawon/ott/issues/243))** 진행.
-  3. 각 디렉터리의 접수·심사·실제 게시 URL을 확인한 뒤 공개 안내를 순차 반영.
+- [x] **`12/09(수)` 마감 산출물 인계 (본 PR)**: 한·영 사용자 안내 초안, Claude 공식 제출 시트(`#242`), 공식 MCP Registry `server.json` 및 오픈 카탈로그 등록안(`#243`), 고정 UTM 규격 및 3트랙 분리 측정표(`#226`).
+- [x] **`12/09` 본부 측정 리뷰 반영**: `ai_prompt_copy` 온라인 복사 세션의 확인 가능 범위와 `내 공간` 전체 진입 활용률·연결 집단·재조회 지표의 `미측정` 경계 정렬.
+- [x] **`12/11(금)` 공용 AI 연결 운영 배포 인수 ([`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6))**: API·Web 운영 배포, `ai_first_record` 귀환 및 `ai_prompt_copy` 수집 확인, 한·영 오프라인 복사 확인([#223 인수](https://github.com/chawon/ott/issues/223#issuecomment-7620907671)).
+- [x] **`12/12(토)` 운영 Claude 1시간+ 재조회 실사용 확인** ([#242 인계](https://github.com/chawon/ott/issues/242#issuecomment-7646210914)).
+- [ ] **남은 실행 항목**:
+  1. **`#242` Claude 공식 디렉터리 제출**: 남은 실기기 2건(연결 해제 후 권한 차단 · 휴대폰 첫 기록 저장 후 재조회) 확인 및 유료 계정 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출·접수 기록.
+  2. **`#243` 공식 MCP Registry · 오픈 카탈로그 등록**: `app.ottline` DNS TXT(`v=MCPv1; k=ed25519; ...`) 검증 → `mcp-publisher publish`(`server.json` `0.1.0`) → Glama · Smithery 자동 색인 확인 및 `MCP.so` 직접 제출.
+  3. **Google Gemini 개발자 프리뷰 확인**: 소유자 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 접근 확인.
+  4. **후속 추출 근거·쿼리 검증 (`#226` / `#169`)**: `내 공간` 진입 분모, `public_ai_onboardings` 기반 집단 분리, `/api/ai/timeline/logs` 실조회·재조회 추출 쿼리 대조 후 `미측정` 항목 전환 여부 확정.
