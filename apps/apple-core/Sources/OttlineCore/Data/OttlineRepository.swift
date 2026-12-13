@@ -99,6 +99,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     private let syncLock = NSLock()
     private var isSyncingFlag = false
     private var pendingSyncRetryFlag = false
+    private var syncWaiters: [CheckedContinuation<Bool?, Never>] = []
+    var hasPendingSyncRetryForTesting: Bool {
+        syncLock.withLock { pendingSyncRetryFlag && !syncWaiters.isEmpty }
+    }
     private var appOpenTracked = false
     private var prefsCancellable: AnyCancellable?
 
@@ -1339,34 +1343,61 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     // MARK: - 3. Outbox Sync (Push + Pull with Monotonic Revision Check & LWW)
 
-    private func tryAcquireSyncLock() -> Bool {
-        syncLock.lock()
-        defer { syncLock.unlock() }
-        if isSyncingFlag {
-            pendingSyncRetryFlag = true
+    /// Acquires the exclusive sync loop, or coalesces onto the in-flight run while scheduling one trailing retry.
+    /// Returns `nil` when the caller now owns the sync loop, or the resolved sync outcome when coalesced.
+    private func acquireSyncLockOrWait() async -> Bool? {
+        let acquiredImmediately: Bool = syncLock.withLock {
+            if !isSyncingFlag {
+                isSyncingFlag = true
+                pendingSyncRetryFlag = false
+                return true
+            }
             return false
         }
-        isSyncingFlag = true
-        pendingSyncRetryFlag = false
-        return true
-    }
-
-    private func consumePendingRetryOrReleaseLock() -> Bool {
-        syncLock.lock()
-        defer { syncLock.unlock() }
-        if pendingSyncRetryFlag {
-            pendingSyncRetryFlag = false
-            return true
+        if acquiredImmediately {
+            return nil
         }
-        isSyncingFlag = false
-        return false
+        return await withCheckedContinuation { continuation in
+            let resumeImmediately: Bool = syncLock.withLock {
+                if !isSyncingFlag {
+                    isSyncingFlag = true
+                    pendingSyncRetryFlag = false
+                    return true
+                }
+                pendingSyncRetryFlag = true
+                syncWaiters.append(continuation)
+                return false
+            }
+            if resumeImmediately {
+                continuation.resume(returning: nil)
+            }
+        }
     }
 
-    private func releaseSyncLock() {
-        syncLock.lock()
-        isSyncingFlag = false
-        pendingSyncRetryFlag = false
-        syncLock.unlock()
+    private func finishIterationOrDrainWaiters(result: Bool) -> Bool {
+        enum Outcome {
+            case retry
+            case finished([CheckedContinuation<Bool?, Never>])
+        }
+        let outcome: Outcome = syncLock.withLock {
+            if pendingSyncRetryFlag {
+                pendingSyncRetryFlag = false
+                return .retry
+            }
+            isSyncingFlag = false
+            let waiters = syncWaiters
+            syncWaiters.removeAll()
+            return .finished(waiters)
+        }
+        switch outcome {
+        case .retry:
+            return true
+        case .finished(let waiters):
+            for waiter in waiters {
+                waiter.resume(returning: result)
+            }
+            return false
+        }
     }
 
     @discardableResult
@@ -1377,21 +1408,24 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             return false
         }
         prefs.retryPendingVaultOperationsIfNeeded()
-        guard tryAcquireSyncLock() else {
-            return false
+        if let coalescedResult = await acquireSyncLockOrWait() {
+            return coalescedResult
         }
 
         var lastSucceeded = true
         repeat {
+            resolveDeferredVaultIfReadable()
+            prefs.retryPendingVaultOperationsIfNeeded()
             let pending = db.getAllOutbox()
             let snapBeforeSync = prefs.snapshot
             if snapBeforeSync.vaultReadDeferred {
                 updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
-                releaseSyncLock()
-                return false
+                lastSucceeded = false
+                continue
             }
             let hasAuth = !(snapBeforeSync.userId ?? "").isEmpty && !(snapBeforeSync.deviceId ?? "").isEmpty
             if pending.isEmpty && !hasAuth {
+                lastSucceeded = true
                 continue
             }
             if !hasAuth && isBlockingAnonymousRegistration {
@@ -1401,8 +1435,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     prefs.setOutboxOwnerUserId(pendingOwner)
                 }
                 updateSyncState(SyncState(status: .idle, lastSyncedAt: syncState.lastSyncedAt))
-                releaseSyncLock()
-                return false
+                lastSucceeded = false
+                continue
             }
 
             updateSyncState(SyncState(status: .syncing, lastSyncedAt: syncState.lastSyncedAt))
@@ -1412,8 +1446,8 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                 let auth = try await ensureAuthenticated()
                 guard let userId = auth.userId, let deviceId = auth.deviceId else {
                     updateSyncState(SyncState(status: .idle))
-                    releaseSyncLock()
-                    return false
+                    lastSucceeded = false
+                    continue
                 }
 
                 let snap = prefs.snapshot
@@ -1517,10 +1551,9 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     lastSyncedAt: syncState.lastSyncedAt,
                     errorMessage: error.localizedDescription
                 ))
-                releaseSyncLock()
-                return false
+                lastSucceeded = false
             }
-        } while consumePendingRetryOrReleaseLock()
+        } while finishIterationOrDrainWaiters(result: lastSucceeded)
 
         return lastSucceeded
     }
