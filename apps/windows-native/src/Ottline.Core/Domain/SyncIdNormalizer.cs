@@ -20,7 +20,9 @@ public static class SyncIdNormalizer
         static string Norm(string? s) => string.IsNullOrWhiteSpace(s) ? string.Empty : s.Trim();
         if (local.Status != server.Status) return true;
         if (local.Rating.HasValue != server.Rating.HasValue ||
-            (local.Rating.HasValue && Math.Abs(local.Rating.Value - server.Rating!.Value) > 0.05)) return true;
+            (local.Rating.HasValue && Math.Abs(local.Rating.Value - server.Rating!.Value) > 1e-6)) return true;
+        if (RecordFeelings.ResolveRecordFeeling(local.Rating, local.Reaction) !=
+            RecordFeelings.ResolveRecordFeeling(server.Rating, server.Reaction)) return true;
         if (!string.Equals(Norm(local.Note), Norm(server.Note), StringComparison.Ordinal)) return true;
         if (local.Spoiler != server.Spoiler) return true;
         if (!string.Equals(Norm(local.Ott), Norm(server.Ott), StringComparison.OrdinalIgnoreCase)) return true;

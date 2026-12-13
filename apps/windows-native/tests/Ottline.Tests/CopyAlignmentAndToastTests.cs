@@ -15,6 +15,7 @@ using Xunit;
 
 namespace Ottline.Tests;
 
+[Collection("WpfUi")]
 public sealed class CopyAlignmentAndToastTests
 {
     private static readonly Regex HangulRegex = new(@"[가-힣]", RegexOptions.Compiled);
@@ -407,15 +408,20 @@ public sealed class CopyAlignmentAndToastTests
     }
 
     [Fact]
-    public void Issue263Exclusions_CsvSchemaAndFeelingNumericValuesRemainUnchanged()
+    public void Issue263Aligned_CsvSchemaAndFeelingNumericValuesFollowContract()
     {
-        Assert.Equal((4.5, "SATISFIED"), RecordFeelings.ToPayloadValues(RecordFeeling.SATISFIED));
+        Assert.Equal((5.0, "SATISFIED"), RecordFeelings.ToPayloadValues(RecordFeeling.SATISFIED));
         Assert.Equal((3.0, "NEUTRAL"), RecordFeelings.ToPayloadValues(RecordFeeling.NEUTRAL));
-        Assert.Equal((1.5, "DISAPPOINTED"), RecordFeelings.ToPayloadValues(RecordFeeling.DISAPPOINTED));
+        Assert.Equal((1.0, "DISAPPOINTED"), RecordFeelings.ToPayloadValues(RecordFeeling.DISAPPOINTED));
+        Assert.Equal((null, null), RecordFeelings.ToPayloadValues(null));
 
-        var csv = CsvExporter.ExportLogsToCsv(Array.Empty<WatchLog>());
-        var firstLine = csv.TrimStart('\uFEFF').Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
-        Assert.Equal("WatchedOn,Title,Type,Status,Feeling,Platform,Place,Occasion,Season,Episode,Note,Spoiler,Revision", firstLine);
+        var koCsv = CsvExporter.ExportLogsToCsv(Array.Empty<WatchLog>(), "ko");
+        var koHeader = koCsv.TrimStart('\uFEFF').Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
+        Assert.Equal("기록일,제목,유형,상태,느낌,플랫폼,장소,상황,시즌,회차,메모,스포일러,수정본,평점", koHeader);
+
+        var enCsv = CsvExporter.ExportLogsToCsv(Array.Empty<WatchLog>(), "en");
+        var enHeader = enCsv.TrimStart('\uFEFF').Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
+        Assert.Equal("Date,Title,Type,Status,Feeling,Platform,Place,Occasion,Season,Episode,Note,Spoiler,Revision,Rating", enHeader);
     }
 
     [Theory]

@@ -359,6 +359,25 @@ public sealed class OttlineDatabase : IDisposable
         string outboxType,
         Func<WatchLog, string> payloadSerializer,
         (string Type, Func<WatchLog, string> PayloadSerializer)? extraOutbox = null,
+        bool preserveExistingSpoiler = false) =>
+        SaveLogAndOutboxAtomic(
+            log,
+            recordHistory,
+            outboxType,
+            RecordFeelings.ResolveRecordFeeling(log.Rating, log.Reaction),
+            FeelingUpdateMode.PreserveExisting,
+            (saved, _) => payloadSerializer(saved),
+            extraOutbox,
+            preserveExistingSpoiler);
+
+    public WatchLog SaveLogAndOutboxAtomic(
+        WatchLog log,
+        bool recordHistory,
+        string outboxType,
+        RecordFeeling? requestedFeeling,
+        FeelingUpdateMode feelingUpdateMode,
+        Func<WatchLog, SyncLogFeelingIntent, string> payloadSerializer,
+        (string Type, Func<WatchLog, string> PayloadSerializer)? extraOutbox = null,
         bool preserveExistingSpoiler = false)
     {
         lock (_syncRoot)
@@ -368,6 +387,7 @@ public sealed class OttlineDatabase : IDisposable
 
             var effectiveLog = log;
             var effectiveOutboxType = outboxType;
+            var isPostDeleteNew = false;
 
             // Guard against a concurrent sync transaction soft-deleting or remapping the target row
             // (whether legacy non-UUID or canonical UUID) after the caller read it and before this
@@ -403,6 +423,7 @@ public sealed class OttlineDatabase : IDisposable
                             DeletedAt = null
                         };
                         effectiveOutboxType = "UPSERT_LOG";
+                        isPostDeleteNew = true;
                     }
                     else if (directRow == null)
                     {
@@ -416,8 +437,83 @@ public sealed class OttlineDatabase : IDisposable
                 }
             }
 
+            WatchLog? existingActive = null;
+            if (!isPostDeleteNew)
+            {
+                existingActive = (!string.IsNullOrWhiteSpace(effectiveLog.Id)
+                                    ? GetLogInternal(conn, tx, effectiveLog.Id, includeDeleted: false)
+                                    : null)
+                                 ?? GetLogByTitleIdInternal(conn, tx, effectiveLog.Title.Id);
+            }
+
+            OutboxEvent? priorOutbox = existingActive != null
+                ? GetActiveLogOutboxInternal(conn, tx, existingActive.Id)
+                : null;
+            if (priorOutbox != null &&
+                string.Equals(priorOutbox.Type, "UPSERT_LOG", StringComparison.OrdinalIgnoreCase))
+            {
+                effectiveOutboxType = "UPSERT_LOG";
+            }
+
+            double? finalRating;
+            string? finalReaction;
+            SyncLogFeelingIntent finalIntent;
+
+            if (existingActive == null)
+            {
+                (finalRating, finalReaction) = RecordFeelings.ToPayloadValues(requestedFeeling);
+                finalIntent = finalRating.HasValue
+                    ? SyncLogFeelingIntent.Set(finalRating.Value)
+                    : SyncLogFeelingIntent.Unchanged;
+            }
+            else
+            {
+                var priorIntent = priorOutbox != null
+                    ? ParseOutboxFeelingIntent(priorOutbox.PayloadJson, existingActive)
+                    : null;
+                var existingFeeling = RecordFeelings.ResolveRecordFeeling(existingActive.Rating, existingActive.Reaction);
+                var treatAsPreserve = feelingUpdateMode == FeelingUpdateMode.PreserveExisting ||
+                                      (feelingUpdateMode == FeelingUpdateMode.Auto && requestedFeeling == existingFeeling);
+
+                if (treatAsPreserve)
+                {
+                    finalRating = existingActive.Rating;
+                    finalReaction = existingActive.Rating.HasValue
+                        ? RecordFeelings.ResolveFromRating(existingActive.Rating)?.ToWire()
+                        : RecordFeelingExtensions.FromWire(existingActive.Reaction)?.ToWire();
+                    finalIntent = priorIntent ?? SyncLogFeelingIntent.Unchanged;
+                }
+                else if (requestedFeeling.HasValue)
+                {
+                    (finalRating, finalReaction) = RecordFeelings.ToPayloadValues(requestedFeeling);
+                    finalIntent = SyncLogFeelingIntent.Set(finalRating!.Value);
+                }
+                else
+                {
+                    finalRating = null;
+                    finalReaction = null;
+                    finalIntent = SyncLogFeelingIntent.Clear;
+                }
+
+                if (SyncIdNormalizer.TryParseUtc(existingActive.UpdatedAt, out var prevUtc) &&
+                    SyncIdNormalizer.TryParseUtc(effectiveLog.UpdatedAt, out var nextUtc) &&
+                    nextUtc <= prevUtc)
+                {
+                    effectiveLog = effectiveLog with
+                    {
+                        UpdatedAt = prevUtc.AddMilliseconds(1).ToString("O", CultureInfo.InvariantCulture)
+                    };
+                }
+            }
+
+            effectiveLog = effectiveLog with
+            {
+                Rating = finalRating,
+                Reaction = finalReaction
+            };
+
             var saved = UpsertLogInternal(conn, tx, effectiveLog, recordHistory, preserveExistingSpoiler);
-            UpsertLogOutboxInternal(conn, tx, effectiveOutboxType, saved.Id, payloadSerializer(saved));
+            UpsertLogOutboxInternal(conn, tx, effectiveOutboxType, saved.Id, payloadSerializer(saved, finalIntent));
 
             if (extraOutbox.HasValue)
             {
@@ -427,6 +523,94 @@ public sealed class OttlineDatabase : IDisposable
             tx.Commit();
             return saved;
         }
+    }
+
+    public static SyncLogFeelingIntent ParseOutboxFeelingIntent(string? payloadJson, WatchLog? fallbackLog = null)
+    {
+        if (!string.IsNullOrWhiteSpace(payloadJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(payloadJson);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    double? payloadRating = null;
+                    if (root.TryGetProperty("rating", out var ratingEl) && ratingEl.ValueKind == JsonValueKind.Number)
+                    {
+                        payloadRating = ratingEl.GetDouble();
+                    }
+
+                    if (root.TryGetProperty("feelingIntent", out var intentEl) && intentEl.ValueKind == JsonValueKind.String)
+                    {
+                        var kind = intentEl.GetString()?.Trim().ToLowerInvariant();
+                        switch (kind)
+                        {
+                            case "clear":
+                                return SyncLogFeelingIntent.Clear;
+                            case "set":
+                            {
+                                var resolvedRating = RecordFeelings.IsValidRating(payloadRating)
+                                    ? payloadRating
+                                    : (RecordFeelings.IsValidRating(fallbackLog?.Rating) ? fallbackLog!.Rating : null);
+                                return resolvedRating.HasValue
+                                    ? SyncLogFeelingIntent.Set(resolvedRating.Value)
+                                    : SyncLogFeelingIntent.Unchanged;
+                            }
+                            case "unchanged":
+                                return SyncLogFeelingIntent.Unchanged;
+                        }
+                    }
+
+                    if (root.TryGetProperty("clearRating", out var clearEl) && clearEl.ValueKind == JsonValueKind.True)
+                    {
+                        return SyncLogFeelingIntent.Clear;
+                    }
+
+                    if (RecordFeelings.IsValidRating(payloadRating))
+                    {
+                        return SyncLogFeelingIntent.Set(payloadRating!.Value);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore malformed/minimal test outbox JSON and fall back to local row state.
+            }
+        }
+
+        return RecordFeelings.IsValidRating(fallbackLog?.Rating)
+            ? SyncLogFeelingIntent.Set(fallbackLog!.Rating!.Value)
+            : SyncLogFeelingIntent.Unchanged;
+    }
+
+    private static OutboxEvent? GetActiveLogOutboxInternal(SqliteConnection conn, SqliteTransaction tx, string logId)
+    {
+        if (string.IsNullOrWhiteSpace(logId)) return null;
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = @"
+            SELECT id, type, entity_id, payload_json, created_at, retry_count, last_error
+            FROM outbox
+            WHERE entity_id = $entity_id
+              AND type IN ('UPSERT_LOG', 'UPDATE_LOG')
+              AND (last_error IS NULL OR last_error != $stale_marker)
+            ORDER BY created_at DESC
+            LIMIT 1;
+        ";
+        cmd.Parameters.AddWithValue("$entity_id", logId);
+        cmd.Parameters.AddWithValue("$stale_marker", StalePendingPullMarker);
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new OutboxEvent(
+            Id: reader.GetString(0),
+            Type: reader.GetString(1),
+            EntityId: reader.GetString(2),
+            PayloadJson: reader.GetString(3),
+            CreatedAt: reader.GetString(4),
+            RetryCount: reader.GetInt32(5),
+            LastError: reader.IsDBNull(6) ? null : reader.GetString(6)
+        );
     }
 
     private static WatchLog UpsertLogInternal(SqliteConnection conn, SqliteTransaction tx, WatchLog log, bool recordHistory,
@@ -1453,7 +1637,7 @@ public sealed class OttlineDatabase : IDisposable
         using var checkCmd = conn.CreateCommand();
         checkCmd.Transaction = tx;
         checkCmd.CommandText = @"
-            SELECT status, rating, note, spoiler, ott, place, occasion, season_number, episode_number, watched_on
+            SELECT status, rating, reaction, note, spoiler, ott, place, occasion, season_number, episode_number, watched_on
             FROM log_history
             WHERE log_id = $log_id
             ORDER BY revision DESC, recorded_at DESC
@@ -1466,20 +1650,24 @@ public sealed class OttlineDatabase : IDisposable
             {
                 var hStatus = reader.GetString(0);
                 var hRating = reader.IsDBNull(1) ? (double?)null : reader.GetDouble(1);
-                var hNote = reader.IsDBNull(2) ? null : reader.GetString(2);
-                var hSpoiler = reader.GetInt32(3) != 0;
-                var hOtt = reader.IsDBNull(4) ? null : reader.GetString(4);
-                var hPlace = reader.IsDBNull(5) ? null : reader.GetString(5);
-                var hOccasion = reader.IsDBNull(6) ? null : reader.GetString(6);
-                var hSeason = reader.IsDBNull(7) ? (int?)null : reader.GetInt32(7);
-                var hEpisode = reader.IsDBNull(8) ? (int?)null : reader.GetInt32(8);
-                var hWatchedOn = reader.GetString(9);
+                var hReaction = reader.IsDBNull(2) ? null : reader.GetString(2);
+                var hNote = reader.IsDBNull(3) ? null : reader.GetString(3);
+                var hSpoiler = reader.GetInt32(4) != 0;
+                var hOtt = reader.IsDBNull(5) ? null : reader.GetString(5);
+                var hPlace = reader.IsDBNull(6) ? null : reader.GetString(6);
+                var hOccasion = reader.IsDBNull(7) ? null : reader.GetString(7);
+                var hSeason = reader.IsDBNull(8) ? (int?)null : reader.GetInt32(8);
+                var hEpisode = reader.IsDBNull(9) ? (int?)null : reader.GetInt32(9);
+                var hWatchedOn = reader.GetString(10);
 
                 static string Norm(string? v) => string.IsNullOrWhiteSpace(v) ? string.Empty : v.Trim();
                 var sameRating = hRating.HasValue == log.Rating.HasValue &&
-                                 (!hRating.HasValue || Math.Abs(hRating.Value - log.Rating!.Value) <= 0.05);
+                                 (!hRating.HasValue || Math.Abs(hRating.Value - log.Rating!.Value) <= 1e-6);
+                var sameFeeling = RecordFeelings.ResolveRecordFeeling(hRating, hReaction) ==
+                                  RecordFeelings.ResolveRecordFeeling(log.Rating, log.Reaction);
                 if (string.Equals(hStatus, log.Status.ToWire(), StringComparison.OrdinalIgnoreCase) &&
                     sameRating &&
+                    sameFeeling &&
                     string.Equals(Norm(hNote), Norm(log.Note), StringComparison.Ordinal) &&
                     hSpoiler == log.Spoiler &&
                     string.Equals(Norm(hOtt), Norm(log.Ott), StringComparison.OrdinalIgnoreCase) &&
