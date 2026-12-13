@@ -1,11 +1,12 @@
 # AI 채팅 타임라인 연결 한·영 안내, 외부 디렉터리 제출 시트 및 분리 측정안 (2026-12-08)
 
-- **기준일**: `2026-12-13` (초안 `2026-12-08` · `12/09` 본부 리뷰 반영 · `12/11` 공용 AI 연결 API·Web 운영 배포 [`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6) 및 `12/12` Claude 실사용 재조회 확인 반영)
+2026년 12월 13일 기준으로 [공식 MCP Registry 게시](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)와 [무료 카탈로그 운영 범위](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)를 반영했습니다.
+
 - **담당 역할**: 마케팅 담당 (`플랫폼=공통`, `담당 역할=마케팅 담당`)
 - **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244)
 - **기준 문서**: [1차 AI 연결 변경안](../changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리·무코드 온보딩 확정안](../changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [ChatGPT 재심사 준비·접수 기록](../changes/chatgpt-resubmission-prep-2026-12-04.md) · [DESIGN.md](../../DESIGN.md) · [마케팅 운영](../marketing-operations.md) · [플랫폼 현황](../platforms.md) · [오티티라인 브랜드 ASO](store-search-visibility-and-ko-brand-aso-2026-11-28.md)
 
-> **공개·제출 경계 (`12/11` 운영 배포 완료 반영)**: 이 문서는 `12월 9일(수)` 마케팅 마감 산출물(`#226` · `#242` · `#243`)을 바탕으로 **`12/09` 본부 측정 리뷰**와 **`12/11` 운영 배포(`88d3bd6`) · `12/12` Claude 실연결 확인**을 반영한 기준 문서입니다.
+> 12월 9일 측정안 검토, 11일 공용 연결 배포, 12일 Claude 재조회 확인, 13일 공식 MCP Registry 게시 결과를 반영했습니다. 각 디렉터리의 심사와 게시 여부는 3-3절에서 구분합니다.
 > - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 커밋 `88d3bd6`으로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
 > - **심사형 디렉터리 비노출 경계**: OpenAI ChatGPT 앱([#227](https://github.com/chawon/ott/issues/227), `2026-12-05 22:41 KST` 접수 · `Submitted / In review` · `Not published`)과 Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242), 남은 실기기 2건 확인 후 제출 예정)는 **각각 승인일과 실제 공개 URL을 확인한 뒤** `/about`, `/en/about`, 스토어 설명에 공식 등재로 표기합니다.
 > - **오프라인 복사 범위 정합 (`#259`)**: Web/PWA `내 공간`의 오프라인 추천 질문 복사는 **이미 열어 둔 `내 공간` 및 설치형 PWA 캐시 경로(`/account` · `/en/account`)** 기준으로 안내하며, 미캐시 콜드 오프라인 진입에서도 타임라인을 열 수 있는 것처럼 과장하지 않습니다.
@@ -145,11 +146,11 @@
 
 ---
 
-## 3. 공식 MCP Registry `server.json` 초안, 오픈 카탈로그 및 Gemini 점검표 (`#243` · `#226`)
+## 3. 공식 MCP Registry 게시 기록과 무료 카탈로그 점검표 (#243 · #226)
 
-### 3-1. Official MCP Registry `server.json` 초안 (`#243`)
+### 3-1. Official MCP Registry에 게시한 `server.json` (#243)
 
-`12월 11일(금)` 운영 배포([`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6))로 `https://ottline.app/mcp`가 준비되었으므로, `app.ottline` 도메인 소유권 검증 후 `mcp-publisher validate` → `mcp-publisher publish`로 공식 Registry(`registry.modelcontextprotocol.io`)에 등록할 원격 서버 매니페스트입니다. *(공식 스키마 `description` 길이 제한 `<= 100자` 준수: 아래 영문 설명 **`78자`**, [`mcpServer.ts`](../../apps/web/lib/ai/mcpServer.ts#L37) 서버 버전 **`0.1.0`** 일치)*
+2026년 12월 13일 17:36 KST에 `app.ottline/ottline` 버전 `0.1.0`을 게시했습니다. [Registry 최신 항목](https://registry.modelcontextprotocol.io/v0.1/servers/app.ottline%2Fottline/versions/latest)과 [검색 결과](https://registry.modelcontextprotocol.io/v0.1/servers?search=app.ottline%2Fottline)에서 `active`와 `isLatest=true`, 원격 주소 및 캠페인 링크를 확인했습니다. 아래 설정은 게시 시점의 서버 정보와 일치합니다.
 
 ```json
 {
@@ -168,23 +169,26 @@
 }
 ```
 
-- **네임스페이스 소유권 확인 (`app.ottline/ottline`)**:
-  - **권장 — DNS TXT 방식 (코드 배포 불필요)**: `ottline.app` 루트 DNS TXT 레코드에 `v=MCPv1; k=ed25519; p=<BASE64_PUBLIC_KEY>`를 등록한 뒤 `mcp-publisher login dns --domain ottline.app --private-key <HEX_KEY>`로 인증합니다.
-  - **대안 — HTTP 챌린지 방식**: Web 정적 파일 또는 라우트로 `https://ottline.app/.well-known/mcp-registry-auth` (`200 OK` · `text/plain` · 4,096B 미만 · 리다이렉트 금지)를 제공한 뒤 `mcp-publisher login http`로 인증합니다.
-  - `version` 값은 운영 [`mcpServer.ts`](../../apps/web/lib/ai/mcpServer.ts#L37)의 `"0.1.0"`과 일치시켰으며, 향후 서버 버전 상향 시 함께 갱신합니다.
+#### 게시 후 관리
+
+- [도메인 소유권 확인](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)에 사용한 `ottline.app` 루트의 `v=MCPv1` TXT 레코드를 유지합니다. 인증용 개인 키는 문서와 작업 로그에 남기지 않습니다.
+- 서버 버전을 올릴 때 [운영 코드](../../apps/web/lib/ai/mcpServer.ts#L37)와 `server.json`의 버전을 함께 바꾸고, 게시 후 최신 항목에서 버전과 주소를 대조합니다.
 
 ### 3-2. 오픈 카탈로그 순차 등록 절차 및 한·영 소개 문안 (`#243`)
 
 | 순서 | 채널 | 공식 절차 및 운영 특성 (`2026-12` 기준) | 사용할 Website URL (고정 UTM · PII 0건) | 추적 기록 항목 |
 | --- | --- | --- | --- | --- |
-| **1** | **Official MCP Registry** | `app.ottline` 도메인 인증 후 `mcp-publisher`로 `server.json` 게시 | `https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry` | 게시 버전 · 접수일 · Registry 공개 URL |
-| **2** | **Glama** (`glama.ai`) | 공식 MCP Registry 등재 서버의 자동 색인·헬스 스캔 여부 먼저 확인(미색인 시 제출 경로 점검) | `https://ottline.app/?utm_source=glama&utm_medium=ai_directory&utm_campaign=ai_directory_glama` | 색인 확인일 · 스캔 통과 여부 · 공개 URL |
-| **3** | **Smithery** (`smithery.ai`) | `2026-10-31` Arcade.dev 전환으로 자체 프록시·CLI 종료, 벤더 공식 URL 직결 비프록시 디렉터리로 운영 중 → 공식 Registry 게시 후 목록 반영 여부 및 등록 경로 확인 | `https://ottline.app/?utm_source=smithery&utm_medium=ai_directory&utm_campaign=ai_directory_smithery` | 등록 가능 여부 · 반영일 · 공개 URL |
-| **4** | **MCP.so** (`mcp.so/submit`) | `12/11` 공용 연결 운영 검증 완료 직후 한·영 소개와 원격 URL(`https://ottline.app/mcp`) 직접 제출 | `https://ottline.app/?utm_source=mcp_so&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_so` | 접수일 · 게시일 · 공개 URL |
+| **1** | **Official MCP Registry** | [0.1.0 게시 완료](https://github.com/chawon/ott/issues/243#issuecomment-7669070892) | `https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry` | [공개 항목](https://registry.modelcontextprotocol.io/v0.1/servers/app.ottline%2Fottline/versions/latest) · 12월 13일 17:36 KST |
+| **2** | **Glama** (`glama.ai`) | 자동 색인과 연결 검사 결과를 확인한 뒤 미등재 시 무료 제출 경로를 점검합니다. | `https://ottline.app/?utm_source=glama&utm_medium=ai_directory&utm_campaign=ai_directory_glama` | 색인 확인일 · 스캔 통과 여부 · 공개 URL |
+| **3** | **Smithery** (`smithery.ai`) | 자동 색인 여부와 무료 등록 경로를 확인합니다. | `https://ottline.app/?utm_source=smithery&utm_medium=ai_directory&utm_campaign=ai_directory_smithery` | 반영일 · 공개 URL |
+| **4** | **PulseMCP** (`pulsemcp.com`) | 자동 색인 여부와 무료 등록 경로를 확인합니다. | 별도 링크를 지정할 수 있는지 먼저 확인합니다. | 반영일 · 공개 URL |
 
-- **오픈 카탈로그용 짧은 한·영 소개 (`MCP.so` · 큐레이터 안내용)**:
-  - **EN**: `ottline — Personal movie, series, and book timeline connector (read-only remote MCP + OAuth 2.1). Let your AI read what you watched and read—without re-explaining your taste or leaking private notes. Start a new timeline with zero codes or connect an existing browser timeline, then open ottline to keep new records yourself.`
-  - **KO**: `ottline (오티티라인) — 영화·시리즈·책 감상 타임라인 읽기 전용 원격 MCP 커넥터(OAuth 2.1). 이미 본 영화·드라마·읽은 책을 제외하고 내 취향(최고예요·볼만해요·아쉬워요 / 인생책·무난해요·아쉬워요)대로 추천받을 수 있어요. 코드 없이 새 타임라인으로 바로 시작하거나 기존 브라우저 기록을 연결하고, 남기고 싶은 작품은 ottline에서 직접 ‘기록 남기기’로 보관해요.`
+[12월 13일 무료 등록 원칙](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)에 따라 유료 제출이 필요한 MCP.so는 대상에서 제외했습니다. 자동 색인된 페이지가 Registry의 원래 링크를 그대로 사용하면 `mcp_registry`로 집계될 수 있습니다. 카탈로그별 출처는 공개 페이지의 실제 링크와 유입 값이 일치할 때만 구분합니다.
+
+#### 무료 카탈로그용 소개
+
+- **EN** · Ask your AI for recommendations based on the movies, series and books in your ottline timeline. The connection is read-only. Notes, places and occasions are shared only if you opt in. You can start a new timeline without a code or connect an existing one.
+- **KO** · ottline(오티티라인)에 기록한 영화·시리즈·책을 바탕으로 AI에 추천을 요청해 보세요. AI는 기록을 읽을 수만 있어요. 메모·장소·상황은 직접 허용할 때만 제공해요. 코드 없이 새 타임라인을 시작하거나 기존 타임라인을 연결할 수 있어요.
 
 ### 3-3. 카탈로그 등재 · 공식 디렉터리 · 실클라이언트 지원 구분 기록표
 
@@ -194,7 +198,8 @@
 | --- | --- | --- | --- | --- |
 | **ChatGPT 앱** | 공식 디렉터리 | `Submitted / In review` (`12/05 22:41 KST`, [#227](https://github.com/chawon/ott/issues/227)) | `chatgpt.com` 합성 데모 검증 완료(`bf35c34`·`6c174df`) | `Not published` (승인·게시 후 공개) |
 | **Claude** | 공식 디렉터리 + 커스텀 커넥터 | 남은 실기기 2건 확인 후 제출 예정 ([#242](https://github.com/chawon/ott/issues/242)) | `12/11` 운영 배포(`88d3bd6`) 및 `12/12` 운영 Claude 커스텀 커넥터 1시간+ 재조회 실사용 확인 완료; 남은 2건(연결 해제 후 거부 · 모바일 첫 기록 귀환) 확인 중 | 커스텀 연결은 실연결 확인 기반 안내, 공식 등재는 승인 후 표기 |
-| **Official MCP Registry · Glama · Smithery · MCP.so** | 오픈 카탈로그 | 운영 배포 완료(`88d3bd6`) · 등록 실행 가능 ([#243](https://github.com/chawon/ott/issues/243)) | 카탈로그 등재 대상(`https://ottline.app/mcp` `401` · 메타데이터 `200` · `/ai/connect` `200` 운영 확인, 클라이언트 지원과 분리) | 등록 후 공개 URL 개별 기록 |
+| **Official MCP Registry** | 오픈 카탈로그 | 12월 13일 버전 `0.1.0` 게시 | `https://ottline.app/mcp` 미인증 요청 401 및 OAuth 메타데이터 200 확인 | [공개 항목](https://registry.modelcontextprotocol.io/v0.1/servers/app.ottline%2Fottline/versions/latest) |
+| **Glama · Smithery · PulseMCP** | 오픈 카탈로그 | [무료 등재 확인 중](https://github.com/chawon/ott/issues/243#issuecomment-7669178750) | 개별 클라이언트에서 연결 여부는 미확인 | 공개 주소를 확인한 뒤 채널별로 기록 |
 | **Perplexity · Grok · Mistral Le Chat · Raycast** | 외부 AI 클라이언트 | 미확인 | **미확인** *(클라이언트별 실제 원격 MCP 연결·조회 확인 전 지원 표기 금지)* | 확인 완료 클라이언트만 별도 기록 |
 | **Google Gemini Connected Apps** | 개발자 프리뷰 콘솔 | **소유자 계정 프리뷰 자격·콘솔 확인 대기** ([#226](https://github.com/chawon/ott/issues/226)) | `developers.google.com/connected-apps` 및 `gemini.google.com/devmode` 확인 후 테스트 범위 확정 | 미개방 구간은 `12/11` 운영 `내 공간` 질문 복사로 즉시 대응 |
 
@@ -214,7 +219,7 @@
 | **Official MCP Registry Website URL** | `https://ottline.app/?utm_source=mcp_registry&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_registry` | `mcp_registry` | `ai_directory` | `ai_directory_mcp_registry` | `bySource=mcp_registry`, `byCampaign=ai_directory_mcp_registry` (`byChannel=referral`) |
 | **Glama 프로필 URL** | `https://ottline.app/?utm_source=glama&utm_medium=ai_directory&utm_campaign=ai_directory_glama` | `glama` | `ai_directory` | `ai_directory_glama` | `bySource=glama`, `byCampaign=ai_directory_glama` (`byChannel=referral`) |
 | **Smithery 프로필 URL** | `https://ottline.app/?utm_source=smithery&utm_medium=ai_directory&utm_campaign=ai_directory_smithery` | `smithery` | `ai_directory` | `ai_directory_smithery` | `bySource=smithery`, `byCampaign=ai_directory_smithery` (`byChannel=referral`) |
-| **MCP.so 프로필 URL** | `https://ottline.app/?utm_source=mcp_so&utm_medium=ai_directory&utm_campaign=ai_directory_mcp_so` | `mcp_so` | `ai_directory` | `ai_directory_mcp_so` | `bySource=mcp_so`, `byCampaign=ai_directory_mcp_so` (`byChannel=referral`) |
+| **PulseMCP** | 공개 주소 및 링크 편집 가능 여부 확인 대기 | 미정 | 미정 | 미정 | 전용 링크가 확인되기 전에는 별도 캠페인으로 집계하지 않습니다. |
 
 > **집계 해석 주의**: 현행 `AcquisitionAnalyticsQuery.channelForKnownSource`는 `chatgpt`·`perplexity`·`claude`·`gemini`·`copilot` 5종만 `ai_referral`로 분류하고 `mcp_widget`과 오픈 카탈로그 출처는 `referral`로 분류합니다. 따라서 운영 보고 시에는 `byChannel` 합산에 의존하지 않고 **`byCampaign`과 `bySource` 각 행을 기준 축**으로 분리 보고하며, 출처가 비어 있는 방문은 `unknown` 또는 `direct`로 유지합니다.
 
@@ -222,7 +227,7 @@
 
 - **관찰 구간**:
   - **트랙 1(`내 공간` 복사) 및 공용 연결 기본 구간**: `[2026-12-11 운영 공개 시각, 공개 + 완료 28일)` KST (`88d3bd6`)
-  - **채널별 디렉터리 성과 구간**: 각 디렉터리(`Claude #242`, `Official MCP Registry #243`, `ChatGPT #227`)의 **실제 공개 URL 확인일**부터 완료 28일(KST)을 별도로 기산
+  - 디렉터리마다 실제 공개 URL 확인일부터 28일을 계산합니다. [공식 MCP Registry](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)의 첫 관찰 기간은 2026년 12월 13일 17:36부터 2027년 1월 10일 17:36 직전까지(KST)입니다. `ai_directory_mcp_registry` 캠페인과 `mcp_registry` 출처를 대조합니다.
 - **공통 제외 기준**: 운영자(`EXCLUDED_ADMIN_ID`), QA 계정, 심사용 합성 데모 계정(`Demo-Main` · `Demo-Empty` · `Demo-Isolation`), 테스트 토큰/세션 제외. 프롬프트 원문, 메모 내용, 연결 코드, 내부 ID는 공개 보고 및 분석 이벤트에서 완전 제외.
 - **수집 상태 구분 원칙 (`12/09` 본부 리뷰 · `12/11` 운영 인수 반영)**: 현재 이벤트·집계 쿼리로 직접 확인 가능한 **세션 카운트·캠페인 귀환 지표**와, 별도 진입 이벤트 또는 검증된 DB 추출 쿼리가 확보되기 전까지 **`미측정`** 으로 유지할 **비율·집단 전환율·재조회율**을 명확히 분리합니다.
 
@@ -244,8 +249,9 @@
 - [x] **`12/09` 본부 측정 리뷰 반영**: `ai_prompt_copy` 온라인 복사 세션의 확인 가능 범위와 `내 공간` 전체 진입 활용률·연결 집단·재조회 지표의 `미측정` 경계 정렬.
 - [x] **`12/11(금)` 공용 AI 연결 운영 배포 인수 ([`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6))**: API·Web 운영 배포, `ai_first_record` 귀환 및 `ai_prompt_copy` 수집 확인, 한·영 오프라인 복사 확인([#223 인수](https://github.com/chawon/ott/issues/223#issuecomment-7620907671)).
 - [x] **`12/12(토)` 운영 Claude 1시간+ 재조회 실사용 확인** ([#242 인계](https://github.com/chawon/ott/issues/242#issuecomment-7646210914)).
-- [ ] **남은 실행 항목**:
+- [x] [공식 MCP Registry 게시 확인](https://github.com/chawon/ott/issues/243#issuecomment-7669070892) · 12월 13일 `0.1.0`
+- [ ] **남은 실행 항목**
   1. **`#242` Claude 공식 디렉터리 제출**: 남은 실기기 2건(연결 해제 후 권한 차단 · 휴대폰 첫 기록 저장 후 재조회) 확인 및 유료 계정 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출·접수 기록.
-  2. **`#243` 공식 MCP Registry · 오픈 카탈로그 등록**: `app.ottline` DNS TXT(`v=MCPv1; k=ed25519; ...`) 검증 → `mcp-publisher publish`(`server.json` `0.1.0`) → Glama · Smithery 자동 색인 확인 및 `MCP.so` 직접 제출.
+  2. [무료 카탈로그 #243](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)에서 Glama·Smithery·PulseMCP의 색인 여부를 점검합니다. 미등재 채널은 무료 제출이 가능할 때만 진행하고, 공개 URL과 실제 링크를 기록합니다.
   3. **Google Gemini 개발자 프리뷰 확인**: 소유자 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 접근 확인.
   4. **후속 추출 근거·쿼리 검증 (`#226` / `#169`)**: `내 공간` 진입 분모, `public_ai_onboardings` 기반 집단 분리, `/api/ai/timeline/logs` 실조회·재조회 추출 쿼리 대조 후 `미측정` 항목 전환 여부 확정.
