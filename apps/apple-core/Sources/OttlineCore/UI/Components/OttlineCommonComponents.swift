@@ -1776,13 +1776,15 @@ public struct OttlineCheckbox: View {
 public struct RecordFeelingsPicker: View {
     @Binding public var rating: Double?
     public var isBook: Bool
+    public var onUserChange: (() -> Void)?
 
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
 
-    public init(rating: Binding<Double?>, isBook: Bool) {
+    public init(rating: Binding<Double?>, isBook: Bool, onUserChange: (() -> Void)? = nil) {
         self._rating = rating
         self.isBook = isBook
+        self.onUserChange = onUserChange
     }
 
     public var body: some View {
@@ -1795,6 +1797,7 @@ public struct RecordFeelingsPicker: View {
                     let active = selectedValue == option.value
                     Button {
                         rating = active ? nil : option.score
+                        onUserChange?()
                     } label: {
                         VStack(spacing: 7) {
                             FeelingIcon(
@@ -1826,6 +1829,7 @@ public struct RecordFeelingsPicker: View {
             if selectedValue != nil {
                 Button {
                     rating = nil
+                    onUserChange?()
                 } label: {
                     Text(OttlineStrings.tr("느낌 선택 지우기", "Clear feeling", locale: locale))
                         .font(OttlineFont.regular(12.5))

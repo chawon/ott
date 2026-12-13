@@ -88,6 +88,7 @@ public struct QuickRecordSheet: View {
     @State private var selectedPlace: Place?
     @State private var selectedOccasion: Occasion?
     @State private var feelingScore: Double?
+    @State private var feelingEdited: Bool = false
     @State private var selectedSeason: Int?
     @State private var selectedEpisode: Int?
     @State private var seasonPosterUrl: String?
@@ -794,7 +795,9 @@ public struct QuickRecordSheet: View {
                             Text(OttlineStrings.tr("어떤 느낌으로 남았나요? (선택)", "How did it feel? (optional)", locale: locale))
                                 .font(OttlineFont.semiBold(14.5))
                                 .foregroundStyle(palette.ink)
-                            RecordFeelingsPicker(rating: $feelingScore, isBook: isBook)
+                            RecordFeelingsPicker(rating: $feelingScore, isBook: isBook) {
+                                feelingEdited = true
+                            }
                         }
 
                         OttlineDeferredSection {
@@ -1709,6 +1712,7 @@ public struct QuickRecordSheet: View {
         selectedPlace = nil
         selectedOccasion = nil
         feelingScore = nil
+        feelingEdited = false
         selectedSeason = nil
         selectedEpisode = nil
         seasonPosterUrl = nil
@@ -1724,6 +1728,7 @@ public struct QuickRecordSheet: View {
     }
 
     private func initializeFromRequest() {
+        feelingEdited = false
         query = request.initialQuery
         let normalizedTab = request.initialTypeTab.lowercased()
         videoOnlyInitialFilter = (normalizedTab == "video")
@@ -1762,6 +1767,7 @@ public struct QuickRecordSheet: View {
     }
 
     private func selectTitle(_ candidate: Title, source: String, infoUrl: String?) {
+        feelingEdited = false
         let localMatch = repository.findMatchingLocalTitle(candidate)
         let finalTitle = localMatch ?? candidate
         selectedTitle = finalTitle
@@ -1947,7 +1953,8 @@ public struct QuickRecordSheet: View {
             seasonYear: seasonYear,
             watchedAt: watchedIso,
             place: selectedPlace,
-            occasion: selectedOccasion
+            occasion: selectedOccasion,
+            ratingIntent: feelingEdited ? .explicit : .preserveExisting
         )
 
         let saved = await repository.saveLogForTitle(
@@ -1957,6 +1964,7 @@ public struct QuickRecordSheet: View {
             source: isEditingExisting ? "edit_log" : (request.selectSource ?? "quick_record")
         )
         savedLog = saved
+        feelingEdited = false
         onRecordSaved?(saved)
 
         if wasEditStage, shareInTogether, let body = draft.note, !body.isEmpty {
