@@ -10,9 +10,11 @@
 
 ## 2026-12-14 네이티브 스토어 확인
 
+21시 18분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) Microsoft Store 공개 카탈로그에서 Windows `2.0.6.0`의 x64·arm64 배포를 확인했다. [공개판 빌드 및 제출](pages/platforms/ms-store.md) · [정식 설치판 확인 #275](https://github.com/chawon/ott/issues/275)
+
 10시 10분(KST) [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 `app.ottline` 버전 `2.0.10`을 확인했다. [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172)의 버전 코드는 `34`다. 기존 설치판의 기록·연결 보존과 한·영 CSV는 [Android #276](https://github.com/chawon/ott/issues/276)에서 추적한다.
 
-[Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 Partner Center에서 `PreProcessing`이었다. [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) 카탈로그에는 `2.0.5.0`이 표시됐다. [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110)와 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)의 공개판은 `2.0.2`이며 [Apple #277](https://github.com/chawon/ott/issues/277)에서 `2.0.4 (31)` 서명판을 추적한다.
+오전 확인 당시 [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 Partner Center에서 `PreProcessing`이었다. [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) 카탈로그에는 `2.0.5.0`이 표시됐다. [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110)와 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)의 공개판은 `2.0.2`이며 [Apple #277](https://github.com/chawon/ott/issues/277)에서 `2.0.4 (31)` 서명판을 추적한다.
 
 ## 2026-12-12 기록 수정 이력 조회
 

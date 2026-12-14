@@ -7,9 +7,9 @@
 | Product ID | `9NSVNZGDMGF5` |
 | 패키지 ID | `ChawonLee.ottline` |
 | Package Family Name | `ChawonLee.ottline_ry7416pek43sa` |
-| 현재 공개 버전 | `2.0.5.0`, x64·arm64 MSIXBundle. 12월 8일 한국·미국 카탈로그에서 확인했다. |
-| 차기 인증 | 12월 14일 10시 10분(KST) [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 `PreProcessing`이며 한·미 공개판은 `2.0.5.0`이다. |
-| 공개판 빌드와 제출 | `main` `66d9700`([PR #252](https://github.com/chawon/ott/pull/252)), Submission ID `1152921505702614581` (`Published`). [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848) |
+| 현재 공개 버전 | `2.0.6.0`, x64·arm64 MSIXBundle. 12월 14일 21시 18분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) 카탈로그에서 확인했다. |
+| 공개판 빌드와 제출 | [통합 소스 `29060e8`](https://github.com/chawon/ott/commit/29060e832e2c43eb588363c77894873c464311e5) · [패키지](https://github.com/chawon/ott/actions/runs/49115270784) · [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `1152921505702695574` |
+| 실기기 확인 | [#275](https://github.com/chawon/ott/issues/275)에서 정식 설치판 업데이트 후 데이터 보존과 느낌 지우기·CSV를, [#267](https://github.com/chawon/ott/issues/267)에서 한·영 문구를 확인한다. |
 | 스토어 제목 | 한국어·영어 모두 `ottline`. 12월 8일 한국(`ko-KR`)·미국(`en-US`) 카탈로그에서 `ProductTitle`·`ShortTitle` 반영을 확인했다(정책 `10.1.1.1` 조치 완료). |
 
 Windows에서는 [Microsoft Store 제품 페이지](https://apps.microsoft.com/detail/9nsvnzgdmgf5?hl=ko-KR&gl=KR)에서 설치하거나 `winget install --id 9NSVNZGDMGF5 --source msstore`를 사용한다.
