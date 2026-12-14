@@ -1,6 +1,6 @@
 # 플랫폼별 소스와 출시 현황
 
-12월 13일 [통합 소스 `29060e8`](https://github.com/chawon/ott/commit/29060e832e2c43eb588363c77894873c464311e5)에 Windows·Android·Apple의 느낌 점수 보존, 명시적 지우기 동기화와 CSV 변경을 병합했다. Windows `2.0.6.0`, Android `2.0.10 (34)`, iPhone·iPad·Mac `2.0.4 (31)`은 출시 후보로, 서명 설치판 검증과 스토어 공개를 추적 중이다. [플랫폼별 검증 근거](changes/feeling-score-and-csv-contract-2026-12-08.md#출시와-복구)
+12월 13일 [통합 소스 `29060e8`](https://github.com/chawon/ott/commit/29060e832e2c43eb588363c77894873c464311e5)에 Windows·Android·Apple의 느낌 점수 보존, 명시적 지우기 동기화와 CSV 변경을 병합했다. iPhone·iPad·Mac `2.0.4 (31)`의 서명 빌드 기준은 동기화 재시도 수정 [#299](https://github.com/chawon/ott/pull/299)를 포함한 [`4f22539`](https://github.com/chawon/ott/commit/4f2253933951e43371e2b3c33b045d449de8ee47)이다. Windows `2.0.6.0`은 패키지를 검증했고 Android `2.0.10 (34)`는 [Google Play에 제출](https://github.com/chawon/ott/issues/276#issuecomment-7673987540)했다. 공개 버전은 스토어 확인 후 갱신한다. [플랫폼별 검증 근거](changes/feeling-score-and-csv-contract-2026-12-08.md#출시와-복구)
 
 12월 12일 공통 API `146aab6`을 배포했다. 연결한 기기에서 내 타임라인에 남아 있는 기록의 수정 이력을 조회한다. Web/PWA는 `54375ef`를 유지한다. [운영 검증](../wiki/log.md#2026-12-12-기록-수정-이력-조회)
 
