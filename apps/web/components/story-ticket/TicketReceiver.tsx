@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import QuickLogDialog from "@/components/QuickLogDialog";
+import ShareBottomSheet from "@/components/ShareBottomSheet";
 import { type TicketViewerRole, trackStoryTicketEvent } from "@/lib/analytics";
 import { readStoryTicket } from "@/lib/story-ticket/client";
 import { storyTicketCopy } from "@/lib/story-ticket/copy";
@@ -14,7 +15,7 @@ import {
   ticketDraft,
 } from "@/lib/story-ticket/model";
 import { storyTicketViewer, trackTicketOpen } from "@/lib/story-ticket/viewer";
-import type { TitleSearchItem } from "@/lib/types";
+import type { TitleSearchItem, WatchLog } from "@/lib/types";
 import TicketCard from "./TicketCard";
 import styles from "./ticket.module.css";
 
@@ -43,18 +44,16 @@ export default function TicketReceiver({
   });
   const [retry, setRetry] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [shareLog, setShareLog] = useState<WatchLog | null>(null);
   const [saved, setSaved] = useState(false);
   const [draftError, setDraftError] = useState(false);
   const liveContent = useRef<HTMLDivElement>(null);
-  const viewGeneration = useRef(0);
-  const openingDraft = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A manual retry must revalidate the bearer link.
   useEffect(() => {
     if (initiallyClosed) return;
     let request: AbortController | undefined;
     function redact(next: "offline" | "loading") {
-      ++viewGeneration.current;
       request?.abort();
       // A suspended page can enter bfcache before React commits the update.
       if (liveContent.current) liveContent.current.hidden = true;
@@ -132,14 +131,11 @@ export default function TicketReceiver({
     [locale, view],
   );
 
-  async function openDraft(status: Draft["status"]) {
-    if (view.status !== "open" || openingDraft.current) return;
-    openingDraft.current = true;
+  function openDraft(status: Draft["status"]) {
+    if (view.status !== "open") return;
     setDraftError(false);
-    const generation = viewGeneration.current;
     try {
-      const title = await ticketDraft(view.ticket.title);
-      if (generation !== viewGeneration.current) return;
+      const title = ticketDraft(view.ticket.title);
       setDraft({ title, status, viewerRole: view.viewerRole });
       void trackStoryTicketEvent(locale, {
         name: "story_ticket_draft_open",
@@ -149,8 +145,6 @@ export default function TicketReceiver({
       });
     } catch {
       setDraftError(true);
-    } finally {
-      openingDraft.current = false;
     }
   }
 
@@ -206,14 +200,14 @@ export default function TicketReceiver({
             <button
               type="button"
               className={destination.platform ? styles.button : styles.primary}
-              onClick={() => void openDraft("WISHLIST")}
+              onClick={() => openDraft("WISHLIST")}
             >
               {copy.later(view.ticket.title.type === "book")}
             </button>
             <button
               type="button"
               className={styles.button}
-              onClick={() => void openDraft("DONE")}
+              onClick={() => openDraft("DONE")}
             >
               {copy.done(view.ticket.title.type === "book")}
             </button>
@@ -281,7 +275,20 @@ export default function TicketReceiver({
           onOpenChange={(open) => {
             if (!open) setDraft(null);
           }}
-          onCreated={() => setSaved(true)}
+          onCreated={(log, options) => {
+            setSaved(true);
+            if (options?.shareCard) {
+              setDraft(null);
+              setShareLog(log);
+            }
+          }}
+        />
+      ) : null}
+      {shareLog ? (
+        <ShareBottomSheet
+          open
+          log={shareLog}
+          onClose={() => setShareLog(null)}
         />
       ) : null}
     </main>

@@ -1,4 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
+import { originalBookCoverUrl } from "../bookCover";
 import { PERSONA_KEYS } from "../profile";
 import type {
   Occasion,
@@ -38,33 +40,50 @@ const occasion = z.enum([
   "ETC",
 ] satisfies Occasion[]);
 
-const coverHosts = new Set([
-  "image.tmdb.org",
-  "books.google.com",
-  "books.googleusercontent.com",
-  "cover.kakaocdn.net",
-  "search1.kakaocdn.net",
-  "search2.kakaocdn.net",
-  "search3.kakaocdn.net",
-  "search4.kakaocdn.net",
-  "shopping-phinf.pstatic.net",
-  "bookthumb-phinf.pstatic.net",
-  "image.yes24.com",
-]);
 export function ticketCover(value: unknown): string | undefined {
-  if (typeof value !== "string") return;
+  if (typeof value !== "string" || value.length > 2048) return;
   try {
-    const url = new URL(value);
+    // The publisher can still have Kakao's search thumbnail in its record.
+    // Keep the same public image addresses as the API snapshot and preview.
+    const url = new URL(originalBookCoverUrl(value) ?? value);
     if (
-      url.protocol !== "https:" ||
-      !coverHosts.has(url.hostname) ||
+      !["https:", "http:"].includes(url.protocol) ||
       url.port ||
       url.username ||
       url.password
     )
       return;
-    url.hash = "";
-    return url.href;
+    const { hostname, pathname, searchParams } = url;
+    const address = `https://${hostname}${pathname}`;
+    switch (hostname) {
+      case "image.tmdb.org":
+        return /^\/t\/p\/(?:w[0-9]+|original)\/[A-Za-z0-9_.-]+$/.test(pathname)
+          ? address
+          : undefined;
+      case "t1.daumcdn.net": {
+        if (!/^\/lbook\/image\/[0-9]+$/.test(pathname)) return;
+        const timestamp = searchParams
+          .getAll("timestamp")
+          .find((part) => /^[0-9]+$/.test(part));
+        return timestamp ? `${address}?timestamp=${timestamp}` : address;
+      }
+      case "bookthumb-phinf.pstatic.net":
+      case "shopping-phinf.pstatic.net":
+        return /^\/(?:cover\/|main_)[A-Za-z0-9_./-]+$/.test(pathname)
+          ? address
+          : undefined;
+      case "books.google.com": {
+        if (pathname !== "/books/content") return;
+        const id = searchParams
+          .getAll("id")
+          .find((part) => /^[A-Za-z0-9_-]{1,32}$/.test(part));
+        return id
+          ? `${address}?id=${id}&printsec=frontcover&img=1&zoom=1`
+          : undefined;
+      }
+      default:
+        return;
+    }
   } catch {
     return;
   }
@@ -202,9 +221,7 @@ export async function publicTicketHash(value: string) {
   ).join("");
 }
 
-export async function ticketDraft(
-  title: StoryTicket["title"],
-): Promise<TitleSearchItem> {
+export function ticketDraft(title: StoryTicket["title"]): TitleSearchItem {
   const { name, type, year, posterUrl, author, publisher, isbn13 } = title;
   const publicProvider =
     title.provider !== "LOCAL" ? title.provider : undefined;
@@ -223,14 +240,21 @@ export async function ticketDraft(
   }
   const catalogIdentity = JSON.stringify([
     type,
-    isbn13 || name.normalize("NFKC").trim().toLowerCase(),
+    name.normalize("NFKC").trim().toLowerCase(),
     year,
     author,
     publisher,
   ]);
-  // A local catalog key derives only from the public work, never from the ticket.
-  const hash = await publicTicketHash(catalogIdentity);
-  const localIdentity = isbn13 ?? hash ?? catalogIdentity.slice(0, 160);
+  // Base64url fits the full digest under titles.provider_id's 64-character
+  // limit. The client-side hash gives the same key on HTTPS and HTTP.
+  const localIdentity =
+    isbn13 ??
+    btoa(
+      String.fromCharCode(...sha256(new TextEncoder().encode(catalogIdentity))),
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
   return {
     name,
     type,
