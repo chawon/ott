@@ -27,6 +27,7 @@ public class AccountDeletionService {
     private final UserRepository userRepository;
     private final JdbcTemplate jdbcTemplate;
     private final AndroidReminderService androidReminderService;
+    private final AccountWriteLock writeLock;
 
     public AccountDeletionService(
             RecommendationCacheRepository recommendationCacheRepository,
@@ -38,7 +39,8 @@ public class AccountDeletionService {
             UserDeviceRepository userDeviceRepository,
             UserRepository userRepository,
             JdbcTemplate jdbcTemplate,
-            AndroidReminderService androidReminderService
+            AndroidReminderService androidReminderService,
+            AccountWriteLock writeLock
     ) {
         this.recommendationCacheRepository = recommendationCacheRepository;
         this.feedbackThreadRepository = feedbackThreadRepository;
@@ -50,12 +52,14 @@ public class AccountDeletionService {
         this.userRepository = userRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.androidReminderService = androidReminderService;
+        this.writeLock = writeLock;
     }
 
     @Transactional
     public void deleteAccount(UUID userId) {
         if (userId == null) return;
 
+        writeLock.acquire(userId);
         androidReminderService.revokeByUser(userId);
         recommendationCacheRepository.deleteByUserId(userId);
         jdbcTemplate.update("delete from analytics_events where user_id = ?", userId);

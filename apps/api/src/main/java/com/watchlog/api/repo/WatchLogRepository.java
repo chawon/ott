@@ -164,6 +164,8 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
 
     Optional<WatchLogEntity> findByTitle_IdAndUserIdAndDeletedAtIsNull(UUID titleId, UUID userId);
 
+    Optional<WatchLogEntity> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
+
     List<WatchLogEntity> findByUserId(UUID userId);
 
     long countByUserIdAndDeletedAtIsNull(UUID userId);

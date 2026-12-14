@@ -420,18 +420,12 @@ public class SyncService {
         return updatedAt != null && updatedAt.isAfter(incoming);
     }
 
-    private static OffsetDateTime databaseTime(OffsetDateTime value) {
-        if (value == null) return null;
-        long micros = (value.getNano() + 500L) / 1000L;
-        return micros == 1_000_000 ? value.withNano(0).plusSeconds(1) : value.withNano((int) micros * 1000);
-    }
-
     private static <T> SyncChange<T> databaseTime(SyncChange<T> change) {
-        return change == null ? null : new SyncChange<>(change.id(), change.op(), databaseTime(change.updatedAt()), change.payload());
+        return change == null ? null : new SyncChange<>(change.id(), change.op(), DatabaseTime.rounded(change.updatedAt()), change.payload());
     }
 
     private static boolean sameTime(OffsetDateTime left, OffsetDateTime right) {
-        return left != null && right != null && left.isEqual(databaseTime(right));
+        return left != null && right != null && left.isEqual(DatabaseTime.rounded(right));
     }
 
     private static <T> boolean unchanged(T incoming, T stored) {
