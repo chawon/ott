@@ -18,9 +18,9 @@ import java.util.Set;
 /**
  * Session-first acquisition aggregation for web entry points.
  *
- * <p>An acquisition session exists only when a web, PWA, or TWA app-open event
- * exists in the requested window. Later behavior is joined by the same session
- * id; events without a qualifying app open are reported separately as orphans.
+ * <p>An app open or a visible recipient ticket open starts an acquisition session.
+ * Later behavior is joined by session ID. A publisher's own ticket saves are
+ * excluded from both session conversions and orphan conversions.
  */
 @Component
 public class AcquisitionAnalyticsQuery {
@@ -72,6 +72,11 @@ public class AcquisitionAnalyticsQuery {
                     ) as acquisition_session_key
                 from resolved
                 where actor_key is distinct from ?
+                  and (
+                      event_name in ('first_log_create', 'log_create')
+                      and properties->>'entryPoint' = 'story_ticket'
+                      and properties->>'viewerRole' = 'sender_self'
+                  ) is not true
             )
             """;
 

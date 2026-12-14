@@ -236,15 +236,19 @@ if token:
     party = str(uuid4())
     client = str(uuid4())
     extra = {"X-Client-Id": client, "X-Device-Id": other["deviceId"]}
-    stamp = datetime.now(timezone.utc) - timedelta(seconds=2)
 
-    def event(name, properties, session=party):
+    def send_event(name, properties, session):
         event_id = str(uuid4())
+        stamp = datetime.now(timezone.utc) - timedelta(seconds=2)
         body = {
             "eventId": event_id, "eventName": name, "platform": "web", "sessionId": session,
             "clientVersion": "web", "occurredAt": stamp.isoformat(), "properties": properties,
         }
         assert request("/api/nalytic/events", method="POST", auth=other, body=body, extra_headers=extra)[1]["accepted"]
+        return event_id
+
+    def event(name, properties, session=party):
+        event_id = send_event(name, properties, session)
         raw_path = "/internal/admin/analytics/events?" + urlencode({"eventName": name, "limit": 50})
         row = next(entry for entry in request(raw_path, extra_headers=admin)[1] if entry["eventId"] == event_id)
         assert row.get("userId") is None
@@ -305,3 +309,60 @@ if token:
     for locale, added in (("ko", 1), ("en", 2)):
         assert count(after, "byLocale", locale) == count(before, "byLocale", locale) + added
     print("PASS masked acquisition, unique visible recipient sessions, and first-log conversion without app_open")
+
+    def save_ticket(session, view, *, first=False):
+        properties = {**view, "entryPoint": "story_ticket", "status": "WISHLIST", "isFirstLog": first}
+        send_event("log_create", properties, session)
+        if first:
+            send_event("first_log_create", properties, session)
+
+    def added_metrics(before, after, dimension, value):
+        return tuple(count(after, dimension, value, metric) - count(before, dimension, value, metric)
+                     for metric in ("sessions", "engagedSessions", "logCreateSessions", "firstLogSessions"))
+
+    replay, watch, cancel, first_save, existing_save = [str(uuid4()) for _ in range(5)]
+    for session in (replay, replay, watch, cancel, first_save, existing_save):
+        send_event("story_ticket_open", recipient_view, session)
+    for session in (watch, first_save):
+        send_event("story_ticket_watch_click", {**recipient_view, "actionType": "direct_detail"}, session)
+    for session in (cancel, first_save, existing_save):
+        send_event("story_ticket_draft_open", {**recipient_view, "status": "WISHLIST"}, session)
+    save_ticket(first_save, recipient_view, first=True)
+    save_ticket(first_save, recipient_view, first=True)
+    save_ticket(existing_save, recipient_view)
+    recipient_report = request(acquisition, extra_headers=admin)[1]
+    assert added_metrics(after, recipient_report, "bySource", "story_ticket") == (5, 2, 2, 1)
+    assert recipient_report["orphanConversionSessions"] == after["orphanConversionSessions"]
+    print("PASS five recipient sessions, two saves, one first save, and no new orphans")
+
+    sender_only, campaign_session = str(uuid4()), str(uuid4())
+    other_ticket_view = {**sender_view, "landingPath": "/t/[ticket]"}
+    campaign = "synthetic-ticket-regression"
+    send_event("app_open", {
+        "landingPath": "/en/guide", "utmSource": "chatgpt.com", "utmMedium": "referral", "utmCampaign": campaign,
+    }, campaign_session)
+    send_event("story_ticket_open", recipient_view, campaign_session)
+    for session in (sender_only, cancel, first_save, campaign_session):
+        send_event("story_ticket_open", other_ticket_view, session)
+        save_ticket(session, other_ticket_view, first=True)
+    mixed_report = request(acquisition, extra_headers=admin)[1]
+    mixed_delta = (
+        added_metrics(recipient_report, mixed_report, "bySource", "story_ticket"),
+        added_metrics(recipient_report, mixed_report, "byCampaign", campaign),
+        mixed_report["orphanConversionSessions"] - recipient_report["orphanConversionSessions"],
+    )
+    assert mixed_delta == ((0, 0, 0, 0), (1, 0, 0, 0), 0), (
+        "sender saves changed ticket metrics, campaign metrics, or orphan sessions", mixed_delta,
+    )
+    print("PASS sender-only and mixed-session ticket saves do not inflate acquisition or orphan conversions")
+
+    regular_save = {"landingPath": "/en/guide", "entryPoint": "quick_log"}
+    send_event("log_create", regular_save, campaign_session)
+    send_event("first_log_create", regular_save, campaign_session)
+    send_event("log_create", regular_save, str(uuid4()))
+    regular_report = request(acquisition, extra_headers=admin)[1]
+    assert added_metrics(mixed_report, regular_report, "byCampaign", campaign) == (0, 1, 1, 1)
+    assert added_metrics(recipient_report, regular_report, "bySource", "chatgpt") == (1, 1, 1, 1)
+    assert added_metrics(recipient_report, regular_report, "bySource", "story_ticket") == (0, 0, 0, 0)
+    assert regular_report["orphanConversionSessions"] == mixed_report["orphanConversionSessions"] + 1
+    print("PASS ordinary app_open, saves, orphan conversion, and existing campaign attribution")
