@@ -270,16 +270,20 @@ if token:
         "deviceId": other["deviceId"], "referrer": "https://synthetic.example/t/" + code,
     }
     open_properties = {"landingPath": "/en/t/" + code + "?secret=synthetic", "locale": "en", **private}
-    assert event("app_open", open_properties) == {"landingPath": "/en/t/[ticket]", "locale": "en"}
+    assert event("app_open", open_properties, session=str(uuid4())) == {
+        "landingPath": "/en/t/[ticket]", "locale": "en",
+    }
     assert event("app_open", {"landingPath": "/ko/t/" + code, "locale": "ko"}, session=str(uuid4())) == {
         "landingPath": "/t/[ticket]", "locale": "ko",
     }
     assert event("story_ticket_share_sheet_open", {"viewerRole": "sender_self", **private}) == {
         "viewerRole": "sender_self",
     }
-    assert event("story_ticket_open", {"viewerRole": "recipient", "titleType": "movie", **private}) == {
-        "viewerRole": "recipient", "titleType": "movie",
-    }
+    recipient_view = {"landingPath": "/en/t/[ticket]", "viewerRole": "recipient", "titleType": "movie"}
+    for _ in range(2):
+        assert event("story_ticket_open", recipient_view) == recipient_view
+    sender_view = {**recipient_view, "viewerRole": "sender_self"}
+    assert event("story_ticket_open", sender_view, session=str(uuid4())) == sender_view
     assert event("story_ticket_watch_click", {"actionType": "platform_search", "titleType": "movie", **private}) == {
         "actionType": "platform_search", "titleType": "movie",
     }
@@ -291,10 +295,13 @@ if token:
     def count(report, dimension, value, metric="sessions"):
         return next((row[metric] for row in report[dimension] if row["key"] == value), 0)
 
-    assert count(after, "bySource", "story_ticket") == count(before, "bySource", "story_ticket") + 2
+    assert count(after, "bySource", "story_ticket") == count(before, "bySource", "story_ticket") + 3
     assert count(after, "bySource", "story_ticket", "firstLogSessions") == (
         count(before, "bySource", "story_ticket", "firstLogSessions") + 1
     )
-    for path in ("/t/[ticket]", "/en/t/[ticket]"):
-        assert count(after, "byLandingPath", path) == count(before, "byLandingPath", path) + 1
-    print("PASS de-identified story events, masked acquisition dimensions, and separate first-log conversion")
+    assert after["orphanConversionSessions"] == before["orphanConversionSessions"]
+    for path, added in (("/t/[ticket]", 1), ("/en/t/[ticket]", 2)):
+        assert count(after, "byLandingPath", path) == count(before, "byLandingPath", path) + added
+    for locale, added in (("ko", 1), ("en", 2)):
+        assert count(after, "byLocale", locale) == count(before, "byLocale", locale) + added
+    print("PASS masked acquisition, unique visible recipient sessions, and first-log conversion without app_open")
