@@ -10,6 +10,7 @@ network_name="${prefix}-network"
 responses="$(mktemp -d)"
 base_url="http://127.0.0.1:18080"
 chatgpt_secret="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+story_ticket_admin_token="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 
 cleanup() {
   docker logs "$api_name" 2>&1 || true
@@ -43,6 +44,7 @@ start_api() {
     --publish 127.0.0.1:18080:8080 \
     --env "DB_URL=jdbc:postgresql://${db_name}:5432/${database}" \
     --env DB_USER=watchlog --env DB_PASSWORD=verification \
+    --env "ADMIN_ANALYTICS_TOKEN=${story_ticket_admin_token}" \
     --env "CHATGPT_APP_SECRET=${chatgpt_secret}" \
     --env CHATGPT_OAUTH_ISSUER=https://chatgpt-verify.example/oauth \
     --env CHATGPT_RESOURCE_SERVER_URL=https://chatgpt-verify.example/mcp \
@@ -104,6 +106,19 @@ second_history="$(migration_history watchlog)"
 [[ "$first_history" == "$second_history" ]]
 python3 scripts/verify-api-contracts.py --snapshot "$responses/fresh-api.json"
 echo "PASS API restart with existing PostgreSQL database and unchanged Flyway history"
+
+STORY_TICKET_TEST_ADMIN_TOKEN="$story_ticket_admin_token" \
+  python3 scripts/verify-story-ticket-contracts.py --base-url "$base_url"
+ticket_identity_count="$(docker exec "$db_name" psql -U watchlog -d watchlog --tuples-only --no-align \
+  --set ON_ERROR_STOP=1 --command "
+    select count(*) from analytics_events
+    where (starts_with(event_name, 'story_ticket_')
+        or properties->>'landingPath' in ('/t/[ticket]', '/en/t/[ticket]')
+        or properties->>'entryPoint' = 'story_ticket')
+      and (user_id is not null or client_id is not null);
+  ")"
+[[ "$ticket_identity_count" == "0" ]]
+echo "PASS story ticket analytics storage excludes account and client IDs"
 
 if [[ -n "${API_RUNTIME_BASELINE_IMAGE:-}" ]]; then
   : "${API_RUNTIME_BASELINE_VERSION:?Set the baseline APP_VERSION}"

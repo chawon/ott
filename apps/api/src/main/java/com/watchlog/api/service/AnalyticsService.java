@@ -147,17 +147,22 @@ public class AnalyticsService {
     public TrackAnalyticsEventResponse trackEvent(TrackAnalyticsEventRequest req, UUID userId, UUID clientId) {
         UUID eventId = req.eventId() == null ? UUID.randomUUID() : req.eventId();
         OffsetDateTime occurredAt = req.occurredAt() == null ? OffsetDateTime.now() : req.occurredAt();
-        UUID safeUserId = resolveKnownUserId(userId);
-        String sessionId = (req.sessionId() == null || req.sessionId().isBlank())
+        Map<String, Object> properties = req.properties() == null ? Map.of() : req.properties();
+        boolean ticketEvent = StoryTicketAnalytics.applies(req.eventName(), properties);
+        UUID safeUserId = ticketEvent ? null : resolveKnownUserId(userId);
+        String incomingSession = ticketEvent ? StoryTicketAnalytics.sessionId(req.sessionId()) : req.sessionId();
+        String sessionId = (incomingSession == null || incomingSession.isBlank())
                 ? "anon-" + eventId
-                : req.sessionId().trim();
+                : incomingSession.trim();
         String clientVersion = (req.clientVersion() == null || req.clientVersion().isBlank())
                 ? null
                 : req.clientVersion().trim();
+        if (ticketEvent && !"web".equals(clientVersion)) clientVersion = null;
 
         String propertiesJson;
         try {
-            propertiesJson = OBJECT_MAPPER.writeValueAsString(req.properties() == null ? Map.of() : req.properties());
+            propertiesJson = OBJECT_MAPPER.writeValueAsString(
+                    ticketEvent ? StoryTicketAnalytics.redactedProperties(properties) : properties);
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Invalid properties payload");
         }
@@ -170,7 +175,7 @@ public class AnalyticsService {
                 """,
                 eventId,
                 safeUserId,
-                clientId,
+                ticketEvent ? null : clientId,
                 sessionId,
                 req.eventName(),
                 req.platform(),

@@ -176,13 +176,14 @@ public class AcquisitionAnalyticsQuery {
         Map<LocalDate, MutableMetrics> daily = new LinkedHashMap<>();
 
         for (SessionRow session : sessions) {
+            String ticketPath = StoryTicketAnalytics.maskedPath(session.landingPath());
             Attribution attribution = classifyAttribution(
                     session.utmSource(),
                     session.utmMedium(),
-                    session.entrySource(),
+                    ticketPath == null ? session.entrySource() : StoryTicketAnalytics.ENTRY_SOURCE,
                     session.referrer()
             );
-            String landingPath = normalizeLandingPath(session.landingPath());
+            String landingPath = ticketPath == null ? normalizeLandingPath(session.landingPath()) : ticketPath;
             String locale = normalizeLocale(session.locale());
             String campaign = normalizeCampaign(session.utmCampaign());
             LocalDate day = session.openedAt().atZoneSameInstant(KST).toLocalDate();
@@ -225,6 +226,9 @@ public class AcquisitionAnalyticsQuery {
         }
 
         String normalizedEntrySource = normalizeToken(entrySource);
+        if (StoryTicketAnalytics.ENTRY_SOURCE.equals(normalizedEntrySource)) {
+            return new Attribution("referral", "story_ticket");
+        }
         if (normalizedEntrySource != null && OWNED_ENTRY_SOURCES.contains(normalizedEntrySource)) {
             return new Attribution("owned_reengagement", normalizedEntrySource);
         }
