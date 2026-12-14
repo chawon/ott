@@ -352,7 +352,7 @@ public class AcquisitionAnalyticsQuery {
                 || host.contains(".google.");
     }
 
-    private static boolean isSelfHost(String host) {
+    static boolean isSelfHost(String host) {
         return isHost(host, "ottline.app")
                 || "localhost".equals(host)
                 || "127.0.0.1".equals(host);

@@ -251,6 +251,19 @@ if token:
         assert code not in row["properties"] and code not in row["sessionId"]
         return json.loads(row["properties"])
 
+    external_referrer = "https://community.example/t/synthetic-article"
+    external_event = str(uuid4())
+    assert request("/api/nalytic/events", method="POST", auth=other, extra_headers=extra, body={
+        "eventId": external_event, "eventName": "public_page_view", "platform": "web", "sessionId": str(uuid4()),
+        "properties": {"referrer": external_referrer},
+    })[1]["accepted"]
+    events_path = "/internal/admin/analytics/events?eventName=public_page_view&limit=50"
+    normal_row = next(entry for entry in request(events_path, extra_headers=admin)[1]
+                      if entry["eventId"] == external_event)
+    assert normal_row["userId"] == other["userId"]
+    assert json.loads(normal_row["properties"]) == {"referrer": external_referrer}
+    assert event("public_page_view", {"referrer": "https://ottline.app/en/t/" + code}) == {}
+
     private = {
         "ticketCode": code, "ticketUrl": "https://synthetic.example/t/" + code,
         "nickname": "Synthetic private", "note": "Synthetic note", "userId": other["userId"],

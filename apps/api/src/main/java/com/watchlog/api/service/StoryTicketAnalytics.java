@@ -3,9 +3,11 @@ package com.watchlog.api.service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -42,7 +44,7 @@ final class StoryTicketAnalytics {
         return "story_ticket".equals(properties.get("entryPoint")) || ENTRY_SOURCE.equals(properties.get("entrySource"))
                 || properties.containsKey("ticketCode") || properties.containsKey("ticketUrl")
                 || maskedPath(properties.get("landingPath")) != null
-                || maskedPath(properties.get("pagePath")) != null || maskedPath(properties.get("referrer")) != null;
+                || maskedPath(properties.get("pagePath")) != null || isTicketReferrer(properties.get("referrer"));
     }
 
     static Map<String, Object> redactedProperties(Map<String, Object> properties) {
@@ -61,6 +63,18 @@ final class StoryTicketAnalytics {
 
     static String sessionId(String value) {
         return value != null && SESSION_ID.matcher(value).matches() ? value : null;
+    }
+
+    private static boolean isTicketReferrer(Object value) {
+        if (!(value instanceof String text) || maskedPath(text) == null) return false;
+        String referrer = text.strip();
+        if (referrer.startsWith("/") && !referrer.startsWith("//")) return true;
+        try {
+            var uri = URI.create(referrer.startsWith("//") ? "https:" + referrer : referrer);
+            return uri.getHost() != null && AcquisitionAnalyticsQuery.isSelfHost(uri.getHost().toLowerCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalidUri) {
+            return false;
+        }
     }
 
     static String maskedPath(Object value) {
