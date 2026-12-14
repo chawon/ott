@@ -1,5 +1,11 @@
 # Wiki Log
 
+## 2026-12-14 네이티브 스토어 확인
+
+10시 10분(KST) [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 `app.ottline` 버전 `2.0.10`을 확인했다. [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172)의 버전 코드는 `34`다. 기존 설치판의 기록·연결 보존과 한·영 CSV는 [Android #276](https://github.com/chawon/ott/issues/276)에서 추적한다.
+
+[Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 Partner Center에서 `PreProcessing`이었다. [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) 카탈로그에는 `2.0.5.0`이 표시됐다. [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110)와 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)의 공개판은 `2.0.2`이며 [Apple #277](https://github.com/chawon/ott/issues/277)에서 `2.0.4 (31)` 서명판을 추적한다.
+
 ## 2026-12-12 기록 수정 이력 조회
 
 [공통 API #292](https://github.com/chawon/ott/pull/292)의 [main 병합본 `146aab6`](https://github.com/chawon/ott/commit/146aab6b744e639779e5a993493ec0e1ec314f6f)이 [CI](https://github.com/chawon/ott/actions/runs/48968882788)를 통과했다. 같은 커밋으로 이미지를 다시 빌드해 [운영에 배포했다](https://github.com/chawon/ott/actions/runs/48976022566/attempts/2). [배포 설정](https://github.com/chawon/ott/commit/1656cf4940a436bbf8f5a73a3c68dc60fe58175e)과 실제 이미지, `APP_VERSION`이 일치했다. Web/PWA는 `54375ef`를 유지했다.

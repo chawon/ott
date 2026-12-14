@@ -117,9 +117,9 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **API** | 티켓 스냅샷 생성·단건 공개 조회·닫기(`DELETE`/비활성화) 엔드포인트 및 테이블 추가, [`AccountDeletionService.java`](../../apps/api/src/main/java/com/watchlog/api/service/AccountDeletionService.java) 계정 전체 삭제 시 발행 티켓 일괄 삭제 연동 | 비선택 개인 필드·식별자 미노출, `WISHLIST` 발행 거부, 티켓 닫기 및 계정 삭제 후 즉시 비노출, 생성 레이트리밋 검증 | [API #248](https://github.com/chawon/ott/issues/248) · 대기 |
-| **Web/PWA** | [`ShareBottomSheet.tsx`](../../apps/web/components/ShareBottomSheet.tsx)·[`share.ts`](../../apps/web/lib/share.ts)에 `티켓 건네기`(`Pass a story ticket`) 생성·공유·링크 복사·닫기 추가, 공개 수신 경로(예: `/[locale]/t/[code]`) 서버 OG 메타데이터·티켓 카드·OTT/서점 이동·`보고 싶어요 담아두기` 초안 연결 구현 | 한·영 라이트/다크, 카카오톡·모바일 브라우저 미리보기, OTT/ISBN 연결 정상 동작, 미설치 첫 방문자 `담아두기 → 기록 남기기` 로컬 우선 저장 확인 | [Web/PWA #249](https://github.com/chawon/ott/issues/249) · 대기 |
-| **마케팅** | 발행·공유 요청·수신자 실제 열람·감상처 이동·첫 저장을 정의한다. | 합성 티켓으로 미리보기·본인 확인·중복 세션 제외를 검증하고 공개 후 28일 결과를 집계한다. | [마케팅 #250](https://github.com/chawon/ott/issues/250) · 대기 |
+| **API** | 티켓 스냅샷 생성·단건 공개 조회·닫기(`DELETE`/비활성화) 엔드포인트 및 테이블 추가, [`AccountDeletionService.java`](../../apps/api/src/main/java/com/watchlog/api/service/AccountDeletionService.java) 계정 전체 삭제 시 발행 티켓 일괄 삭제 연동 | 비선택 개인 필드·식별자 미노출, `WISHLIST` 발행 거부, 티켓 닫기 및 계정 삭제 후 즉시 비노출, 생성 레이트리밋 검증 | [API #248](https://github.com/chawon/ott/issues/248) · 12월 14일 발행·조회·닫기 계약 작업 중 |
+| **Web/PWA** | [`ShareBottomSheet.tsx`](../../apps/web/components/ShareBottomSheet.tsx)·[`share.ts`](../../apps/web/lib/share.ts)에 `티켓 건네기`(`Pass a story ticket`) 생성·공유·링크 복사·닫기 추가, 공개 수신 경로(예: `/[locale]/t/[code]`) 서버 OG 메타데이터·티켓 카드·OTT/서점 이동·`보고 싶어요 담아두기` 초안 연결 구현 | 한·영 라이트/다크, 카카오톡·모바일 브라우저 미리보기, OTT/ISBN 연결 정상 동작, 미설치 첫 방문자 `담아두기 → 기록 남기기` 로컬 우선 저장 확인 | [Web/PWA #249](https://github.com/chawon/ott/issues/249) · 12월 14일 발송·수신 화면 작업 중 |
+| **마케팅** | 발행·공유 요청·수신자 실제 열람·감상처 이동·첫 저장을 정의한다. | 합성 티켓으로 미리보기·본인 확인·중복 세션 제외를 검증하고 공개 후 28일 결과를 집계한다. | [마케팅 #250](https://github.com/chawon/ott/issues/250) · 12월 14일 합성 세션 집계 기준 대조 중 |
 | **Android** | 2단계에서 공유 시트에 `티켓 건네기` 추가 및 Android `Intent.ACTION_SEND`로 티켓 링크 전달 (수신 앱 링크는 1단계 웹 경로와 호환 점검) | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPhone** | 2단계에서 `apple-core` 공유 시트에 `티켓 건네기`(`UIActivityViewController`) 추가 | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPad** | iPhone과 동일 (`apple-core` 공유, popover/sheet 대응) | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |

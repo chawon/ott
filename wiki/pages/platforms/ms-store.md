@@ -8,6 +8,7 @@
 | 패키지 ID | `ChawonLee.ottline` |
 | Package Family Name | `ChawonLee.ottline_ry7416pek43sa` |
 | 현재 공개 버전 | `2.0.5.0`, x64·arm64 MSIXBundle. 12월 8일 한국·미국 카탈로그에서 확인했다. |
+| 차기 인증 | 12월 14일 10시 10분(KST) [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 `PreProcessing`이며 한·미 공개판은 `2.0.5.0`이다. |
 | 공개판 빌드와 제출 | `main` `66d9700`([PR #252](https://github.com/chawon/ott/pull/252)), Submission ID `1152921505702614581` (`Published`). [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848) |
 | 스토어 제목 | 한국어·영어 모두 `ottline`. 12월 8일 한국(`ko-KR`)·미국(`en-US`) 카탈로그에서 `ProductTitle`·`ShortTitle` 반영을 확인했다(정책 `10.1.1.1` 조치 완료). |
 
