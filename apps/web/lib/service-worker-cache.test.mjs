@@ -24,6 +24,7 @@ function createWorkerHarness({ cacheKeys = [], offline = false, stalled = false,
   const precacheRequests = [];
   const matchedPaths = [];
   const storedPaths = [];
+  const fetchOptions = [];
   const pendingTimers = new Map();
   let nextTimer = 0;
   let fetchCount = 0;
@@ -80,6 +81,7 @@ function createWorkerHarness({ cacheKeys = [], offline = false, stalled = false,
     },
     async fetch(_request, options) {
       fetchCount++;
+      fetchOptions.push(options);
       if (offline) throw new TypeError("Network unavailable");
       if (stalled && options?.signal) {
         return new Promise((_, reject) => {
@@ -91,7 +93,7 @@ function createWorkerHarness({ cacheKeys = [], offline = false, stalled = false,
   };
 
   vm.runInNewContext(workerSource, context, { filename: "sw.js" });
-  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths, storedPaths, pendingTimers, get fetchCount() { return fetchCount; } };
+  return { listeners, deletedCacheKeys, precacheRequests, matchedPaths, storedPaths, fetchOptions, pendingTimers, get fetchCount() { return fetchCount; } };
 }
 
 function navigate(listeners, pathname) {
@@ -171,6 +173,28 @@ test("successful account navigations return the network response without storing
   assert.equal(pendingTimers.size, 0);
 });
 
+test("ticket navigation bypasses HTTP and Cache Storage and uses only the generic offline page", async () => {
+  const code = "A".repeat(43);
+  for (const [prefix, locale] of [["", "ko"], ["/en", "en"]]) {
+    const entry = `${prefix}/t/${code}`;
+    for (const pathname of [entry, `${entry}/preview`]) {
+      const online = createWorkerHarness();
+      assert.equal(await (await navigate(online.listeners, pathname)).text(), "current-network-entry");
+      assert.equal(online.fetchOptions[0].cache, "no-store");
+      assert.deepEqual(online.matchedPaths, []);
+      assert.deepEqual(online.storedPaths, []);
+    }
+    const stalled = createWorkerHarness({ stalled: true });
+    const response = navigate(stalled.listeners, entry);
+    const [timer] = stalled.pendingTimers.values();
+    assert.equal(timer.delay, 6000);
+    timer.callback();
+    assert.equal(await (await response).text(), `offline notice: /offline/${locale}.html`);
+    assert.equal(stalled.fetchCount, 1);
+    assert.deepEqual(stalled.matchedPaths, [`/offline/${locale}.html`]);
+  }
+});
+
 test("app start and direct account entry fall back when a connection stalls", async () => {
   const { listeners, pendingTimers } = createWorkerHarness({ stalled: true });
   for (const [url, offlineName] of [["/", "ko"], ["/en", "en"], ["/account", "account-ko"], ["/en/account", "account-en"]]) {
@@ -208,7 +232,7 @@ test("subresources are served from Cache Storage only when on the public allowli
     return responsePromise;
   }
   assert.equal(await (await read("/offline/account-app.js")).text(), "offline notice: /offline/account-app.js");
-  for (const pathname of ["/api/logs", "/chatgpt/oauth/authorize", "/en/account", "/offline/account-app.js?user=example"]) {
+  for (const pathname of ["/api/logs", "/api/story-tickets/example", "/en/t/example/preview", "/chatgpt/oauth/authorize", "/en/account", "/offline/account-app.js?user=example"]) {
     assert.equal(read(pathname), undefined);
   }
   assert.deepEqual(matchedPaths, ["/offline/account-app.js"]);

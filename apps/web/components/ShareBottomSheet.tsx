@@ -1,8 +1,10 @@
 "use client";
 
-import { Download, Loader2, Share2 } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { Download, Loader2, Share2, Ticket } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useMemo, useRef, useState } from "react";
+import TicketPublisher from "@/components/story-ticket/TicketPublisher";
+import ticketStyles from "@/components/story-ticket/ticket.module.css";
 import {
   Sheet,
   SheetContent,
@@ -10,7 +12,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { avatarSrc, isPersonaKey, isProfileComplete } from "@/lib/profile";
+import { trackStoryTicketEvent } from "@/lib/analytics";
 import { downloadBlob, fetchShareCardBlob, shareBlob } from "@/lib/share";
+import { storyTicketCopy } from "@/lib/story-ticket/copy";
+import { eligibleForTicket } from "@/lib/story-ticket/model";
 import type { WatchLog } from "@/lib/types";
 import { useUserProfile } from "@/lib/useUserProfile";
 import { cn, ratingDisplay, statusLabel } from "@/lib/utils";
@@ -27,6 +32,12 @@ export default function ShareBottomSheet({
   const tShare = useTranslations("ShareBottomSheet");
   const tStatus = useTranslations("Status");
   const tQuick = useTranslations("QuickLogCard");
+  const locale = useLocale() === "en" ? "en" : "ko";
+  const ticketCopy = storyTicketCopy[locale];
+  const [ticketMode, setTicketMode] = useState(false);
+  const ticketHeading = useRef<HTMLHeadingElement>(null);
+  const trackedSheetLog = useRef<string | null>(null);
+  const ticketEligible = log !== null && eligibleForTicket(log);
   const [showRatingLabel, setShowRatingLabel] = useState(true);
   const [showNote, setShowNote] = useState(true);
   const [showProfileSignature, setShowProfileSignature] = useState(false);
@@ -39,6 +50,22 @@ export default function ShareBottomSheet({
   const previewAspect = format === "feed" ? "aspect-[4/5]" : "aspect-[9/16]";
   const sizeLabel =
     format === "feed" ? "1080×1350 (Feed)" : "1080×1920 (Story)";
+
+  useEffect(() => {
+    if (!open) {
+      setTicketMode(false);
+      trackedSheetLog.current = null;
+      return;
+    }
+    if (log && ticketEligible && trackedSheetLog.current !== log.id) {
+      trackedSheetLog.current = log.id;
+      void trackStoryTicketEvent(locale, { name: "story_ticket_share_sheet_open", titleType: log.title.type, viewerRole: "sender_self" });
+    }
+  }, [locale, log, open, ticketEligible]);
+
+  useEffect(() => {
+    if (ticketMode) ticketHeading.current?.focus();
+  }, [ticketMode]);
 
   useEffect(() => {
     if (!log) return;
@@ -103,7 +130,7 @@ export default function ShareBottomSheet({
   useEffect(() => {
     let active = true;
     async function buildPreview() {
-      if (!open || !payload) return;
+      if (!open || !payload || ticketMode) return;
       try {
         const blob = await fetchShareCardBlob(payload);
         if (!active) return;
@@ -126,7 +153,7 @@ export default function ShareBottomSheet({
         return null;
       });
     };
-  }, [open, payload]);
+  }, [open, payload, ticketMode]);
 
   function filenameFor(log: WatchLog) {
     const safeTitle = log.title.name
@@ -181,12 +208,23 @@ export default function ShareBottomSheet({
         )}
       >
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-xl">{tShare("title")}</SheetTitle>
-          <div className="text-xs text-muted-foreground">
-            {tShare("description")}
-          </div>
+          <SheetTitle className="text-xl" ref={ticketHeading} tabIndex={-1}>
+            {ticketMode && ticketEligible ? ticketCopy.pass : tShare("title")}
+          </SheetTitle>
+          {ticketMode && ticketEligible ? null : (
+            <div className="text-xs text-muted-foreground">{tShare("description")}</div>
+          )}
         </SheetHeader>
 
+        {ticketMode && ticketEligible && log ? (
+          <div className="mx-auto w-full max-w-lg space-y-4 px-6 pb-6">
+            <button type="button" className={ticketStyles.textButton} onClick={() => {
+              setTicketMode(false);
+              ticketHeading.current?.focus();
+            }}>{ticketCopy.image}</button>
+            <TicketPublisher key={log.id} log={log} profile={profile} locale={locale} />
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-6 px-6 pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
           <div className="space-y-4">
             <div className="rounded-lg border border-border bg-muted/60 p-4">
@@ -296,6 +334,11 @@ export default function ShareBottomSheet({
           </div>
 
           <div className="space-y-3">
+            {ticketEligible ? (
+              <button type="button" className={`${ticketStyles.button} w-full`} onClick={() => setTicketMode(true)}>
+                <Ticket aria-hidden="true" size={19} />{ticketCopy.pass}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleDownload}
@@ -323,6 +366,7 @@ export default function ShareBottomSheet({
             </div>
           </div>
         </div>
+        )}
       </SheetContent>
     </Sheet>
   );

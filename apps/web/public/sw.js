@@ -71,8 +71,10 @@ async function fetchNavigation(request, pathname) {
   const locale = /^\/en(?:\/|$)/.test(pathname) ? "en" : "ko";
   const isAccount = /^\/(?:(?:ko|en)\/)?account\/?$/.test(pathname);
   const isAppStart = /^\/(?:(?:ko|en)\/?)?$/.test(pathname);
+  const isStoryTicket = /^\/(?:(?:ko|en)\/)?t(?:\/|$)/.test(pathname);
   const offlinePath = `/offline/${isAccount ? "account-" : ""}${locale}.html`;
-  const controller = isAccount || isAppStart ? new AbortController() : null;
+  const controller =
+    isAccount || isAppStart || isStoryTicket ? new AbortController() : null;
   const onAbort = () => controller?.abort(request.signal.reason);
   let timeout;
 
@@ -83,12 +85,15 @@ async function fetchNavigation(request, pathname) {
     timeout = setTimeout(() => controller.abort(), APP_ENTRY_TIMEOUT_MS);
   }
   try {
-    return await fetch(request, controller ? { signal: controller.signal } : undefined);
+    const options = controller ? { signal: controller.signal } : undefined;
+    return await fetch(request, isStoryTicket ? { ...options, cache: "no-store" } : options);
   } catch (error) {
     const cache = await caches.open(CACHE_NAME);
     const offlineDocument = await cache.match(offlinePath);
     if (offlineDocument) return offlineDocument;
-    if (controller?.signal.aborted && !request.signal.aborted) return fetch(request);
+    if (controller?.signal.aborted && !request.signal.aborted && !isStoryTicket) {
+      return fetch(request);
+    }
     throw error;
   } finally {
     if (controller) {

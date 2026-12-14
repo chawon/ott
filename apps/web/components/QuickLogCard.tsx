@@ -20,7 +20,7 @@ import SavedDiscussionLink from "@/components/SavedDiscussionLink";
 import SavedNativeStoreCta from "@/components/SavedNativeStoreCta";
 import TitleSearchBox from "@/components/TitleSearchBox";
 import { Link as IntlLink } from "@/i18n/routing";
-import { trackEvent } from "@/lib/analytics";
+import { trackEvent, trackStoryTicketEvent, type TicketViewerRole } from "@/lib/analytics";
 import { api, apiWithAuth } from "@/lib/api";
 import { isKdcBookshelfLocale, type KdcMajor } from "@/lib/bookshelf";
 import { resolveTitleClassification } from "@/lib/bookshelfStore";
@@ -36,6 +36,7 @@ import {
 import { recordDateInputKst } from "@/lib/kstDate.mjs";
 import { editedRecordDate, recordDateInput } from "@/lib/recordDate";
 import { recordDisplayYear } from "@/lib/recordMetadata";
+import type { TicketLocale } from "@/lib/story-ticket/model";
 import { syncOutbox } from "@/lib/sync";
 import type {
   Comment,
@@ -163,6 +164,7 @@ export default function QuickLogCard({
   activationTitleSelection,
   initialCatalogTitle,
   highlightedStatus,
+  storyTicket,
   yearEndPeriod,
   dialogLayout = false,
   onStageChange,
@@ -180,6 +182,7 @@ export default function QuickLogCard({
   activationTitleSelection?: ActivationTitleSelection | null;
   initialCatalogTitle?: TitleSearchItem | null;
   highlightedStatus?: Status | null;
+  storyTicket?: { locale: TicketLocale; viewerRole: TicketViewerRole };
   yearEndPeriod?: YearEndRecapPeriod;
   dialogLayout?: boolean;
   onStageChange?: (stage: "search" | "status" | "saved" | "edit") => void;
@@ -214,6 +217,7 @@ export default function QuickLogCard({
     dateInput(new Date().toISOString()),
   );
   const storeImpressionRecord = useRef<string | null>(null);
+  const initialSaveInFlight = useRef(false);
   const [storeSave, setStoreSave] = useState<{
     id: string;
     first: boolean;
@@ -749,7 +753,8 @@ export default function QuickLogCard({
   }
 
   async function handleInitialSave(clickedStatus: Status) {
-    if (!selected || saving || !watchedDate) return;
+    if (!selected || saving || initialSaveInFlight.current || !watchedDate) return;
+    initialSaveInFlight.current = true;
     setSaveError(null);
     setSaving(true);
     try {
@@ -867,13 +872,26 @@ export default function QuickLogCard({
         isFirstLog: logCountBeforeSave === 0,
       };
       async function trackCreation() {
+        if (storyTicket) {
+          const event = {
+            viewerRole: storyTicket.viewerRole,
+            titleType: logCreateProperties.titleType,
+            status: clickedStatus,
+            isFirstLog: logCreateProperties.isFirstLog,
+          };
+          await trackStoryTicketEvent(storyTicket.locale, { ...event, name: "log_create" });
+          if (event.isFirstLog) {
+            await trackStoryTicketEvent(storyTicket.locale, { ...event, name: "first_log_create" });
+          }
+          return;
+        }
         await trackEvent("log_create", logCreateProperties);
         if (logCountBeforeSave === 0) {
           await trackEvent("first_log_create", logCreateProperties);
         }
       }
-      if (yearEndPeriod) {
-        // The recap can open as soon as the transaction has committed.
+      if (yearEndPeriod || storyTicket) {
+        // The user can continue as soon as the transaction has committed.
         onCreated(localLog);
         void trackCreation();
       } else {
@@ -924,6 +942,7 @@ export default function QuickLogCard({
         ),
       );
     } finally {
+      initialSaveInFlight.current = false;
       setSaving(false);
     }
   }
