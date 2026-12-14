@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-14 Apple 2.0.4 (31) App Store 심사 제출
+
+21시 03분(KST) App Store Connect에 [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110) `2.0.4 (31)`(`OttlineApp.ipa`)과 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac) `2.0.4 (31)`(`ottline.pkg`, Universal `x86_64`·`arm64`) 심사를 제출했다(`Waiting for Review`). 서명 빌드 기준은 [`4f22539`](https://github.com/chawon/ott/commit/4f2253933951e43371e2b3c33b045d449de8ee47)이며 병합 후 [iOS CI](https://github.com/chawon/ott/actions/runs/49124327855)·[macOS CI](https://github.com/chawon/ott/actions/runs/49124327905)·[미서명 iOS 아카이브 검사](https://github.com/chawon/ott/actions/runs/49124349641)를 통과했다. [Mac TestFlight 실기기](https://github.com/chawon/ott/issues/277#issuecomment-7697732891) `2.0.4 (31)`에서 기존 세션·연결 코드 보존과 Keychain 기반 오프라인 복구([#237](https://github.com/chawon/ott/issues/237)), 느낌 선택 지우기·한·영 11열 CSV([#277](https://github.com/chawon/ott/issues/277)), 한·영 문구([#266](https://github.com/chawon/ott/issues/266)), Spotlight 브랜드 검색(`오티티`, [#187](https://github.com/chawon/ott/issues/187))을 확인했다. 현재 공개판은 `2.0.2`이며 승인·공개 후 iPhone·iPad 실기기(`#200`·`#237`·`#266`·`#277`·`#187`)와 스토어 노출을 확인한다. [플랫폼 현황](../docs/platforms.md) · [변경안 검증](../docs/changes/feeling-score-and-csv-contract-2026-12-08.md#출시와-복구) · [iOS Wiki](pages/platforms/native.md) · [macOS Wiki](pages/platforms/macos-native.md) · [제출 보고 #277](https://github.com/chawon/ott/issues/277)
+
 ## 2026-12-14 이야기 티켓 공개
 
 [API](https://github.com/chawon/ott/actions/runs/49215589675)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/49215926881)를 같은 커밋 `53ad93f`로 배포했다. Chromium에서 운영 Web에 접속해 수신 후 저장과 링크 닫기를 확인했다. [이용 방법](pages/features/share-card.md#이야기-티켓) · [검증 범위와 남은 실기기 확인](../docs/changes/story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인)
