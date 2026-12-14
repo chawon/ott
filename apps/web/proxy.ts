@@ -4,6 +4,7 @@ import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { AI_APPROVAL_LOCALE_HEADER } from "./lib/ai/approvalLocale";
 import { resolveChatGptLocale } from "./lib/chatgpt/copy";
+import { storyTicketLocale } from "./lib/story-ticket/path.mjs";
 import {
   CloudflareAccessConfigurationError,
   isAdminPath,
@@ -38,7 +39,7 @@ function protectLocaleCookie(request: NextRequest, response: NextResponse) {
   return protectedResponse;
 }
 
-function withPrivateAdminHeaders(response: NextResponse) {
+function withPrivateHeaders(response: NextResponse) {
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Frame-Options", "DENY");
@@ -54,7 +55,7 @@ export default async function proxy(request: NextRequest) {
     redirectUrl.pathname = legacyTarget;
     redirectUrl.search = "";
     redirectUrl.hash = "";
-    return withPrivateAdminHeaders(NextResponse.redirect(redirectUrl, 308));
+    return withPrivateHeaders(NextResponse.redirect(redirectUrl, 308));
   }
 
   if (isAdminPath(pathname)) {
@@ -62,20 +63,20 @@ export default async function proxy(request: NextRequest) {
       const cleanUrl = request.nextUrl.clone();
       cleanUrl.search = "";
       cleanUrl.hash = "";
-      return withPrivateAdminHeaders(NextResponse.redirect(cleanUrl, 308));
+      return withPrivateHeaders(NextResponse.redirect(cleanUrl, 308));
     }
 
     try {
       await verifyCloudflareAccessRequest(request);
-      return withPrivateAdminHeaders(NextResponse.next());
+      return withPrivateHeaders(NextResponse.next());
     } catch (error) {
       if (error instanceof CloudflareAccessConfigurationError) {
         console.error("Cloudflare Access admin configuration is incomplete");
-        return withPrivateAdminHeaders(
+        return withPrivateHeaders(
           new NextResponse("Admin access is not configured", { status: 503 }),
         );
       }
-      return withPrivateAdminHeaders(
+      return withPrivateHeaders(
         new NextResponse("Forbidden", { status: 403 }),
       );
     }
@@ -98,6 +99,15 @@ export default async function proxy(request: NextRequest) {
   if (pathname === "/mcp" || pathname.startsWith("/ai/oauth/")) {
     return NextResponse.next();
   }
+  if (storyTicketLocale(pathname)) {
+    if (pathname.startsWith("/ko/")) {
+      const destination = request.nextUrl.clone();
+      destination.pathname = pathname.slice(3);
+      destination.search = "";
+      return withPrivateHeaders(NextResponse.redirect(destination, 307));
+    }
+    return withPrivateHeaders(NextResponse.next());
+  }
   if (
     pathname === "/og" ||
     pathname.startsWith("/og/") ||
@@ -114,6 +124,7 @@ export const config = {
   // Match only internationalized pathnames
   matcher: [
     "/",
+    "/t/:path*",
     "/(ko|en)/:path*",
     "/((?!api|_next|_vercel|chatgpt|.*\\..*).*)",
   ],

@@ -16,6 +16,7 @@ import AiTimelineCopySection from "@/components/AiTimelineCopySection";
 import ProfileAvatar from "@/components/ProfileAvatar";
 import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
+import TicketManagement from "@/components/story-ticket/TicketManagement";
 import { Link as IntlLink } from "@/i18n/routing";
 import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
@@ -32,6 +33,7 @@ import {
 import { isPersonaKey } from "@/lib/profile";
 import { createPairingRecoveryCardBlob } from "@/lib/recoveryCard";
 import { downloadBlob } from "@/lib/share";
+import { storyTicketCopy } from "@/lib/story-ticket/copy";
 import { getSyncState, syncOutbox } from "@/lib/sync";
 import type { WatchLog } from "@/lib/types";
 import { useUserProfile } from "@/lib/useUserProfile";
@@ -57,6 +59,8 @@ export default function AccountPage() {
   const tQuick = useTranslations("QuickLogCard");
   const locale = useLocale();
   const ko = locale === "ko";
+  const ticketLocale = ko ? "ko" : "en";
+  const ticketCopy = storyTicketCopy[ticketLocale];
   const copy = (korean: string, english: string) => (ko ? korean : english);
   const [userId, setUserId] = useState<string | null>(null);
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -81,6 +85,7 @@ export default function AccountPage() {
   );
   const [showAndroidAppSection, setShowAndroidAppSection] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [ticketsOpen, setTicketsOpen] = useState(false);
   const { profile } = useUserProfile();
 
   const loadDevices = useCallback(async () => {
@@ -727,6 +732,15 @@ export default function AccountPage() {
           if (navigator.onLine) void trackEvent("ai_prompt_copy", result);
         }}
       />
+      {userId && deviceId ? (
+        <section className={styles.panel}>
+          <h2>{ticketCopy.managed}</h2>
+          <p>{ticketCopy.manageDescription}</p>
+          <button type="button" className={styles.button} aria-expanded={ticketsOpen}
+            onClick={() => setTicketsOpen((open) => !open)}>{ticketCopy.manage}</button>
+          {ticketsOpen ? <TicketManagement key={deviceId} locale={ticketLocale} /> : null}
+        </section>
+      ) : null}
       <div className={styles.lowerGrid}>
         <section className={styles.panel}>
           <h2>{tAccount("exportTitle")}</h2>
