@@ -6,6 +6,8 @@ import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.dto.StoryTicketDto;
 
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -22,7 +24,10 @@ final class StoryTicketCatalog {
     );
     private static final Pattern VOLUME_ID = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     private static final Pattern TMDB_COVER = Pattern.compile("/t/p/(?:w[0-9]+|original)/[A-Za-z0-9_.-]+");
+    private static final String KAKAO_COVER_HOST = "t1.daumcdn.net";
     private static final Pattern KAKAO_COVER = Pattern.compile("/lbook/image/[0-9]+");
+    private static final Pattern KAKAO_THUMBNAIL_HOST = Pattern.compile("search[0-9]+\\.kakaocdn\\.net");
+    private static final Pattern KAKAO_THUMBNAIL_PATH = Pattern.compile("/thumb/R[0-9]+x[0-9]+(?:\\.q[0-9]+)?/?");
     private static final Pattern NAVER_COVER = Pattern.compile("/(?:cover/|main_)[A-Za-z0-9_./-]+");
     private static final Pattern COVER_TIMESTAMP = Pattern.compile("[0-9]+");
 
@@ -58,22 +63,28 @@ final class StoryTicketCatalog {
     private static String poster(String raw) {
         if (raw == null || raw.length() > 2048) return null;
         try {
-            var uri = URI.create(raw).normalize();
-            if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) return null;
-            if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getPort() != -1) return null;
+            var uri = coverUri(raw);
+            if (uri == null) return null;
             String host = uri.getHost().toLowerCase(Locale.ROOT);
             String path = uri.getRawPath();
             return switch (host) {
                 case "image.tmdb.org" -> TMDB_COVER.matcher(path).matches() ? "https://" + host + path : null;
-                case "t1.daumcdn.net" -> kakaoCover(path, uri.getRawQuery());
+                case KAKAO_COVER_HOST -> kakaoCover(uri);
                 case "bookthumb-phinf.pstatic.net", "shopping-phinf.pstatic.net" ->
                         NAVER_COVER.matcher(path).matches() ? "https://" + host + path : null;
                 case "books.google.com" -> googleCover(path, uri.getRawQuery());
-                default -> null;
+                default -> kakaoThumbnailCover(uri, host);
             };
         } catch (IllegalArgumentException invalidUri) {
             return null;
         }
+    }
+
+    private static URI coverUri(String raw) {
+        var uri = URI.create(raw).normalize();
+        boolean webScheme = "https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme());
+        return webScheme && uri.getHost() != null && uri.getRawUserInfo() == null && uri.getPort() == -1
+                ? uri : null;
     }
 
     private static String googleCover(String path, String query) {
@@ -82,10 +93,26 @@ final class StoryTicketCatalog {
         return id == null ? null : "https://books.google.com/books/content?id=" + id + "&printsec=frontcover&img=1&zoom=1";
     }
 
-    private static String kakaoCover(String path, String query) {
+    private static String kakaoThumbnailCover(URI thumbnail, String host) {
+        String query = thumbnail.getRawQuery();
+        if (query == null || !KAKAO_THUMBNAIL_HOST.matcher(host).matches()
+                || !KAKAO_THUMBNAIL_PATH.matcher(thumbnail.getRawPath()).matches()) return null;
+
+        String prefix = "fname=";
+        for (String part : query.split("&")) {
+            if (!part.startsWith(prefix)) continue;
+            String filename = URLDecoder.decode(part.substring(prefix.length()), StandardCharsets.UTF_8);
+            var original = coverUri(filename);
+            return original != null && KAKAO_COVER_HOST.equalsIgnoreCase(original.getHost()) ? kakaoCover(original) : null;
+        }
+        return null;
+    }
+
+    private static String kakaoCover(URI original) {
+        String path = original.getRawPath();
         if (!KAKAO_COVER.matcher(path).matches()) return null;
-        String timestamp = verifiedParameter(query, "timestamp=", COVER_TIMESTAMP);
-        return "https://t1.daumcdn.net" + path + (timestamp == null ? "" : "?timestamp=" + timestamp);
+        String timestamp = verifiedParameter(original.getRawQuery(), "timestamp=", COVER_TIMESTAMP);
+        return "https://" + KAKAO_COVER_HOST + path + (timestamp == null ? "" : "?timestamp=" + timestamp);
     }
 
     private static String verifiedParameter(String query, String prefix, Pattern valuePattern) {

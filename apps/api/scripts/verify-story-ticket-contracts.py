@@ -162,6 +162,41 @@ assert issue(owner, unknown_catalog, uuid4())["ticket"]["title"] == {
     "name": "Synthetic private catalog fields", "type": "book",
 }
 
+
+def kakao_thumbnail(filename, host="search7.kakaocdn.net", path="/thumb/R120x174.q85/"):
+    return f"https://{host}{path}?" + urlencode({"fname": filename})
+
+
+cover_owner = register()
+kakao_original = "https://t1.daumcdn.net/lbook/image/842001"
+version_query = "?timestamp=20261214070000"
+cover_cases = [
+    (kakao_thumbnail(kakao_original.replace("https:", "http:") + version_query + "&token=fake#private"),
+     kakao_original + version_query),
+    (kakao_thumbnail(kakao_original + "?timestamp=invalid&token=fake", path="/thumb/R120x174"), kakao_original),
+    (kakao_original + version_query + "&token=fake#private", kakao_original + version_query),
+    (kakao_thumbnail(kakao_original, host="search7.kakaocdn.net.example.invalid"), None),
+    (kakao_thumbnail(kakao_original, path="/other/R120x174/"), None),
+    (kakao_thumbnail(kakao_original, host="search7.kakaocdn.net:8443"), None),
+    (kakao_thumbnail(kakao_original.replace("t1.daumcdn.net", "example.invalid")), None),
+    (kakao_thumbnail(kakao_original.replace("t1.daumcdn.net", "synthetic@t1.daumcdn.net")), None),
+    (kakao_thumbnail(kakao_original + "/other"), None),
+    ("https://search7.kakaocdn.net/thumb/R120x174.q85/?other=not-a-cover", None),
+]
+stored_covers = {}
+for index, (source, expected) in enumerate(cover_cases, 1):
+    source_log = story(cover_owner, f"Synthetic Kakao cover {index}", titleType="book",
+                       provider="KAKAO", providerId=str(uuid4()), posterUrl=source)
+    stored_covers[source_log["id"]] = source
+    published = issue(cover_owner, source_log, uuid4())
+    code = published["code"]
+    actual = tuple(view["title"].get("posterUrl") for view in (
+        published["ticket"], public_view(code), public_view(code, preview=True),
+    ))
+    assert actual == (expected,) * 3, (index, expected, actual)
+assert {log["id"]: log["title"]["posterUrl"] for log in request("/api/logs", auth=cover_owner)[1]} == stored_covers
+print("PASS Kakao thumbnail extraction and validation in ticket, public lookup, and preview with stored covers intact")
+
 history_path = "/api/logs/" + original["id"] + "/history"
 log_path = "/api/logs/" + original["id"]
 changed = request(log_path, method="PATCH", auth=paired, body={"note": "Synthetic correction", "rating": 1.0})[1]
