@@ -49,6 +49,12 @@
 8. 일반·단일 OTT·복수 OTT 목록은 삭제된 행을 제외한 뒤 페이지 크기와 다음 커서를 계산한다. 배열·페이지 응답과 커서 형식을 유지하고, 기기는 `sync/pull`로 삭제 사실을 받는다. 2026년 11월 26일 운영 API `33942ae`에 적용했다. [#182 운영 계약](changes/api-active-log-lists-182-2026-11-26.md)
 9. 활성 목록의 부재만으로 로컬 기록을 삭제하지 않는다. Web/PWA는 업데이트 후 기존 계정의 기록을 한 번 전체 동기화한 뒤 새 계정별 체크포인트에서 증분 동기화를 재개한다. 응답을 현재 계정의 Dexie에 커밋하기 전에는 완료로 인정하지 않고, 실패 시 재시도하며 tombstone·이력·미전송 편집·outbox를 보존한다. 늦은 목록 응답으로 tombstone을 부활시키지 않으며 더 최신의 실제 sync 복구는 받는다.
 
+### 이야기 티켓
+
+- 활성 기기는 `POST /api/story-tickets`에 동기화한 본인의 완료·진행 기록 ID와 원본 수정 시각, 공개 옵션을 보내고 `Idempotency-Key`로 UUID를 지정한다. 같은 요청의 재시도는 기존 티켓을 반환한다. 발행자의 열린 티켓 목록은 `GET /api/story-tickets`로 조회한다.
+- 링크를 가진 사람은 `GET /api/story-tickets/{code}`로 발행 당시 공개한 한 건을 읽는다. `?view=preview`에는 작품과 공개 감상 상태·감상처만 담는다. 본문과 미리보기는 `no-store`로 응답한다.
+- 발행자가 `DELETE /api/story-tickets/{code}`로 닫으면 공개 내용이 지워져 조회 시 410을 반환한다. 계정 전체 삭제 후에는 404를 반환한다. 수신 화면은 두 경우 모두 같은 안내를 표시한다. [공개 항목과 검증](changes/story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인)
+
 ### TMDB 보조 API
 1. `GET /api/tmdb/tv/{providerId}/seasons`
 2. `GET /api/tmdb/tv/{providerId}/seasons/{seasonNumber}`

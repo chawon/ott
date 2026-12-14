@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-14 이야기 티켓 공개
+
+[API](https://github.com/chawon/ott/actions/runs/49215589675)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/49215926881)를 같은 커밋 `53ad93f`로 배포했다. Chromium에서 운영 Web에 접속해 수신 후 저장과 링크 닫기를 확인했다. [이용 방법](pages/features/share-card.md#이야기-티켓) · [검증 범위와 남은 실기기 확인](../docs/changes/story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인)
+
 ## 2026-12-14 네이티브 스토어 확인
 
 10시 10분(KST) [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 `app.ottline` 버전 `2.0.10`을 확인했다. [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172)의 버전 코드는 `34`다. 기존 설치판의 기록·연결 보존과 한·영 CSV는 [Android #276](https://github.com/chawon/ott/issues/276)에서 추적한다.
