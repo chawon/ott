@@ -77,8 +77,8 @@ fun resolveTogetherRecordState(displayState: HomeDisplayState): String? = when (
 }
 
 /**
- * Selects up to [limit] most recently touched wishlist logs for the Home
- * `아껴둔 이야기` / `Saved for later` preview card.
+ * Selects up to [limit] most recently saved wishlist logs (by `createdAt` descending,
+ * matching Web) for the Home `아껴둔 이야기` / `Saved for later` preview card.
  */
 fun selectHomeWishlistLogs(
     logs: List<WatchLog>,
@@ -89,8 +89,8 @@ fun selectHomeWishlistLogs(
         .filter { it.status == LogStatus.WISHLIST }
         .sortedWith(
             compareByDescending<WatchLog> { log ->
-                val rawTime = log.updatedAt?.takeIf { it.isNotBlank() }
-                    ?: log.watchedAt.ifBlank { log.createdAt }
+                val rawTime = log.createdAt.takeIf { it.isNotBlank() }
+                    ?: log.watchedAt.ifBlank { log.updatedAt.orEmpty() }
                 RecordDate.parseInstantMillis(rawTime)
             }.thenBy { it.id }
         )

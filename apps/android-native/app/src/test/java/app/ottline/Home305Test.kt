@@ -248,7 +248,8 @@ class Home305Test {
         type: TitleType = TitleType.MOVIE,
         status: LogStatus = LogStatus.DONE,
         watchedAt: String = "2026-12-10T12:00:00+09:00",
-        updatedAt: String = watchedAt
+        createdAt: String = watchedAt,
+        updatedAt: String = createdAt
     ): WatchLog = WatchLog(
         id = id,
         title = Title(
@@ -263,7 +264,7 @@ class Home305Test {
         status = status,
         rating = if (status == LogStatus.DONE) 5.0 else null,
         watchedAt = watchedAt,
-        createdAt = watchedAt,
+        createdAt = createdAt,
         updatedAt = updatedAt,
         place = Place.HOME,
         occasion = Occasion.ALONE
@@ -374,9 +375,21 @@ class Home305Test {
         )
         assertEquals("has_records", resolveTogetherRecordState(HomeDisplayState.PERSONAL_TIMELINE))
 
-        // Wishlist sorting & 4-item limit
+        // Wishlist sorting & 4-item limit (`createdAt` descending, matching Web; note edits only update `updatedAt`)
         val fiveWish = (1..5).map { idx ->
-            sampleLog("w-$idx", "tw-$idx", "위시 $idx", status = LogStatus.WISHLIST, updatedAt = "2026-12-1${idx}T10:00:00Z")
+            val editedAt = when (idx) {
+                1 -> "2026-12-20T10:00:00Z"
+                2 -> "2026-12-19T10:00:00Z"
+                else -> "2026-12-1${idx}T10:00:00Z"
+            }
+            sampleLog(
+                id = "w-$idx",
+                titleId = "tw-$idx",
+                name = "위시 $idx",
+                status = LogStatus.WISHLIST,
+                createdAt = "2026-12-1${idx}T10:00:00Z",
+                updatedAt = editedAt
+            )
         }
         val picked = selectHomeWishlistLogs(fiveWish + doneLog, limit = 4)
         assertEquals(listOf("위시 5", "위시 4", "위시 3", "위시 2"), picked.map { it.title.name })
@@ -589,11 +602,27 @@ class Home305Test {
     @Test
     fun homeScreen_wishlistOnlyDisplaysSavedForLaterAndTracksClickWithoutHomePreviewRequests() {
         val fiveWishLogs = listOf(
-            sampleLog("w1", "t-w1", "첫째 책", TitleType.BOOK, LogStatus.WISHLIST, updatedAt = "2026-12-10T01:00:00Z"),
-            sampleLog("w2", "t-w2", "둘째 영화", TitleType.MOVIE, LogStatus.WISHLIST, updatedAt = "2026-12-11T01:00:00Z"),
-            sampleLog("w3", "t-w3", "셋째 책", TitleType.BOOK, LogStatus.WISHLIST, updatedAt = "2026-12-12T01:00:00Z"),
-            sampleLog("w4", "t-w4", "넷째 시리즈", TitleType.SERIES, LogStatus.WISHLIST, updatedAt = "2026-12-13T01:00:00Z"),
-            sampleLog("w5", "t-w5", "다섯째 영화", TitleType.MOVIE, LogStatus.WISHLIST, updatedAt = "2026-12-14T01:00:00Z")
+            sampleLog(
+                "w1",
+                "t-w1",
+                "첫째 책",
+                TitleType.BOOK,
+                LogStatus.WISHLIST,
+                createdAt = "2026-12-10T01:00:00Z",
+                updatedAt = "2026-12-20T09:00:00Z"
+            ),
+            sampleLog(
+                "w2",
+                "t-w2",
+                "둘째 영화",
+                TitleType.MOVIE,
+                LogStatus.WISHLIST,
+                createdAt = "2026-12-11T01:00:00Z",
+                updatedAt = "2026-12-19T09:00:00Z"
+            ),
+            sampleLog("w3", "t-w3", "셋째 책", TitleType.BOOK, LogStatus.WISHLIST, createdAt = "2026-12-12T01:00:00Z"),
+            sampleLog("w4", "t-w4", "넷째 시리즈", TitleType.SERIES, LogStatus.WISHLIST, createdAt = "2026-12-13T01:00:00Z"),
+            sampleLog("w5", "t-w5", "다섯째 영화", TitleType.MOVIE, LogStatus.WISHLIST, createdAt = "2026-12-14T01:00:00Z")
         )
         val clickedTitles = CopyOnWriteArrayList<String>()
 
@@ -616,22 +645,31 @@ class Home305Test {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("아껴둔 이야기").assertIsDisplayed()
-        composeRule.onAllNodesWithText("다섯째 영화").onLast().assertIsDisplayed()
-        composeRule.onAllNodesWithText("셋째 책").onLast().assertIsDisplayed()
-        composeRule.onNodeWithText("첫째 책").assertDoesNotExist() // capped at 4
-        composeRule.onNodeWithText("내 타임라인 펼치기").assertIsDisplayed()
+        assertEquals(
+            listOf("다섯째 영화", "넷째 시리즈", "셋째 책", "둘째 영화"),
+            selectHomeWishlistLogs(fiveWishLogs).map { it.title.name }
+        )
+        val compactTops = listOf("다섯째 영화", "넷째 시리즈", "셋째 책", "둘째 영화").map { label ->
+            composeRule.onAllNodesWithText(label).onLast().fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue("Expected compact E->D->C->B vertical order, got $compactTops", compactTops.zipWithNext().all { (a, b) -> a < b })
+        listOf("다섯째 영화", "넷째 시리즈", "셋째 책", "둘째 영화").forEach { label ->
+            composeRule.onAllNodesWithText(label).onLast().performScrollTo().assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("첫째 책").assertDoesNotExist() // capped at 4 by createdAt descending
+        composeRule.onNodeWithText("내 타임라인 펼치기").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("함께 만나는 이야기").assertDoesNotExist()
         assertEquals(0, discussionsRequests.get())
         assertEquals(0, popularRequests.get())
 
-        composeRule.onAllNodesWithText("다섯째 영화").onLast().performClick()
+        composeRule.onAllNodesWithText("다섯째 영화").onLast().performScrollTo().performClick()
         composeRule.waitForIdle()
         runBlocking { repository.awaitAnalyticsIdleForTest() }
         val firstWishEvents = analyticsEventsNamed("home_wishlist_click")
         assertEquals(1, firstWishEvents.size)
         assertEquals("movie", firstWishEvents[0]["titleType"])
 
-        composeRule.onAllNodesWithText("셋째 책").onLast().performClick()
+        composeRule.onAllNodesWithText("셋째 책").onLast().performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("t-w5", "t-w3"), clickedTitles)
 
@@ -650,11 +688,27 @@ class Home305Test {
     @Test
     fun homeScreen_wishlistOnlyEnDarkSpreadRendersSavedForLaterAndOmitsTogether() {
         val fiveWishLogs = listOf(
-            sampleLog("w1", "t-w1", "첫째 책", TitleType.BOOK, LogStatus.WISHLIST, updatedAt = "2026-12-10T01:00:00Z"),
-            sampleLog("w2", "t-w2", "둘째 영화", TitleType.MOVIE, LogStatus.WISHLIST, updatedAt = "2026-12-11T01:00:00Z"),
-            sampleLog("w3", "t-w3", "셋째 책", TitleType.BOOK, LogStatus.WISHLIST, updatedAt = "2026-12-12T01:00:00Z"),
-            sampleLog("w4", "t-w4", "넷째 시리즈", TitleType.SERIES, LogStatus.WISHLIST, updatedAt = "2026-12-13T01:00:00Z"),
-            sampleLog("w5", "t-w5", "다섯째 영화", TitleType.MOVIE, LogStatus.WISHLIST, updatedAt = "2026-12-14T01:00:00Z")
+            sampleLog(
+                "w1",
+                "t-w1",
+                "첫째 책",
+                TitleType.BOOK,
+                LogStatus.WISHLIST,
+                createdAt = "2026-12-10T01:00:00Z",
+                updatedAt = "2026-12-20T09:00:00Z"
+            ),
+            sampleLog(
+                "w2",
+                "t-w2",
+                "둘째 영화",
+                TitleType.MOVIE,
+                LogStatus.WISHLIST,
+                createdAt = "2026-12-11T01:00:00Z",
+                updatedAt = "2026-12-19T09:00:00Z"
+            ),
+            sampleLog("w3", "t-w3", "셋째 책", TitleType.BOOK, LogStatus.WISHLIST, createdAt = "2026-12-12T01:00:00Z"),
+            sampleLog("w4", "t-w4", "넷째 시리즈", TitleType.SERIES, LogStatus.WISHLIST, createdAt = "2026-12-13T01:00:00Z"),
+            sampleLog("w5", "t-w5", "다섯째 영화", TitleType.MOVIE, LogStatus.WISHLIST, createdAt = "2026-12-14T01:00:00Z")
         )
         renderHomeEnv(locale = "en", dark = true, spread = true) {
             HomeScreen(
@@ -676,6 +730,19 @@ class Home305Test {
         composeRule.onNodeWithText("Saved for later").assertIsDisplayed()
         composeRule.onNodeWithText("Open your timeline").assertIsDisplayed()
         composeRule.onNodeWithText("Stories to share").assertDoesNotExist()
+        listOf("다섯째 영화", "넷째 시리즈", "셋째 책", "둘째 영화").forEach { label ->
+            composeRule.onAllNodesWithText(label).onLast().assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("첫째 책").assertDoesNotExist()
+
+        val b5 = composeRule.onAllNodesWithText("다섯째 영화").onLast().fetchSemanticsNode().boundsInRoot
+        val b4 = composeRule.onAllNodesWithText("넷째 시리즈").onLast().fetchSemanticsNode().boundsInRoot
+        val b3 = composeRule.onAllNodesWithText("셋째 책").onLast().fetchSemanticsNode().boundsInRoot
+        val b2 = composeRule.onAllNodesWithText("둘째 영화").onLast().fetchSemanticsNode().boundsInRoot
+        assertTrue(b5.left < b4.left)
+        assertTrue(b3.left < b2.left)
+        assertTrue(b5.top < b3.top)
+        assertTrue(b4.top < b2.top)
         assertEquals(0, discussionsRequests.get())
     }
 
