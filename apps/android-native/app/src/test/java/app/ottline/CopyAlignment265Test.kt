@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -405,11 +407,13 @@ class CopyAlignment265Test {
         }
         composeRule.onNodeWithText("My usage report").assertIsDisplayed()
         composeRule.onNodeWithText("My Timeline Report").assertDoesNotExist()
-        composeRule.onNode(hasScrollToNodeAction())
-            .performScrollToNode(hasText("Recap story cards (9:16)"))
+        // Seasonal cards add a second, horizontal scroll target inside the report.
+        val report = composeRule.onNode(
+            hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        )
+        report.performScrollToNode(hasText("Recap story cards (9:16)"))
         composeRule.onNodeWithText("Recap story cards (9:16)").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction())
-            .performScrollToNode(hasText("Your story habits"))
+        report.performScrollToNode(hasText("Your story habits"))
         composeRule.onNodeWithText("Your story habits").assertIsDisplayed()
     }
 
