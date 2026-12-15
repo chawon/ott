@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { startTransition } from "react";
 import { useTheme } from "@/context/ThemeContext";
 import { Link as IntlLink, usePathname, useRouter } from "@/i18n/routing";
+import { trackTogetherOpen } from "@/lib/homeLinkAnalytics";
 import { getMatchedNavHref, type NavHref } from "@/lib/navigation";
 import { useUserProfile } from "@/lib/useUserProfile";
 import styles from "./AppShell.module.css";
@@ -117,6 +118,11 @@ export default function AppHeader() {
               href={href}
               data-active={matched === href}
               aria-current={matched === href ? "page" : undefined}
+              onNavigate={
+                href === "/public" && matched !== href
+                  ? () => void trackTogetherOpen("tab")
+                  : undefined
+              }
             >
               <Icon aria-hidden="true" size={18} />
               {label}

@@ -358,6 +358,8 @@ export async function trackEvent(
     | "activation_status_select"
     | "title_search"
     | "title_select"
+    | "together_open"
+    | "home_wishlist_click"
     | "recommendation_open"
     | "recommendation_refresh"
     | "recommendation_dismiss"
@@ -406,6 +408,7 @@ export async function trackEvent(
     const runtimeContext = detectRuntimeContext();
     const platform = runtimeContext.platform;
     const promptCopy = eventName === "ai_prompt_copy";
+    const homeNavigation = eventName === "together_open" || eventName === "home_wishlist_click";
     const userId = promptCopy ? null : getUserId();
     const clientId = promptCopy ? null : ensureAnalyticsClientId();
 
@@ -426,7 +429,7 @@ export async function trackEvent(
         occurredAt: options?.occurredAt ?? new Date().toISOString(),
         properties: promptCopy
           ? { success: properties?.success === true, includeContext: properties?.includeContext === true }
-          : {
+          : homeNavigation ? properties : {
               ...buildContextProperties(runtimeContext, options?.contextScope),
               ...(properties ?? {}),
             },

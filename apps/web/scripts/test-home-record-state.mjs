@@ -1,0 +1,605 @@
+/** Exercise the production Home and its IndexedDB against a disposable API fixture. */
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+const base = new URL(process.env.WEB_RUNTIME_URL ?? "http://127.0.0.1:3000");
+assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname));
+const output =
+  process.env.HOME_RECORD_QA_OUTPUT ?? "/tmp/ottline-home-record-qa";
+await mkdir(output, { recursive: true });
+
+const userId = "00000000-0000-4000-8000-000000000001";
+const deviceId = "00000000-0000-4000-8000-000000000002";
+const checkpoint = "2026-10-01T00:00:00.000Z";
+const titleFor = (i, type = "movie") => ({
+  id: `00000000-0000-4000-8001-${String(i).padStart(12, "0")}`,
+  provider: type === "book" ? "KAKAO" : "LOCAL",
+  providerId: `qa-${i}`,
+  name: `Home QA story ${i}`,
+  type,
+  posterUrl:
+    type === "book" ? "https://t1.daumcdn.net/lbook/image/12345" : null,
+});
+const titles = ["movie", "series", "book", "movie", "book", "movie"].map(
+  (type, i) => titleFor(i + 1, type),
+);
+const stories = titles.slice(0, 5).map((title, index) => ({
+  id: `00000000-0000-4000-8002-${String(index).padStart(12, "0")}`,
+  titleId: title.id,
+  titleName: title.name,
+  titleType: title.type,
+  titleProvider: title.provider,
+  titleProviderId: title.providerId,
+  commentCount: index + 1,
+  createdAt: checkpoint,
+  recentBody: "PUBLIC BODY OMITTED FROM HOME",
+}));
+const makeLog = (index, status) => ({
+  id: `00000000-0000-4000-8003-${String(index).padStart(12, "0")}`,
+  titleId: titles[index - 1].id,
+  status,
+  createdAt: `2026-11-0${index}T02:00:00.000Z`,
+  updatedAt: `2026-11-0${index}T02:00:00.000Z`,
+  watchedAt: `2026-11-0${7 - index}T02:00:00.000Z`,
+  spoiler: false,
+  origin: "LOG",
+});
+const searchTitle = titleFor(9);
+const popularTitle = titleFor(10);
+
+async function until(check, message) {
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await delay(50);
+  }
+  assert.fail(message);
+}
+
+const browser = await chromium.launch();
+async function scenario(name, options, run) {
+  const { locale = "en", dark = false, width = 390, account = null } = options;
+  const context = await browser.newContext({
+    viewport: { width, height: 900 },
+    locale: locale === "en" ? "en-US" : "ko-KR",
+    colorScheme: dark ? "dark" : "light",
+    serviceWorkers: "block",
+  });
+  const errors = [];
+  const api = {
+    requests: [],
+    events: [],
+    pushAttempts: 0,
+    failedPushes: 0,
+    feedStatus: 200,
+    stories,
+    popular: [popularTitle],
+    logs: [],
+    titles,
+    pullGate: null,
+    latestGate: null,
+    analyticsGate: null,
+  };
+  await context.addInitScript(
+    ({ locale, account, userId, deviceId, checkpoint }) => {
+      if (sessionStorage.getItem("home-qa-seeded")) return;
+      sessionStorage.setItem("home-qa-seeded", "1");
+      document.cookie = `NEXT_LOCALE=${locale}; path=/`;
+      if (!account) return;
+      localStorage.setItem("watchlog.userId", userId);
+      localStorage.setItem("watchlog.deviceId", deviceId);
+      localStorage.setItem("watchlog.pairingCode", "HOME-QA-ONLY");
+      const owner = account === "restored" ? userId : "previous-user";
+      localStorage.setItem("watchlog.lastSyncUserId", owner);
+      localStorage.setItem("watchlog.lastSyncAt", checkpoint);
+      localStorage.setItem(
+        "watchlog.logCacheCheckpoint.v1",
+        JSON.stringify({ userId: owner, since: checkpoint }),
+      );
+    },
+    { locale, account, userId, deviceId, checkpoint },
+  );
+  await context.route("**/*", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.hostname === "t1.daumcdn.net") {
+      return route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXbgAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      });
+    }
+    if (url.origin !== base.origin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    const path = url.pathname.slice(4);
+    api.requests.push({ path, query: url.search, method: req.method() });
+    const json = (value, status = 200) =>
+      route.fulfill({ status, json: value });
+    if (path === "/auth/register")
+      return json({ userId, deviceId, pairingCode: "HOME-QA-ONLY" });
+    if (path === "/auth/profile")
+      return json({
+        userId,
+        nickname: "QA reader",
+        personaKey: "cinema_keeper",
+      });
+    if (path === "/logs") return json([]);
+    if (path === "/sync/pull") {
+      if (api.pullGate) await api.pullGate.promise;
+      return json({
+        serverTime: new Date().toISOString(),
+        changes: { logs: api.logs, titles: api.logs.length ? api.titles : [] },
+      });
+    }
+    if (path === "/sync/push") {
+      api.pushAttempts++;
+      if (api.failedPushes > 0) {
+        api.failedPushes--;
+        return json({ message: "Test retry" }, 503);
+      }
+      const { changes } = req.postDataJSON();
+      api.logs = changes.logs.map(({ id, updatedAt, payload }) => ({
+        ...payload,
+        id,
+        updatedAt,
+        createdAt: updatedAt,
+      }));
+      api.titles = changes.titles.map(({ id, updatedAt, payload }) => ({
+        ...payload,
+        id,
+        updatedAt,
+      }));
+      return json({ accepted: changes.logs.map(({ id }) => id), rejected: [] });
+    }
+    if (path === "/nalytic/events") {
+      const event = req.postDataJSON();
+      api.events.push(event);
+      if (event.eventName === "log_create" && api.analyticsGate)
+        await api.analyticsGate.promise;
+      return route.fulfill({ status: 204 }).catch(() => {});
+    }
+    if (path === "/discussions/latest") {
+      if (api.latestGate) await api.latestGate.promise;
+      return json(api.stories, api.feedStatus).catch(() => {});
+    }
+    if (path === "/titles/popular") return json(api.popular);
+    if (path === "/titles/search") return json([searchTitle]);
+    if (path === "/discussions/all") return json(stories);
+    if (path === "/discussions/connection" || path === "/discussions")
+      return json(null);
+    if (path.endsWith("/comments")) return json([]);
+    if (path.startsWith("/discussions/"))
+      return json(stories.find((story) => path.endsWith(story.id)) ?? null);
+    if (path.startsWith("/titles/"))
+      return json(titles.find(({ id }) => path.endsWith(id)) ?? searchTitle);
+    return json([]);
+  });
+
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  const prefix = locale === "en" ? "/en" : "";
+  const requests = (path) =>
+    api.requests.filter((request) => request.path === path);
+  const events = (name) =>
+    api.events.filter((event) => event.eventName === name);
+  const home = () => page.goto(`${base.origin}${prefix || "/"}`);
+  const preview = page.getByTestId("home-together-preview");
+  const fallback = page.getByTestId("home-together-link");
+  const activation = page.getByRole("heading", {
+    name: locale === "en" ? "Pick one to start" : "하나만 골라볼까요?",
+  });
+  const togetherTab = page
+    .getByRole("navigation", {
+      name: locale === "en" ? "Main navigation" : "주 메뉴",
+    })
+    .getByRole("link", {
+      name: locale === "en" ? "Together" : "함께",
+      exact: true,
+    })
+    .filter({ visible: true });
+  try {
+    await run({
+      page,
+      context,
+      api,
+      requests,
+      events,
+      home,
+      prefix,
+      preview,
+      fallback,
+      activation,
+      togetherTab,
+    });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth + 1,
+    );
+    assert.equal(overflow, false);
+    assert.deepEqual(errors, []);
+    console.log(`PASS ${name}`);
+  } finally {
+    api.latestGate?.resolve();
+    api.pullGate?.resolve();
+    api.analyticsGate?.resolve();
+    await context.close();
+  }
+}
+
+async function readRows(page, table) {
+  return page.evaluate(
+    (name) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("watchlog");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db
+            .transaction(name, "readonly")
+            .objectStore(name)
+            .getAll();
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result);
+          };
+        };
+      }),
+    table,
+  );
+}
+
+function checkAnalytics(event, properties) {
+  assert.deepEqual(event.properties, properties);
+}
+
+try {
+  for (const [locale, width, dark, source] of [
+    ["ko", 390, false, "home_preview"],
+    ["en", 1440, true, "home_view_all"],
+  ]) {
+    await scenario(
+      `empty ${locale} ${dark ? "dark" : "light"}`,
+      { locale, width, dark },
+      async ({
+        page,
+        api,
+        home,
+        preview,
+        activation,
+        requests,
+        events,
+        prefix,
+      }) => {
+        await home();
+        await preview.waitFor();
+        await activation.waitFor();
+        assert.equal(
+          await page
+            .locator("html")
+            .evaluate((html) => html.classList.contains("dark")),
+          dark,
+        );
+        await until(
+          () => requests("/titles/popular").length === 1,
+          "activation popular request",
+        );
+        const rows = preview.getByTestId("home-together-story");
+        assert.equal(await rows.count(), 4);
+        assert.deepEqual(
+          await rows.locator("strong").allTextContents(),
+          stories.slice(0, 4).map((story) => story.titleName),
+        );
+        assert.match(
+          await rows.first().innerText(),
+          locale === "en" ? /1 comment/ : /댓글 1개/,
+        );
+        assert.equal(await preview.locator("img").count(), 0);
+        assert.doesNotMatch(
+          await preview.innerText(),
+          /PUBLIC BODY|Home QA story 10/,
+        );
+        assert.equal(
+          api.requests.filter(({ path }) => path.startsWith("/discussions/"))
+            .length,
+          1,
+        );
+        await page.screenshot({
+          path: join(output, `empty-${locale}.png`),
+          fullPage: true,
+        });
+        const next =
+          source === "home_preview"
+            ? rows.first()
+            : preview.getByRole("link", { name: "View All" });
+        await next.focus();
+        await next.press("Enter");
+        await page.waitForURL(
+          `${base.origin}${prefix}/public${source === "home_preview" ? `/${stories[0].id}` : ""}`,
+        );
+        await until(
+          () => events("together_open").length === 1,
+          "single Together entry",
+        );
+        checkAnalytics(events("together_open")[0], {
+          source,
+          recordState: "empty",
+        });
+      },
+    );
+  }
+
+  for (const status of [200, 503]) {
+    await scenario(
+      `dismissed with public ${status === 200 ? "empty" : "failure"}`,
+      {},
+      async ({ page, api, home, preview, fallback, activation, requests }) => {
+        api.stories = [];
+        api.latestGate = Promise.withResolvers();
+        api.feedStatus = status;
+        await home();
+        await activation.waitFor();
+        await page.getByRole("button", { name: "Close start panel" }).click();
+        await activation.waitFor({ state: "hidden" });
+        const response = page.waitForResponse((response) =>
+          response.url().includes("/api/discussions/latest"),
+        );
+        api.latestGate.resolve();
+        await response;
+        await fallback.waitFor();
+        assert.equal(await preview.count(), 0);
+        assert.equal(requests("/discussions/latest").length, 1);
+        assert.equal(requests("/titles/popular").length, 0);
+      },
+    );
+  }
+
+  await scenario(
+    "activation opens an unsaved draft, offline first save and retry",
+    { locale: "ko", dark: true },
+    async ({
+      page,
+      context,
+      api,
+      home,
+      preview,
+      activation,
+      requests,
+      prefix,
+    }) => {
+      await home();
+      await page
+        .getByRole("button", {
+          name: new RegExp(`^${stories[0].titleName} 영화$`),
+        })
+        .click();
+      await page.getByTestId("record-status-WISHLIST").click();
+      await activation.waitFor({ state: "hidden" });
+      assert.ok(await preview.count());
+      assert.deepEqual(await readRows(page, "logs"), []);
+      assert.deepEqual(await readRows(page, "outbox"), []);
+      api.failedPushes = 1;
+      await context.setOffline(true);
+      await page.getByTestId("record-save-initial").click();
+      const saved = page.getByTestId("home-saved-for-later");
+      await saved.waitFor({ state: "attached" });
+      assert.equal(await preview.count(), 0);
+      assert.equal(
+        await readRows(page, "logs").then((rows) => rows[0]?.status),
+        "WISHLIST",
+      );
+      assert.equal((await readRows(page, "outbox")).length, 1);
+      assert.equal(api.pushAttempts, 0);
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await context.setOffline(false);
+      await page
+        .locator('[data-testid="home-sync-notice"][data-sync-state="failed"]')
+        .waitFor();
+      assert.equal((await readRows(page, "outbox")).length, 1);
+      await page.getByTestId("home-sync-retry").click();
+      await until(
+        async () => (await readRows(page, "outbox")).length === 0,
+        "retry clears the queue",
+      );
+      assert.equal(api.pushAttempts, 2);
+      assert.equal(api.logs.length, 1);
+      await page.screenshot({ path: join(output, "wishlist-ko.png") });
+      assert.deepEqual(
+        requests("/discussions/latest").map(({ query }) => query),
+        ["?limit=6&days=14"],
+      );
+      assert.equal(requests("/titles/popular").length, 1);
+      assert.match(
+        await saved.getByRole("link").getAttribute("href"),
+        new RegExp(`^${prefix}/title/`),
+      );
+    },
+  );
+
+  for (const status of ["DONE", "IN_PROGRESS"]) {
+    await scenario(
+      `first ${status} while public and analytics are delayed`,
+      {},
+      async ({ page, api, home, preview, activation, requests }) => {
+        api.latestGate = Promise.withResolvers();
+        api.analyticsGate = Promise.withResolvers();
+        await home();
+        await activation.waitFor();
+        await until(
+          () => requests("/discussions/latest").length === 1,
+          "home public read started",
+        );
+        await page.getByTestId("home-first-record").click();
+        await page.getByTestId("title-search").fill(searchTitle.name);
+        await page.getByTestId("title-search-result").first().click();
+        await page.getByTestId(`record-status-${status}`).click();
+        const latestBeforeSave = requests("/discussions/latest").length;
+        await page.getByTestId("record-save-initial").click();
+        await page
+          .getByTestId(
+            status === "DONE" ? "home-featured" : "home-completed-month-empty",
+          )
+          .waitFor({ state: "attached" });
+        await activation.waitFor({ state: "hidden" });
+        assert.equal((await readRows(page, "logs"))[0]?.status, status);
+        api.latestGate.resolve();
+        api.analyticsGate.resolve();
+        await until(
+          () => api.pushAttempts === 1,
+          "local state remains visible as the record begins to sync",
+        );
+        assert.equal(await preview.count(), 0);
+        assert.equal(requests("/discussions/latest").length, latestBeforeSave);
+        assert.equal(requests("/titles/popular").length, 0);
+      },
+    );
+  }
+
+  await scenario(
+    "restore, ordinary sync, last remote deletion and local reset",
+    { account: "restoring", width: 1440 },
+    async ({
+      page,
+      api,
+      home,
+      preview,
+      fallback,
+      activation,
+      requests,
+      events,
+      togetherTab,
+    }) => {
+      api.pullGate = Promise.withResolvers();
+      await home();
+      await page
+        .getByRole("status", { name: "Loading your records" })
+        .waitFor();
+      await until(
+        () => requests("/sync/pull").length === 1,
+        "restore request started",
+      );
+      assert.doesNotMatch(requests("/sync/pull")[0].query, /since=/);
+      assert.equal(
+        requests("/discussions/latest").length +
+          requests("/titles/popular").length,
+        0,
+      );
+      assert.equal(
+        (await preview.count()) +
+          (await fallback.count()) +
+          (await activation.count()),
+        0,
+      );
+      await togetherTab.click();
+      await page.waitForURL(`${base.origin}/en/public`);
+      assert.equal(events("together_open").length, 0);
+      await page
+        .getByRole("link", { name: "Home", exact: true })
+        .filter({ visible: true })
+        .click();
+      await page.waitForURL(`${base.origin}/en`);
+      api.logs = titles.map((_, i) => makeLog(i + 1, "WISHLIST"));
+      api.pullGate.resolve();
+
+      const saved = page.getByTestId("home-saved-for-later");
+      await saved.waitFor();
+      assert.deepEqual(
+        await saved.locator("strong").allTextContents(),
+        [6, 5, 4, 3].map((i) => titles[i - 1].name),
+      );
+      assert.match(
+        await saved.innerText(),
+        /Want to (watch|read)|Saved for later/i,
+      );
+      const book = saved.getByRole("link").nth(1);
+      await book.locator("img").scrollIntoViewIfNeeded();
+      await until(
+        () => book.locator("img").evaluate((img) => img.naturalWidth > 0),
+        "original book cover loaded",
+      );
+      assert.equal(
+        await book.locator("img").getAttribute("src"),
+        titles[4].posterUrl,
+      );
+      await page.screenshot({ path: join(output, "wishlist-en.png") });
+      await book.click();
+      await page.waitForURL(`${base.origin}/en/title/${titles[4].id}`);
+      await until(
+        () => events("home_wishlist_click").length === 1,
+        "wishlist click tracked",
+      );
+      checkAnalytics(events("home_wishlist_click")[0], { titleType: "book" });
+
+      await togetherTab.click();
+      await page.waitForURL(`${base.origin}/en/public`);
+      await until(
+        () => events("together_open").length === 1,
+        "existing user tab entry tracked",
+      );
+      checkAnalytics(events("together_open")[0], {
+        source: "tab",
+        recordState: "has_records",
+      });
+      await togetherTab.click();
+      assert.equal(events("together_open").length, 1);
+      await page
+        .getByRole("link", { name: "Home", exact: true })
+        .filter({ visible: true })
+        .click();
+      await saved.waitFor();
+      assert.equal(
+        requests("/discussions/latest").length +
+          requests("/titles/popular").length,
+        0,
+      );
+
+      api.pullGate = Promise.withResolvers();
+      const before = requests("/sync/pull").length;
+      await page.evaluate(() => dispatchEvent(new Event("online")));
+      await until(
+        () => requests("/sync/pull").length > before,
+        "ordinary incremental pull started",
+      );
+      assert.equal(await saved.count(), 1);
+      assert.equal(await preview.count(), 0);
+      api.logs = api.logs.map((log) => ({
+        ...log,
+        deletedAt: "2026-12-01T04:00:00Z",
+        updatedAt: "2026-12-01T04:00:00Z",
+      }));
+      api.pullGate.resolve();
+      await preview.waitFor();
+      assert.equal(await saved.count(), 0);
+      assert.equal(await activation.count(), 0);
+      assert.equal(requests("/discussions/latest").length, 1);
+      assert.equal(requests("/titles/popular").length, 0);
+
+      await page
+        .getByRole("link", { name: "My space", exact: true })
+        .filter({ visible: true })
+        .click();
+      await page.waitForURL(`${base.origin}/en/account`);
+      await page
+        .getByText("Manage records and connection data", { exact: true })
+        .click();
+      page.once("dialog", (dialog) => dialog.accept());
+      await page
+        .getByRole("button", { name: "Reset local data", exact: true })
+        .click();
+      await page.waitForFunction(
+        () => !localStorage.getItem("watchlog.userId"),
+      );
+      await home();
+      await activation.waitFor();
+      await preview.waitFor();
+    },
+  );
+} finally {
+  await browser.close();
+}
