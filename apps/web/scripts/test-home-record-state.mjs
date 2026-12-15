@@ -589,13 +589,21 @@ try {
         .getByText("Manage records and connection data", { exact: true })
         .click();
       page.once("dialog", (dialog) => dialog.accept());
-      await page
-        .getByRole("button", { name: "Reset local data", exact: true })
-        .click();
-      await page.waitForFunction(
-        () => !localStorage.getItem("watchlog.userId"),
+      await Promise.all([
+        page.waitForEvent("domcontentloaded"),
+        page
+          .getByRole("button", { name: "Reset local data", exact: true })
+          .click(),
+      ]);
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem("watchlog.userId")),
+        null,
       );
-      await home();
+      await page
+        .getByRole("link", { name: "Home", exact: true })
+        .filter({ visible: true })
+        .click();
+      await page.waitForURL(`${base.origin}/en`);
       await activation.waitFor();
       await preview.waitFor();
     },
