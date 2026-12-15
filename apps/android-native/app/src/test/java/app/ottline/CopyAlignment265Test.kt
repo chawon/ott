@@ -8,6 +8,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -405,10 +407,11 @@ class CopyAlignment265Test {
         }
         composeRule.onNodeWithText("My usage report").assertIsDisplayed()
         composeRule.onNodeWithText("My Timeline Report").assertDoesNotExist()
-        composeRule.onNode(hasScrollToNodeAction())
+        val verticalScrollMatcher = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        composeRule.onNode(verticalScrollMatcher)
             .performScrollToNode(hasText("Recap story cards (9:16)"))
         composeRule.onNodeWithText("Recap story cards (9:16)").assertIsDisplayed()
-        composeRule.onNode(hasScrollToNodeAction())
+        composeRule.onNode(verticalScrollMatcher)
             .performScrollToNode(hasText("Your story habits"))
         composeRule.onNodeWithText("Your story habits").assertIsDisplayed()
     }

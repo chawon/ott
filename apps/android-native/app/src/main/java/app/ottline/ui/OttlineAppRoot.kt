@@ -37,6 +37,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -58,6 +59,7 @@ import app.ottline.domain.ShareIntentParser
 import app.ottline.model.Occasion
 import app.ottline.model.PersonaKey
 import app.ottline.model.Place
+import app.ottline.model.WatchLog
 import app.ottline.ui.components.LocalNoSwipeNavTracker
 import app.ottline.ui.components.MainTab
 import app.ottline.ui.components.NoSwipeNavTracker
@@ -137,10 +139,40 @@ fun OttlineAppRoot(
     val prefsSnapshot by repository.prefs.state.collectAsState()
     val syncState by repository.syncState.collectAsState()
     val outboxCount by repository.outboxCountFlow.collectAsState(initial = 0)
-    val allLogs by repository.activeLogsFlow.collectAsState(initial = emptyList())
+    val activeLogsNullableFlow = remember(repository) {
+        repository.activeLogsFlow.map<List<WatchLog>, List<WatchLog>?> { it }
+    }
+    val activeLogsState by activeLogsNullableFlow.collectAsState(initial = null)
+    val localLogsLoaded = activeLogsState != null
+    val allLogs = activeLogsState.orEmpty()
     val classifications by repository.bookClassificationsFlow.collectAsState(initial = emptyList())
     val recoveryPromptState by repository.recoveryPromptState.collectAsState()
     val rootScope = rememberCoroutineScope()
+
+    var coldStartCheckCompleted by remember { mutableStateOf(false) }
+    var handoffCompleting by rememberSaveable { mutableStateOf(false) }
+    val browserHandoffInProgress = handoffCompleting ||
+        pendingCommand is app.ottline.ui.LaunchCommand.CompleteTwaHandoff ||
+        prefsSnapshot.browserHandoffState == BrowserHandoffState.PENDING
+    val homeDisplayState = remember(
+        allLogs,
+        localLogsLoaded,
+        coldStartCheckCompleted,
+        prefsSnapshot,
+        syncState,
+        recoveryPromptState,
+        browserHandoffInProgress
+    ) {
+        resolveHomeDisplayState(
+            logs = allLogs,
+            localLogsLoaded = localLogsLoaded,
+            coldStartCheckCompleted = coldStartCheckCompleted,
+            prefsSnapshot = prefsSnapshot,
+            syncState = syncState,
+            hasActiveRecoveryPrompt = recoveryPromptState != null,
+            browserHandoffInProgress = browserHandoffInProgress
+        )
+    }
 
     val quickRecordDraft by mainViewModel.quickRecordDraft.collectAsState()
     val timelineFilter by mainViewModel.timelineFilter.collectAsState()
@@ -175,12 +207,26 @@ fun OttlineAppRoot(
         }
     }
 
-    fun navigateTopTab(tab: MainTab) {
+    fun trackTogetherOpen(source: String) {
+        val recordState = resolveTogetherRecordState(homeDisplayState) ?: return
+        repository.trackEvent(
+            "together_open",
+            mapOf(
+                "source" to source,
+                "recordState" to recordState
+            )
+        )
+    }
+
+    fun navigateTopTab(tab: MainTab, togetherSource: String? = "tab") {
         val target = when (tab) {
             MainTab.HOME -> "home"
             MainTab.TIMELINE -> "timeline"
             MainTab.TOGETHER -> "together"
             MainTab.MY_SPACE -> "my_space"
+        }
+        if (tab == MainTab.TOGETHER && currentRoute != "together" && togetherSource != null) {
+            trackTogetherOpen(togetherSource)
         }
         lastMainTab = tab
         if (currentRoute == target) return
@@ -261,51 +307,72 @@ fun OttlineAppRoot(
 
     // Track session-deduplicated `app_open` once per app session (F08) + Install Referrer + vault recovery + automatic TWA/Web handoff
     LaunchedEffect(Unit) {
-        repository.deduplicateLocalRecordsIfNeeded()
-        val recoveryOutcome = repository.runColdStartRecovery()
-        val firstInstallReferrer = if (!repository.prefs.current.installReferrerChecked) {
-            PlayInstallReferrerManager.checkAndProcessOnce(context, repository)
-        } else {
-            null
-        }
-        repository.trackAppOpenOnce(
-            entrySource = if (pendingCommand != null) "deeplink" else "launcher",
-            extraAttribution = firstInstallReferrer?.toAppOpenAttributionProps().orEmpty()
-        )
-
-        if (recoveryOutcome == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE ||
-            recoveryOutcome == ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE ||
-            recoveryOutcome == ColdStartRecoveryOutcome.PROMPT_SHOWN ||
-            repository.recoveryPromptState.value != null
-        ) {
-            return@LaunchedEffect
-        }
-
-        val decision = BrowserHandoffPolicy.decideAutoHandoffOnStart(
-            prefs = repository.prefs.current,
-            hasPendingHandoffCallback = pendingCommand is LaunchCommand.CompleteTwaHandoff,
-            hasTwaFootprint = TwaBrowserBridge.hasTwaOrUpgradeFootprint(context),
-            referrerWebHandoff = firstInstallReferrer?.webHandoff == true
-        )
-
-        when (decision) {
-            AutoHandoffDecision.MARK_INCOMPLETE_RETURN -> {
-                repository.prefs.markBrowserHandoffIncompleteReturn()
+        try {
+            repository.deduplicateLocalRecordsIfNeeded()
+            val recoveryOutcome = repository.runColdStartRecovery()
+            val firstInstallReferrer = if (!repository.prefs.current.installReferrerChecked) {
+                PlayInstallReferrerManager.checkAndProcessOnce(context, repository)
+            } else {
+                null
             }
-            AutoHandoffDecision.TRY_TOKEN_THEN_BROWSER -> {
-                val restoredByToken = if (repository.prefs.current.userId.isNullOrBlank()) {
-                    repository.tryRestoreFromTwaInstallToken()
-                } else {
-                    false
+            repository.trackAppOpenOnce(
+                entrySource = if (pendingCommand != null) "deeplink" else "launcher",
+                extraAttribution = firstInstallReferrer?.toAppOpenAttributionProps().orEmpty()
+            )
+
+            if (recoveryOutcome == ColdStartRecoveryOutcome.RESTORED_SAME_DEVICE ||
+                recoveryOutcome == ColdStartRecoveryOutcome.PENDING_OFFLINE_RESTORE ||
+                recoveryOutcome == ColdStartRecoveryOutcome.PROMPT_SHOWN ||
+                repository.recoveryPromptState.value != null
+            ) {
+                return@LaunchedEffect
+            }
+
+            val decision = BrowserHandoffPolicy.decideAutoHandoffOnStart(
+                prefs = repository.prefs.current,
+                hasPendingHandoffCallback = pendingCommand is LaunchCommand.CompleteTwaHandoff,
+                hasTwaFootprint = TwaBrowserBridge.hasTwaOrUpgradeFootprint(context),
+                referrerWebHandoff = firstInstallReferrer?.webHandoff == true
+            )
+
+            when (decision) {
+                AutoHandoffDecision.MARK_INCOMPLETE_RETURN -> {
+                    repository.prefs.markBrowserHandoffIncompleteReturn()
                 }
-                if (restoredByToken) {
-                    val msg = if (repository.prefs.current.locale == "en") {
-                        "Connected your previous records."
+                AutoHandoffDecision.TRY_TOKEN_THEN_BROWSER -> {
+                    val restoredByToken = if (repository.prefs.current.userId.isNullOrBlank()) {
+                        repository.tryRestoreFromTwaInstallToken()
                     } else {
-                        "기존 기록을 자동으로 연결했어요."
+                        false
                     }
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                } else if (!repository.prefs.current.twaBrowserHandoffCompleted) {
+                    if (restoredByToken) {
+                        val msg = if (repository.prefs.current.locale == "en") {
+                            "Connected your previous records."
+                        } else {
+                            "기존 기록을 자동으로 연결했어요."
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    } else if (!repository.prefs.current.twaBrowserHandoffCompleted) {
+                        val launched = TwaBrowserBridge.launchManagedHandoff(
+                            context = context,
+                            prefs = repository.prefs,
+                            isAutomatic = true
+                        )
+                        if (!launched) {
+                            val msg = if (repository.prefs.current.locale == "en") {
+                                "Couldn't open a browser. You can link with your connection code."
+                            } else {
+                                "브라우저를 열지 못했어요. 연결 코드로 바로 이어받을 수 있어요."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                AutoHandoffDecision.LAUNCH_REFERRER_BROWSER -> {
+                    repository.trackEvent(
+                        "web_to_app_handoff_start",
+                        mapOf("campaign" to (firstInstallReferrer?.utmCampaign ?: "unknown"))
+                    )
                     val launched = TwaBrowserBridge.launchManagedHandoff(
                         context = context,
                         prefs = repository.prefs,
@@ -320,27 +387,10 @@ fun OttlineAppRoot(
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
+                AutoHandoffDecision.NONE -> Unit
             }
-            AutoHandoffDecision.LAUNCH_REFERRER_BROWSER -> {
-                repository.trackEvent(
-                    "web_to_app_handoff_start",
-                    mapOf("campaign" to (firstInstallReferrer?.utmCampaign ?: "unknown"))
-                )
-                val launched = TwaBrowserBridge.launchManagedHandoff(
-                    context = context,
-                    prefs = repository.prefs,
-                    isAutomatic = true
-                )
-                if (!launched) {
-                    val msg = if (repository.prefs.current.locale == "en") {
-                        "Couldn't open a browser. You can link with your connection code."
-                    } else {
-                        "브라우저를 열지 못했어요. 연결 코드로 바로 이어받을 수 있어요."
-                    }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                }
-            }
-            AutoHandoffDecision.NONE -> Unit
+        } finally {
+            coldStartCheckCompleted = true
         }
     }
 
@@ -414,50 +464,55 @@ fun OttlineAppRoot(
             }
             is LaunchCommand.CompleteTwaHandoff -> {
                 sawPauseWhileHandoffPending = false
-                val outcome = repository.completeTwaHandoffWithOutcome(
-                    status = cmd.status,
-                    userId = cmd.userId,
-                    deviceId = cmd.deviceId,
-                    pairingCode = cmd.pairingCode,
-                    nickname = cmd.nickname,
-                    personaKey = cmd.personaKey
-                )
-                val isEn = repository.prefs.current.locale == "en"
-                when (outcome) {
-                    OttlineRepository.HandoffOutcome.CONNECTED -> {
-                        val msg = if (isEn) {
-                            "Connected your previous records."
-                        } else {
-                            "기존 기록을 성공적으로 연결했어요."
+                handoffCompleting = true
+                try {
+                    val outcome = repository.completeTwaHandoffWithOutcome(
+                        status = cmd.status,
+                        userId = cmd.userId,
+                        deviceId = cmd.deviceId,
+                        pairingCode = cmd.pairingCode,
+                        nickname = cmd.nickname,
+                        personaKey = cmd.personaKey
+                    )
+                    val isEn = repository.prefs.current.locale == "en"
+                    when (outcome) {
+                        OttlineRepository.HandoffOutcome.CONNECTED -> {
+                            val msg = if (isEn) {
+                                "Connected your previous records."
+                            } else {
+                                "기존 기록을 성공적으로 연결했어요."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            navigateTopTab(MainTab.HOME)
                         }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        navigateTopTab(MainTab.HOME)
-                    }
-                    OttlineRepository.HandoffOutcome.EMPTY_SESSION -> {
-                        val msg = if (isEn) {
-                            "No saved records were found in this browser. Try linking with your code if you used another browser."
-                        } else {
-                            "이 브라우저에서 저장된 기록을 찾지 못했어요. 다른 브라우저를 쓰셨다면 연결 코드로 이어받을 수 있어요."
+                        OttlineRepository.HandoffOutcome.EMPTY_SESSION -> {
+                            val msg = if (isEn) {
+                                "No saved records were found in this browser. Try linking with your code if you used another browser."
+                            } else {
+                                "이 브라우저에서 저장된 기록을 찾지 못했어요. 다른 브라우저를 쓰셨다면 연결 코드로 이어받을 수 있어요."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    }
-                    OttlineRepository.HandoffOutcome.SERVER_ERROR -> {
-                        val msg = if (isEn) {
-                            "Couldn’t verify your account with the server. Your device records are safe—please try again shortly."
-                        } else {
-                            "서버와 연결을 확인하지 못했어요. 이 기기의 기록은 그대로 보관돼 있으니 잠시 후 다시 시도해 주세요."
+                        OttlineRepository.HandoffOutcome.SERVER_ERROR -> {
+                            val msg = if (isEn) {
+                                "Couldn’t verify your account with the server. Your device records are safe—please try again shortly."
+                            } else {
+                                "서버와 연결을 확인하지 못했어요. 이 기기의 기록은 그대로 보관돼 있으니 잠시 후 다시 시도해 주세요."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    }
-                    OttlineRepository.HandoffOutcome.INVALID_CALLBACK,
-                    OttlineRepository.HandoffOutcome.MERGE_FAILED -> {
-                        val msg = if (isEn) {
-                            "Couldn't finish connecting your records. Your device records are safe—please try again."
-                        } else {
-                            "기존 기록 연결을 완료하지 못했어요. 이 기기의 기록은 그대로 보관돼 있으니 다시 시도해 주세요."
+                        OttlineRepository.HandoffOutcome.INVALID_CALLBACK,
+                        OttlineRepository.HandoffOutcome.MERGE_FAILED -> {
+                            val msg = if (isEn) {
+                                "Couldn't finish connecting your records. Your device records are safe—please try again."
+                            } else {
+                                "기존 기록 연결을 완료하지 못했어요. 이 기기의 기록은 그대로 보관돼 있으니 다시 시도해 주세요."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
+                } finally {
+                    handoffCompleting = false
                 }
             }
         }
@@ -646,6 +701,10 @@ fun OttlineAppRoot(
                                     composable("home") {
                                         HomeScreen(
                                             logs = allLogs,
+                                            localLogsLoaded = localLogsLoaded,
+                                            coldStartCheckCompleted = coldStartCheckCompleted,
+                                            hasActiveRecoveryPrompt = recoveryPromptState != null,
+                                            browserHandoffInProgress = browserHandoffInProgress,
                                             prefsSnapshot = prefsSnapshot,
                                             syncState = syncState,
                                             outboxCount = outboxCount,
@@ -656,8 +715,12 @@ fun OttlineAppRoot(
                                             onOpenTitleDetail = { id ->
                                                 navController.navigate("title/${Uri.encode(id)}")
                                             },
+                                            onOpenDiscussion = { discId ->
+                                                mainViewModel.selectTogetherDiscussion(discId)
+                                                navController.navigate("discussion/${Uri.encode(discId)}")
+                                            },
                                             onOpenTimeline = { navigateTopTab(MainTab.TIMELINE) },
-                                            onOpenTogether = { navigateTopTab(MainTab.TOGETHER) },
+                                            onOpenTogether = { navigateTopTab(MainTab.TOGETHER, togetherSource = null) },
                                             onOpenReport = { navController.navigate("report") { launchSingleTop = true } },
                                             onOpenBookshelf = { navController.navigate("bookshelf") { launchSingleTop = true } },
                                             onOpenTimelineWithMoment = { place, occ ->
