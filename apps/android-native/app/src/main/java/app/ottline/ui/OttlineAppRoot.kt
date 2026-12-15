@@ -137,9 +137,16 @@ fun OttlineAppRoot(
     val prefsSnapshot by repository.prefs.state.collectAsState()
     val syncState by repository.syncState.collectAsState()
     val outboxCount by repository.outboxCountFlow.collectAsState(initial = 0)
-    val allLogs by repository.activeLogsFlow.collectAsState(initial = emptyList())
+    val loadedLogs by repository.activeLogsFlow.collectAsState(initial = null)
+    val allLogs = loadedLogs.orEmpty()
     val classifications by repository.bookClassificationsFlow.collectAsState(initial = emptyList())
     val recoveryPromptState by repository.recoveryPromptState.collectAsState()
+    var checkingStartup by remember(repository) { mutableStateOf(true) }
+    val homeState = homeRecordState(
+        loadedLogs, prefsSnapshot, syncState,
+        restoring = checkingStartup || recoveryPromptState != null ||
+            pendingCommand is LaunchCommand.CompleteTwaHandoff
+    )
     val rootScope = rememberCoroutineScope()
 
     val quickRecordDraft by mainViewModel.quickRecordDraft.collectAsState()
@@ -175,7 +182,7 @@ fun OttlineAppRoot(
         }
     }
 
-    fun navigateTopTab(tab: MainTab) {
+    fun navigateTopTab(tab: MainTab, source: String = "tab") {
         val target = when (tab) {
             MainTab.HOME -> "home"
             MainTab.TIMELINE -> "timeline"
@@ -184,6 +191,11 @@ fun OttlineAppRoot(
         }
         lastMainTab = tab
         if (currentRoute == target) return
+        if (tab == MainTab.TOGETHER) {
+            homeState.analyticsValue?.let { state ->
+                repository.trackEvent("together_open", mapOf("source" to source, "recordState" to state))
+            }
+        }
         // Return cleanly to the target tab's root (never save/restore stale detail sub-stacks
         // like `title/{id}` across tab switches; filter/selection/scroll states live in ViewModel).
         val poppedToExisting = navController.popBackStack(target, inclusive = false)
@@ -278,6 +290,7 @@ fun OttlineAppRoot(
             recoveryOutcome == ColdStartRecoveryOutcome.PROMPT_SHOWN ||
             repository.recoveryPromptState.value != null
         ) {
+            checkingStartup = false
             return@LaunchedEffect
         }
 
@@ -342,6 +355,7 @@ fun OttlineAppRoot(
             }
             AutoHandoffDecision.NONE -> Unit
         }
+        checkingStartup = false
     }
 
     // Initial background sync if already registered
@@ -646,6 +660,7 @@ fun OttlineAppRoot(
                                     composable("home") {
                                         HomeScreen(
                                             logs = allLogs,
+                                            homeState = homeState,
                                             prefsSnapshot = prefsSnapshot,
                                             syncState = syncState,
                                             outboxCount = outboxCount,
@@ -657,7 +672,14 @@ fun OttlineAppRoot(
                                                 navController.navigate("title/${Uri.encode(id)}")
                                             },
                                             onOpenTimeline = { navigateTopTab(MainTab.TIMELINE) },
-                                            onOpenTogether = { navigateTopTab(MainTab.TOGETHER) },
+                                            onOpenTogether = { navigateTopTab(MainTab.TOGETHER, "home_view_all") },
+                                            onOpenDiscussion = { id ->
+                                                repository.trackEvent(
+                                                    "together_open",
+                                                    mapOf("source" to "home_preview", "recordState" to "empty")
+                                                )
+                                                navController.navigate("discussion/${Uri.encode(id)}")
+                                            },
                                             onOpenReport = { navController.navigate("report") { launchSingleTop = true } },
                                             onOpenBookshelf = { navController.navigate("bookshelf") { launchSingleTop = true } },
                                             onOpenTimelineWithMoment = { place, occ ->

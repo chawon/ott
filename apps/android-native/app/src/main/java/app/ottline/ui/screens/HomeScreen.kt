@@ -56,7 +56,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,6 +90,9 @@ import app.ottline.model.Provider
 import app.ottline.model.TitleSearchItem
 import app.ottline.model.TitleType
 import app.ottline.model.WatchLog
+import app.ottline.ui.HomeRecordState
+import app.ottline.ui.homeRecordState
+import app.ottline.ui.recentlySavedTitles
 import app.ottline.ui.components.PosterImage
 import app.ottline.ui.components.RecordFeelingBadge
 import app.ottline.ui.components.SyncNoticeBanner
@@ -102,10 +104,11 @@ import app.ottline.ui.layout.LocalAdaptiveLayoutMetrics
 import app.ottline.ui.theme.LocalOttlinePalette
 
 private const val HOME_DISCUSSION_LIMIT = 6
+private const val HOME_PREVIEW_LIMIT = 4
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     logs: List<WatchLog>,
     prefsSnapshot: PreferencesSnapshot,
     syncState: SyncState,
@@ -117,6 +120,8 @@ fun HomeScreen(
     onOpenTitleDetail: (String) -> Unit,
     onOpenTimeline: () -> Unit = {},
     onOpenTogether: () -> Unit = {},
+    onOpenDiscussion: (String) -> Unit = {},
+    homeState: HomeRecordState = homeRecordState(logs, prefsSnapshot, syncState, restoring = false),
     onOpenReport: () -> Unit = {},
     onOpenBookshelf: () -> Unit = {},
     onOpenTimelineWithMoment: (Place?, Occasion?) -> Unit,
@@ -160,13 +165,13 @@ fun HomeScreen(
     val frequentOccasions = remember(logs) { TimelineMoments.frequentOccasions(logs, 3) }
     val hasBookLogs = remember(logs) { logs.any { it.title.type == TitleType.BOOK } }
 
-    // Home Together & Starter Activation feeds (mirrors `apps/web/app/[locale]/page.tsx` `loadDiscussions`)
-    var discussions by remember { mutableStateOf<List<DiscussionListItem>>(emptyList()) }
-    var trendingTitles by remember { mutableStateOf<List<TitleSearchItem>>(emptyList()) }
-    var activationPopularTitles by remember { mutableStateOf<List<TitleSearchItem>>(emptyList()) }
-    var discussionsLoading by remember { mutableStateOf(true) }
-    var discussionsError by remember { mutableStateOf(false) }
-    var reloadNonce by remember { mutableIntStateOf(0) }
+    val savedTitles = remember(logs, homeState) {
+        if (homeState == HomeRecordState.SAVED_ONLY) recentlySavedTitles(logs) else emptyList()
+    }
+    val openSavedTitle: (WatchLog) -> Unit = { log ->
+        repository.trackEvent("home_wishlist_click", mapOf("titleType" to log.title.type.wireValue))
+        onOpenTitleDetail(log.title.id)
+    }
 
     // Starter Activation Panel session state
     var activationTab by rememberSaveable { mutableStateOf("video") } // "video" | "book"
@@ -225,44 +230,6 @@ fun HomeScreen(
         )
     }
 
-    LaunchedEffect(reloadNonce, logs.size) {
-        discussionsLoading = true
-        discussionsError = false
-        val latestResult = runCatching { repository.api.getDiscussionsLatest(HOME_DISCUSSION_LIMIT, 14) }
-        latestResult.onSuccess { latest ->
-            discussions = latest
-            val missingCount = (HOME_DISCUSSION_LIMIT - latest.size).coerceAtLeast(0)
-            val latestVideo = latest.filter { it.titleType == TitleType.MOVIE || it.titleType == TitleType.SERIES }
-            val activationMissingCount = (HOME_DISCUSSION_LIMIT - latestVideo.size).coerceAtLeast(0)
-
-            if (missingCount == 0 && activationMissingCount == 0) {
-                trendingTitles = emptyList()
-                activationPopularTitles = emptyList()
-            } else {
-                runCatching { repository.api.getPopularTitles(HOME_DISCUSSION_LIMIT * 2) }
-                    .onSuccess { trends ->
-                        trendingTitles = TitleFallback.selectPopularTitleFillers(latest, trends, missingCount)
-                        activationPopularTitles = TitleFallback.selectPopularTitleFillers(
-                            latestVideo,
-                            trends,
-                            activationMissingCount
-                        )
-                    }
-                    .onFailure {
-                        if (latest.isEmpty()) discussionsError = true
-                        trendingTitles = emptyList()
-                        activationPopularTitles = emptyList()
-                    }
-            }
-        }.onFailure {
-            discussionsError = true
-            discussions = emptyList()
-            trendingTitles = emptyList()
-            activationPopularTitles = emptyList()
-        }
-        discussionsLoading = false
-    }
-
     LaunchedEffect(prefsSnapshot.userId, logs.size, prefsSnapshot.singleDeviceCodeReminderShown) {
         if (!prefsSnapshot.userId.isNullOrBlank() && logs.isNotEmpty() && !prefsSnapshot.singleDeviceCodeReminderShown) {
             runCatching { repository.api.getDevices() }
@@ -274,14 +241,17 @@ fun HomeScreen(
         }
     }
 
-    val activationRecentVideoItems = remember(discussions) {
-        discussions.filter { it.titleType == TitleType.MOVIE || it.titleType == TitleType.SERIES }
-            .take(HOME_DISCUSSION_LIMIT)
+    val homeHeading = when (homeState) {
+        HomeRecordState.LOADING -> tr("나의 타임라인", "My timeline")
+        HomeRecordState.EMPTY -> tr("나의 타임라인에 첫 순간을 남겨요.", "Your timeline. Your first moment.")
+        else -> tr("내 시간 위에 쌓인 이야기", "Stories on your timeline")
     }
-
-    val showActivationPanel = logs.isEmpty() &&
-        prefsSnapshot.pairingCode.isNullOrBlank() &&
-        !activationDismissed
+    val showActivationPanel = homeState == HomeRecordState.EMPTY &&
+        prefsSnapshot.pairingCode.isNullOrBlank() && !activationDismissed
+    // Leaving the empty home disposes both requests and their local state.
+    val feed = if (homeState == HomeRecordState.EMPTY) {
+        rememberEmptyHomeFeed(repository, prefsSnapshot.userId, showActivationPanel)
+    } else null
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -315,11 +285,7 @@ fun HomeScreen(
                                 color = palette.mutedInk
                             )
                             Text(
-                                text = if (logs.isNotEmpty()) {
-                                    tr("내 시간 위에 쌓인 이야기", "Stories on your timeline")
-                                } else {
-                                    tr("나의 타임라인에 첫 순간을 남겨요.", "Your timeline. Your first moment.")
-                                },
+                                text = homeHeading,
                                 style = MaterialTheme.typography.headlineLarge.copy(
                                     fontSize = 30.sp,
                                     lineHeight = 40.sp,
@@ -392,11 +358,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = if (logs.isNotEmpty()) {
-                            tr("내 시간 위에 쌓인 이야기", "Stories on your timeline")
-                        } else {
-                            tr("나의 타임라인에 첫 순간을 남겨요.", "Your timeline. Your first moment.")
-                        },
+                        text = homeHeading,
                         style = MaterialTheme.typography.headlineLarge.copy(
                             fontSize = 27.sp,
                             lineHeight = 38.sp,
@@ -699,7 +661,15 @@ fun HomeScreen(
             }
         }
 
-        if (logs.isEmpty()) {
+        if (homeState == HomeRecordState.LOADING) {
+            item {
+                Text(
+                    text = tr("기록을 확인하고 있어요.", "Checking your records…"),
+                    color = palette.mutedInk,
+                    modifier = Modifier.padding(vertical = 20.dp)
+                )
+            }
+        } else if (feed != null) {
             // === 5A. EMPTY STATE: UNBOXED `.welcome` SECTION (compact vs web-desktop spread) ===
             item {
                 if (metrics.isSpread) {
@@ -856,9 +826,9 @@ fun HomeScreen(
                     Box(modifier = Modifier.padding(top = 24.dp)) {
                         FirstLogActivationCard(
                             contentType = activationTab,
-                            recentVideoItems = activationRecentVideoItems,
-                            popularVideoItems = activationPopularTitles,
-                            loading = discussionsLoading,
+                            recentVideoItems = feed.videos,
+                            popularVideoItems = feed.popular,
+                            loading = feed.loading,
                             repository = repository,
                             onContentTypeChange = { next ->
                                 activationTab = next
@@ -993,6 +963,8 @@ fun HomeScreen(
                                 onOpenDetail = { onOpenTitleDetail(featuredMemory.title.id) },
                                 onOpenShareCard = { shareCardLog = featuredMemory }
                             )
+                        } else if (savedTitles.isNotEmpty()) {
+                            SavedForLater(savedTitles, onOpenTimeline, openSavedTitle)
                         } else {
                             HomeEmptyCompletedMonthCard(onOpenTimeline = onOpenTimeline)
                         }
@@ -1102,6 +1074,8 @@ fun HomeScreen(
                         onOpenDetail = { onOpenTitleDetail(featuredMemory.title.id) },
                         onOpenShareCard = { shareCardLog = featuredMemory }
                     )
+                } else if (savedTitles.isNotEmpty()) {
+                    SavedForLater(savedTitles, onOpenTimeline, openSavedTitle)
                 } else {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -1521,29 +1495,23 @@ fun HomeScreen(
             }
         }
 
-        // === 6. ALWAYS-VISIBLE BOTTOM TOGETHER SECTION (`page.tsx` lines 603–650 + `timeline.module.css` `.publicSection { margin-top: 32px; padding-top: 24px }`) ===
-        item {
-            Box(modifier = Modifier.padding(top = 32.dp)) {
-                HomeTogetherSection(
-                    discussions = discussions,
-                    trendingTitles = trendingTitles,
-                    loading = discussionsLoading,
-                    error = discussionsError,
-                    twoColumns = metrics.homeTogetherColumns == 2,
-                    onOpenTogether = onOpenTogether,
-                    onOpenTitleDetail = onOpenTitleDetail,
-                    onTrendingSelect = { item ->
-                        onOpenQuickRecord(
-                            QuickRecordRequest(
-                                initialQuery = item.name,
-                                initialTypeTab = if (item.type == TitleType.BOOK) "book" else "all",
-                                preselectedSearchItem = item,
-                                selectSource = "popular_title",
-                                autoFocusSearch = false
-                            )
-                        )
-                    },
-                    onRetry = { reloadNonce += 1 }
+        if (feed != null && feed.discussions.isNotEmpty()) {
+            item {
+                Box(modifier = Modifier.padding(top = 32.dp)) {
+                    HomeTogetherSection(
+                        discussions = feed.discussions.take(HOME_PREVIEW_LIMIT),
+                        twoColumns = metrics.homeTogetherColumns == 2,
+                        onOpenTogether = onOpenTogether,
+                        onOpenDiscussion = onOpenDiscussion
+                    )
+                }
+            }
+        } else if (feed != null && !feed.loading && !showActivationPanel) {
+            item {
+                HomeSideShortcutLink(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    label = tr("함께 둘러보기", "Explore Together"),
+                    onClick = onOpenTogether
                 )
             }
         }
@@ -2898,20 +2866,80 @@ private fun HomeSpreadSideColumn(
     }
 }
 
-/**
- * Always-visible Home Together section (`page.tsx` lines 603–650 + `DiscussionList.tsx` + `timeline.module.css` `.publicSection`).
- */
+private data class EmptyHomeFeed(
+    val discussions: List<DiscussionListItem> = emptyList(),
+    val videos: List<DiscussionListItem> = emptyList(),
+    val popular: List<TitleSearchItem> = emptyList(),
+    val loading: Boolean = true
+)
+
+@Composable
+private fun rememberEmptyHomeFeed(
+    repository: OttlineRepository,
+    userId: String?,
+    recommend: Boolean
+): EmptyHomeFeed {
+    var latest by remember(repository, userId) { mutableStateOf<List<DiscussionListItem>?>(null) }
+    var popular by remember(repository, userId) { mutableStateOf<List<TitleSearchItem>?>(null) }
+    LaunchedEffect(repository, userId) {
+        latest = runCatching { repository.api.getDiscussionsLatest(HOME_DISCUSSION_LIMIT, 14) }
+            .getOrDefault(emptyList())
+    }
+    val discussions = latest ?: return EmptyHomeFeed()
+    val videos = remember(discussions) {
+        discussions.filter { it.titleType != TitleType.BOOK }.take(HOME_DISCUSSION_LIMIT)
+    }
+    val missing = HOME_DISCUSSION_LIMIT - videos.size
+    val needsPopular = recommend && missing > 0
+    if (needsPopular && popular == null) {
+        LaunchedEffect(repository, userId, videos) {
+            popular = runCatching {
+                val trends = repository.api.getPopularTitles(HOME_DISCUSSION_LIMIT * 2)
+                TitleFallback.selectPopularTitleFillers(videos, trends, missing)
+            }.getOrDefault(emptyList())
+        }
+    }
+    return EmptyHomeFeed(discussions, videos, popular.orEmpty(), loading = needsPopular && popular == null)
+}
+
+@Composable
+private fun SavedForLater(
+    titles: List<WatchLog>,
+    onOpenTimeline: () -> Unit,
+    onOpenTitle: (WatchLog) -> Unit
+) {
+    val palette = LocalOttlinePalette.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = tr("아껴둔 이야기", "Saved for later"),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+            color = palette.ink
+        )
+        titles.forEach { log ->
+            HomeCompactLogRow(log = log, onClick = { onOpenTitle(log) })
+        }
+        Text(
+            text = tr(
+                "다 보거나 다 읽은 작품은 이곳에 월별로 모아둘게요.",
+                "When you finish a title, it appears here by month."
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.mutedInk,
+            modifier = Modifier.padding(top = 12.dp)
+        )
+        TextButton(onClick = onOpenTimeline, modifier = Modifier.align(Alignment.End)) {
+            Text(tr("내 타임라인 펼치기", "Open your timeline"))
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 @Composable
 private fun HomeTogetherSection(
     discussions: List<DiscussionListItem>,
-    trendingTitles: List<TitleSearchItem>,
-    loading: Boolean,
-    error: Boolean,
-    twoColumns: Boolean = false,
+    twoColumns: Boolean,
     onOpenTogether: () -> Unit,
-    onOpenTitleDetail: (String) -> Unit,
-    onTrendingSelect: (TitleSearchItem) -> Unit,
-    onRetry: () -> Unit
+    onOpenDiscussion: (String) -> Unit
 ) {
     val palette = LocalOttlinePalette.current
     val locale = LocalAppLocale.current
@@ -2932,7 +2960,7 @@ private fun HomeTogetherSection(
                 .fillMaxWidth()
                 .padding(bottom = 20.dp)
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = tr("함께", "TOGETHER"),
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -2991,168 +3019,24 @@ private fun HomeTogetherSection(
             }
         }
 
-        if (loading && discussions.isEmpty() && trendingTitles.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = palette.card,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    repeat(3) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 48.dp, height = 64.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.mutedBg)
-                            )
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.65f)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(palette.mutedBg)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.4f)
-                                        .height(11.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(palette.mutedBg)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (error && discussions.isEmpty() && trendingTitles.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = palette.card,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(20.dp)
-                ) {
-                    Text(
-                        text = tr(
-                            "함께 나눈 이야기를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
-                            "Could not load shared stories. Check your connection and try again."
-                        ),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 25.sp
-                        ),
-                        color = palette.mutedInk
-                    )
-                    TextButton(
-                        onClick = onRetry,
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text(
-                            text = tr("다시 불러오기", "Try again"),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = primaryAccent
-                        )
-                    }
-                }
-            }
-        } else if (discussions.isEmpty() && trendingTitles.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = palette.card,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = tr("아직 함께 기록이 없어요.", "No shared records yet."),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    color = palette.mutedInk,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(if (twoColumns) 8.dp else 16.dp),
-                color = palette.card,
-                border = BorderStroke(1.dp, palette.border),
-                shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (twoColumns) {
-                    val combined: List<Any> = discussions + trendingTitles
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        combined.chunked(2).forEach { pair ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                pair.forEach { entry ->
-                                    when (entry) {
-                                        is DiscussionListItem -> HomeTogetherDiscussionRow(
-                                            d = entry,
-                                            locale = locale,
-                                            onClick = { onOpenTitleDetail(entry.titleId) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        is TitleSearchItem -> HomeTogetherTrendingRow(
-                                            item = entry,
-                                            locale = locale,
-                                            onClick = { onTrendingSelect(entry) },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        discussions.forEach { d ->
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = palette.card,
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(8.dp)) {
+                discussions.chunked(if (twoColumns) 2 else 1).forEach { entries ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        entries.forEach { entry ->
                             HomeTogetherDiscussionRow(
-                                d = d,
+                                d = entry,
                                 locale = locale,
-                                onClick = { onOpenTitleDetail(d.titleId) },
-                                modifier = Modifier.fillMaxWidth()
+                                onClick = { onOpenDiscussion(entry.id) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-
-                        trendingTitles.forEach { item ->
-                            HomeTogetherTrendingRow(
-                                item = item,
-                                locale = locale,
-                                onClick = { onTrendingSelect(item) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        if (twoColumns && entries.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -3211,12 +3095,14 @@ private fun HomeTogetherDiscussionRow(
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = RecordDate.formatShortMonthDay(d.createdAt, locale),
+                text = (d.reactionSummary?.let { it.done + it.curious + it.save } ?: 0).let { count ->
+                    tr("반응 ${count}개", if (count == 1) "1 reaction" else "$count reactions")
+                },
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                 color = palette.mutedInk
             )
             Text(
-                text = tr("${d.commentCount}개의 이야기들", "${d.commentCount} comments"),
+                text = tr("댓글 ${d.commentCount}개", if (d.commentCount == 1) "1 comment" else "${d.commentCount} comments"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                 color = palette.mutedInk
             )
@@ -3224,89 +3110,6 @@ private fun HomeTogetherDiscussionRow(
     }
 }
 
-@Composable
-private fun HomeTogetherTrendingRow(
-    item: TitleSearchItem,
-    locale: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalOttlinePalette.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-    ) {
-        PosterImage(
-            posterUrl = item.posterUrl,
-            titleName = item.name,
-            titleType = item.type,
-            modifier = Modifier.size(width = 48.dp, height = 64.dp),
-            widthBucket = "w185"
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = palette.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = buildString {
-                append(OttlineStrings.titleTypeLabel(item.type, locale))
-                if (item.year != null) append(" · ${item.year}")
-            }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = palette.mutedInk,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = palette.paperStrong,
-                border = BorderStroke(1.dp, palette.border)
-            ) {
-                Text(
-                    text = tr("인기 작품", "Popular pick"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = palette.mutedInk,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-            Text(
-                text = tr("기록하기", "Record it"),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = palette.mutedInk
-            )
-        }
-    }
-}
-
-/**
- * Full-width moment link row (`timeline.module.css` `.momentLinks a` parity: `min-height: 48px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card)`).
- */
 @Composable
 private fun MomentRevisitLinkRow(
     isPlace: Boolean,
