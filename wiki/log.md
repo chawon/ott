@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-16 첫 기록 전후의 홈
+
+[Web/PWA `2fb25fd`](https://github.com/chawon/ott/actions/runs/49685216099)에서 홈 하단의 인기 작품 보충을 종료했다. 기록이 없는 경우에만 공개 이야기를 최대 4건 보여 준다. 첫 기록 추천과 ‘함께’ 탭은 유지한다. Android는 [Google Play 출시 요청](https://github.com/chawon/ott/issues/305#issuecomment-7754802207) 이후 제출과 스토어 공개를 별도로 추적한다. [홈 동작](pages/features/home-popular-fallback.md) · [출시와 검증](../docs/changes/home-record-state-2026-12-16.md)
+
 ## 2026-12-15 Apple 2.0.4 공개 확인
 
 10시 22분(KST) 한국([iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone) · [iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad) · [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac))과 미국([iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone) · [iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad) · [Mac](https://apps.apple.com/us/app/id6780318110?platform=mac))의 여섯 페이지에서 최신 버전 `2.0.4`를 확인했다. [12월 14일 제출한 빌드 31](https://github.com/chawon/ott/issues/277#issuecomment-7698210007)의 기준 커밋은 [`4f22539`](https://github.com/chawon/ott/commit/4f2253933951e43371e2b3c33b045d449de8ee47)이다.
