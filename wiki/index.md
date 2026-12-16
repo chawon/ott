@@ -7,7 +7,7 @@
 | 페이지 | 범위 |
 | --- | --- |
 | [Web/PWA](pages/platforms/pwa.md) | 브라우저 설치, 기기 간 수정 충돌 복구, App Store 안내와 오프라인 재진입 |
-| [Android](pages/platforms/android-native.md) | Kotlin/Compose 네이티브 앱과 기존 TWA 계정·기록 복구 · [12월 14일 공개 확인](log.md#2026-12-14-네이티브-스토어-확인) |
+| [Android](pages/platforms/android-native.md) | Kotlin/Compose 네이티브 앱과 기존 TWA 계정·기록 복구 · [12월 16일 공개 확인](log.md#2026-12-16-첫-기록-전후의-홈) |
 | [iOS·iPadOS](pages/platforms/native.md) | 출시된 SwiftUI v2와 [이전 Expo 설치판](../archive/ios-expo/DEVELOPMENT.md)의 업데이트 검증 |
 | [Windows](pages/platforms/windows-native.md) · [Microsoft Store](pages/platforms/ms-store.md) | WPF 앱, 스토어 업데이트 및 이전 PWA 이어받기 |
 | [macOS](pages/platforms/macos-native.md) | 출시된 Mac App Store 앱과 설치판·웹 연결 검증 |

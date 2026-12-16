@@ -4,14 +4,16 @@ Kotlin · Jetpack Compose · Room · WorkManager 기반의 Google Play용 앱. `
 
 ## 운영 상태
 
-기준일 2026-12-14.
+기준일 2026-12-16.
 
 | 항목 | 확인 내용 |
 |---|---|
-| 최신 배포 기록 | 12월 14일 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 **`2.0.10 (34)`** 공개를 확인했다. 기존 정식 설치판의 업데이트 검증은 [Android #276](https://github.com/chawon/ott/issues/276)에서 이어간다. |
-| 최신 업로드 근거 | `main` `ff6903b` · [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172) · [팀 제출 보고](https://github.com/chawon/ott/issues/276#issuecomment-7673987540) |
-| 직전 배포 기록 | **`2.0.8 (32)`**을 12월 2일 01:06 KST Google Play `production`에 업로드하고, 12월 2일 09:09 KST 한국·미국 공개판을 확인했다. 12월 2일 20:48 KST `SM-S937N`(Android 17) 휴대폰 실기기에서 Play `2.0.7 (31) → 2.0.8 (32)` 업데이트·세션 유지, 큐레이터 미노출, 휴대폰 `⋮ 더보기` `48dp`·한·영 TalkBack([#192](https://github.com/chawon/ott/issues/192#issuecomment-7344472627)), `다듬기` 수정 이력 중복 제거([#201](https://github.com/chawon/ott/issues/201#issuecomment-7344472201)), 로컬 ‘봤어요’ 전환 시 이어보기 알림(`id=4201`) 자동 취소·오프라인 억제([#209](https://github.com/chawon/ott/issues/209#issuecomment-7344471462)) 검증을 완료했다. 실기기 Chrome 이어받기([#149](https://github.com/chawon/ott/issues/149))와 `>=700dp` 태블릿 레이아웃 확인은 별도 추적한다. [한국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [미국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) |
-| 직전 업로드 근거 | `main` `8db065b`([PR #208](https://github.com/chawon/ott/pull/208)), 서명 AAB SHA-256 `4382eae980aa3b2f19d79dd0603b7d4adfd1c365caa27e79398cf9e65cb9bd17`, `editId=00433148180994386717`, 아티팩트 `ottline-native-release-2.0.8-32`. [2.0.8 Play 업로드 CI](https://github.com/chawon/ott/actions/runs/46685663158) · [이어보기 알림 #209](https://github.com/chawon/ott/issues/209) · [상위 이슈 #207](https://github.com/chawon/ott/issues/207) |
+| 최신 배포 기록 | 12월 16일 12시 39분(KST) [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 **`2.0.11 (35)`** 공개를 확인했다. 업데이트와 오프라인 저장·복원은 [Android #305](https://github.com/chawon/ott/issues/305)에서 확인한다. |
+| 최신 업로드 근거 | `main` `f5628c4` · [Play 배포](https://github.com/chawon/ott/actions/runs/49687079240) · [Android팀 제출 보고](https://github.com/chawon/ott/issues/305#issuecomment-7755184884) |
+| 직전 배포 기록 | 12월 14일 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 **`2.0.10 (34)`** 공개를 확인했다. 기존 정식 설치판의 업데이트 검증은 [Android #276](https://github.com/chawon/ott/issues/276)에서 이어간다. |
+| 직전 업로드 근거 | `main` `ff6903b` · [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172) · [팀 제출 보고](https://github.com/chawon/ott/issues/276#issuecomment-7673987540) |
+| 2.0.8 배포 기록 | **`2.0.8 (32)`**을 12월 2일 01:06 KST Google Play `production`에 업로드하고, 12월 2일 09:09 KST 한국·미국 공개판을 확인했다. 12월 2일 20:48 KST `SM-S937N`(Android 17) 휴대폰 실기기에서 Play `2.0.7 (31) → 2.0.8 (32)` 업데이트·세션 유지, 큐레이터 미노출, 휴대폰 `⋮ 더보기` `48dp`·한·영 TalkBack([#192](https://github.com/chawon/ott/issues/192#issuecomment-7344472627)), `다듬기` 수정 이력 중복 제거([#201](https://github.com/chawon/ott/issues/201#issuecomment-7344472201)), 로컬 ‘봤어요’ 전환 시 이어보기 알림(`id=4201`) 자동 취소·오프라인 억제([#209](https://github.com/chawon/ott/issues/209#issuecomment-7344471462)) 검증을 완료했다. 실기기 Chrome 이어받기([#149](https://github.com/chawon/ott/issues/149))와 `>=700dp` 태블릿 레이아웃 확인은 별도 추적한다. [한국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR) · [미국 Play](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) |
+| 2.0.8 업로드 근거 | `main` `8db065b`([PR #208](https://github.com/chawon/ott/pull/208)), 서명 AAB SHA-256 `4382eae980aa3b2f19d79dd0603b7d4adfd1c365caa27e79398cf9e65cb9bd17`, `editId=00433148180994386717`, 아티팩트 `ottline-native-release-2.0.8-32`. [2.0.8 Play 업로드 CI](https://github.com/chawon/ott/actions/runs/46685663158) · [이어보기 알림 #209](https://github.com/chawon/ott/issues/209) · [상위 이슈 #207](https://github.com/chawon/ott/issues/207) |
 | 앱 식별자 | `app.ottline`, Debug 기본 `app.ottline.dev` |
 | 스토어 분류·태그 | 앱 · 카테고리 `라이프스타일` · 태그 5종(`노트`, `도서/참고자료`, `라이프스타일`, `영화`, `영화 티켓, 후기, 평점` — `2026-11-29` `TV 가이드` 해제 및 기록·도서·영화 태그 반영) |
 | 한국어 등록정보 | `2026-11-29` 한국 Google Play 공개 페이지(`hl=ko&gl=KR`)에서 **`ottline(오티티라인)`** 병기 짧은 설명(65자) 및 v2 상세 설명(`‘기록 남기기’`, `‘내 공간’의 기록 연결 코드`) 실제 공개 반영 확인 완료. [ASO #187](https://github.com/chawon/ott/issues/187) |
@@ -42,6 +44,7 @@ Kotlin · Jetpack Compose · Room · WorkManager 기반의 Google Play용 앱. `
 | `2.0.7 (31)` | 작품 상세 다듬기 수정 이력 중복 제거·자가 치유(#201), 대화방·댓글 신고 `48dp` `⋮ 더보기` 전환(#192) (11월 30일 한국·미국 공개 확인) | [46253645968](https://github.com/chawon/ott/actions/runs/46253645968) |
 | `2.0.8 (32)` | 알림 조회 전 `syncOutbox()` 선행, 로컬 ‘봤어요’·위시리스트·삭제 시리즈 이어보기 알림 억제 및 상태 전환·원격 동기화 시 기존 알림 자동 취소, 로컬 리포트 최신 기록 판정(#209, 12월 2일 한국·미국 공개 확인) | [46685663158](https://github.com/chawon/ott/actions/runs/46685663158) |
 | `2.0.10 (34)` | 연말 결산 카드, 재설치 복구, 한·영 문구, 느낌 원점수 보존·명시적 지우기와 CSV 평점 N열 | [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172) · [Android #276](https://github.com/chawon/ott/issues/276) |
+| `2.0.11 (35)` | 첫 기록 후 홈 ‘함께’ 미리보기 숨김, 최근 담은 작품 최대 4건을 ‘아껴둔 이야기’에 표시 | [Play 배포](https://github.com/chawon/ott/actions/runs/49687079240) · [Android #305](https://github.com/chawon/ott/issues/305) |
 
 ## 연결된 기기 표시
 
