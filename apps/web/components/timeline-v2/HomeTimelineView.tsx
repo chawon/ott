@@ -19,6 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Link } from "@/i18n/routing";
+import { trackHomeWishlistClick } from "@/lib/homeLinkAnalytics";
 import { listAllLogsLocal, listOutbox } from "@/lib/localStore";
 import { recordDisplayYear } from "@/lib/recordMetadata";
 import {
@@ -128,6 +129,16 @@ export default function HomeTimelineView({
   const continuing = records
     .filter((log) => log.status === "IN_PROGRESS")
     .slice(0, 4);
+  const wishlist = useMemo(
+    () =>
+      records.some((log) => log.status !== "WISHLIST")
+        ? []
+        : records
+            .slice()
+            .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+            .slice(0, 4),
+    [records],
+  );
   const pending = records.some(
     (log) => log.syncStatus === "pending" || log.syncStatus === "failed",
   );
@@ -204,17 +215,23 @@ export default function HomeTimelineView({
     <div className={styles.home}>
       <header className={styles.homeHeading}>
         <div>
-          <p className={styles.eyebrow}>
-            {ko ? "나의 타임라인" : "MY TIMELINE"}
-          </p>
+          {loading ? null : (
+            <p className={styles.eyebrow}>
+              {ko ? "나의 타임라인" : "MY TIMELINE"}
+            </p>
+          )}
           <h1>
             {records.length
               ? ko
                 ? "내 시간 위에 쌓인 이야기"
                 : "Stories on your timeline"
-              : ko
-                ? "나의 타임라인에 첫 순간을 남겨요."
-                : "Your timeline. Your first moment."}
+              : loading
+                ? ko
+                  ? "나의 타임라인"
+                  : "Your timeline"
+                : ko
+                  ? "나의 타임라인에 첫 순간을 남겨요."
+                  : "Your timeline. Your first moment."}
           </h1>
         </div>
         <div className={styles.recordEntry}>
@@ -288,7 +305,29 @@ export default function HomeTimelineView({
           </button>
         </aside>
       ) : null}
-      {loading && records.length === 0 ? (
+      {loading && (online === false || syncState.status === "failed") ? (
+        <div className={styles.recordRecovery} role="status">
+          <p>
+            {online === false
+              ? ko
+                ? "연결되면 기록을 불러올게요."
+                : "We’ll load your records when you’re back online."
+              : ko
+                ? "기록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."
+                : "Couldn’t load your records. Please try again in a moment."}
+          </p>
+          {online === false ? null : (
+            <button
+              type="button"
+              className={styles.quietLink}
+              onClick={() => void retrySync()}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {ko ? "다시 시도" : "Retry"}
+            </button>
+          )}
+        </div>
+      ) : loading && records.length === 0 ? (
         <div
           className={styles.homeSkeleton}
           role="status"
@@ -506,15 +545,58 @@ export default function HomeTimelineView({
               >
                 <div className={styles.sectionHeading}>
                   <h2 id="home-completed-month-empty-title">
-                    {ko
-                      ? "다 본·읽은 이야기는 이곳에 모아둘게요."
-                      : "Stories you finish watching or reading will gather here."}
+                    {wishlist.length
+                      ? ko
+                        ? "아껴둔 이야기"
+                        : "Saved for later"
+                      : ko
+                        ? "다 본·읽은 이야기는 이곳에 모아둘게요."
+                        : "Stories you finish watching or reading will gather here."}
                   </h2>
                 </div>
+                {wishlist.length > 0 && (
+                  <ul
+                    className={styles.wishlist}
+                    data-testid="home-saved-for-later"
+                  >
+                    {wishlist.map((log) => {
+                      const href = `/title/${log.title.id}`;
+                      return (
+                        <li key={log.id}>
+                          <Link
+                            href={href}
+                            prefetch={false}
+                            className={styles.wishlistLink}
+                            onNavigate={() =>
+                              trackHomeWishlistClick(log.title.type, href)
+                            }
+                          >
+                            <RecordPoster log={log} variant="compact" />
+                            <div>
+                              <strong>{log.title.name}</strong>
+                              <span>
+                                {statusLabel(
+                                  log.status,
+                                  log.title.type,
+                                  tStatus,
+                                )}
+                              </span>
+                            </div>
+                            <ArrowRight size={16} aria-hidden="true" />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
                 <p className={styles.smallNote}>
-                  {ko
-                    ? "이어가는 이야기와 아껴둔 작품은 타임라인에서 함께 볼 수 있어요."
-                    : "Your ongoing stories and saved titles are together on your timeline."}
+                  {wishlist.length
+                    ? ko
+                      ? "다 본·읽은 이야기가 쌓이면 이곳에 월별 대표 기록으로 펼쳐져요."
+                      : "Stories you finish watching or reading will gather here month by month."
+                    : ko
+                      ? "이어가는 이야기와 아껴둔 작품은 타임라인에서 함께 볼 수 있어요."
+                      : "Your ongoing stories and saved titles are together on your timeline."}
                 </p>
                 <Link href="/timeline" className={styles.quietLink}>
                   {ko ? "내 타임라인 펼치기" : "Open your timeline"}

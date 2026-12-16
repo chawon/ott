@@ -90,6 +90,10 @@ function getLastSyncAt(userId: string) {
   }
 }
 
+export function hasSyncedLogCache(userId: string) {
+  return getLastSyncAt(userId) !== null;
+}
+
 function setLastSyncAt(userId: string, value: string) {
   if (typeof localStorage === "undefined" || getUserId() !== userId) return;
   localStorage.setItem("watchlog.lastSyncAt", value);
