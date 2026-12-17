@@ -1,6 +1,7 @@
 package com.watchlog.api.service;
 
 import com.watchlog.api.domain.TitleEntity;
+import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.*;
 import com.watchlog.api.repo.TitleRepository;
@@ -127,7 +128,13 @@ public class SyncService {
             if (byProvider.isPresent()) {
                 var existing = byProvider.get();
                 titleIdMap.put(change.id(), existing.getId());
-                if (preserveExisting) {
+                // A different device may have saved this edition since the offline candidate was read.
+                // A local alias resolves a log reference; it is not an edit to the canonical catalog.
+                boolean bookAlias = payload.type() == TitleType.book && isCatalogBook(existing)
+                        && existing.getDeletedAt() == null && !"delete".equalsIgnoreCase(op)
+                        && (!change.id().equals(existing.getId()) || !payload.provider().equals(existing.getProvider())
+                            || !payload.providerId().equals(existing.getProviderId()));
+                if (preserveExisting || bookAlias) {
                     accepted.add(change.id());
                     return;
                 }
@@ -210,10 +217,7 @@ public class SyncService {
                 }
                 // Older native clients map unknown providers to LOCAL when recording a shared title.
                 // Their titleId still points to the canonical book, whose identity must survive that fallback.
-                boolean canonicalBook = existing.getType() == com.watchlog.api.domain.TitleType.book
-                        && ("NAVER".equals(existing.getProvider()) || "KAKAO".equals(existing.getProvider())
-                            || "GOOGLE_BOOKS".equals(existing.getProvider()));
-                if (!canonicalBook) {
+                if (!isCatalogBook(existing)) {
                     if (payload.provider() != null) existing.setProvider(payload.provider());
                     if (payload.providerId() != null) existing.setProviderId(payload.providerId());
                 }
@@ -413,6 +417,11 @@ public class SyncService {
         watchLogRepository.save(created);
         historyService.recordSnapshot(created);
         accepted.add(created.getId());
+    }
+
+    private static boolean isCatalogBook(TitleEntity title) {
+        return title.getType() == TitleType.book && ("NAVER".equals(title.getProvider())
+                || "KAKAO".equals(title.getProvider()) || "GOOGLE_BOOKS".equals(title.getProvider()));
     }
 
     private boolean isStale(OffsetDateTime updatedAt, OffsetDateTime deletedAt, OffsetDateTime incoming) {

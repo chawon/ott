@@ -602,6 +602,67 @@ class SyncDeliveryDatabaseTest {
         throw new AssertionError("Did not reach the deterministic writer barrier");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"id-only", "local-alias", "pulled-id"})
+    void firstBookSaveAndLostResponsePreserveExistingEditionOnBothDevices(String mode) {
+        var canonical = UUID.randomUUID();
+        var local = "local-alias".equals(mode) ? UUID.randomUUID() : canonical;
+        var log = UUID.randomUUID();
+        var isbn = switch (mode) {
+            case "id-only" -> "9780439554930";
+            case "local-alias" -> "9780140328721";
+            default -> "9788983921987";
+        };
+        boolean sendsTitle = !"id-only".equals(mode);
+        jdbc.update("""
+                insert into titles (id, type, name, provider, provider_id, isbn13, author, publisher, year,
+                                    pubdate, overview, poster_url, updated_at)
+                values (?, 'book', 'First edition', 'NAVER', ?, ?, 'Original author', 'Original press', 2001,
+                        '20010101', 'Original summary', 'https://example.org/original.jpg', ?)
+                """, canonical, isbn, isbn, OLD);
+        var before = jdbc.queryForObject("select to_jsonb(t)::text from titles t where id = ?", String.class, canonical);
+        var cursor = readyCursor();
+        var later = OLD.plusDays(1);
+        var candidate = new SyncTitlePayload(TitleType.book, "New name", null, null, null, null, null,
+                null, "Other author", null, null, isbn, null, "pulled-id".equals(mode) ? "KAKAO" : "GOOGLE_BOOKS",
+                "pulled-id".equals(mode) ? isbn : "volume-" + local);
+        var request = new SyncPushRequest(user, a.toString(), later, new SyncChanges(
+                List.of(new SyncChange<>(log, "upsert", later, payload(local, "first book"))),
+                sendsTitle ? List.of(new SyncChange<>(local, "upsert", later, candidate)) : List.of()));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var result = tx.execute(status -> sync.push(request, "en"));
+            assertThat(result.rejected()).isEmpty();
+            assertThat(result.accepted()).contains(log);
+            if (sendsTitle) assertThat(result.accepted()).contains(local);
+        }
+        var delta = pull(cursor);
+        assertThat(delta.changes().logs()).singleElement().satisfies(row -> {
+            assertThat(row.id()).isEqualTo(log);
+            assertThat(row.titleId()).isEqualTo(canonical);
+        });
+        assertThat(delta.changes().titles()).filteredOn(book -> book.id().equals(canonical)).singleElement()
+                .satisfies(book -> {
+                    assertThat(book.author()).isEqualTo("Original author");
+                    assertThat(book.provider()).isEqualTo("NAVER");
+                    assertThat(book.isbn13()).isEqualTo(isbn);
+                });
+        assertThat(jdbc.queryForObject("select to_jsonb(t)::text from titles t where id = ?", String.class, canonical))
+                .isEqualTo(before);
+        assertThat(jdbc.queryForObject("select count(*) from titles where isbn13 = ?", Integer.class, isbn)).isOne();
+        assertThat(jdbc.queryForObject("select count(*) from watch_log_history where log_id = ?", Integer.class, log)).isOne();
+    }
+
+    @Test
+    void missingBookIdRejectsOnlyThatLogWithoutInventingAnEdition() {
+        var row = new Row(UUID.randomUUID(), UUID.randomUUID());
+        var result = pushLog(row, OLD, "missing book");
+        assertThat(result.accepted()).isEmpty();
+        assertThat(result.rejected()).containsExactly(new SyncReject(row.log(), "title_missing"));
+        assertThat(jdbc.queryForObject("select count(*) from watch_logs where id = ?", Integer.class, row.log())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from titles where id = ?", Integer.class, row.title())).isZero();
+    }
+
     @Test
     void originalTitleRequestIsAnIdempotentReplayAfterTmdbHydratedItsMetadata() {
         var tmdb = mock(com.watchlog.api.tmdb.TmdbClient.class);

@@ -4,6 +4,8 @@ import com.watchlog.api.dto.TitleDto;
 import com.watchlog.api.dto.TitleSearchItemDto;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.book.BookSearchService;
+import com.watchlog.api.book.PopularBookService;
+import jakarta.servlet.http.HttpServletResponse;
 import com.watchlog.api.service.TitleService;
 import com.watchlog.api.tmdb.TmdbClient;
 import org.springframework.http.HttpHeaders;
@@ -20,15 +22,18 @@ public class TitleController {
     private final TitleService titleService;
     private final TmdbClient tmdbClient;
     private final BookSearchService bookSearchService;
+    private final PopularBookService popularBooks;
 
     public TitleController(
             TitleService titleService,
             TmdbClient tmdbClient,
-            BookSearchService bookSearchService
+            BookSearchService bookSearchService,
+            PopularBookService popularBooks
     ) {
         this.titleService = titleService;
         this.tmdbClient = tmdbClient;
         this.bookSearchService = bookSearchService;
+        this.popularBooks = popularBooks;
     }
 
     @GetMapping("/search")
@@ -42,9 +47,7 @@ public class TitleController {
         String normalized = type == null ? null : type.trim().toLowerCase();
 
         if ("book".equals(normalized)) {
-            // Older native binaries cannot render Google's required search attribution and links.
-            boolean legacyNative = "ios_native".equals(platform) && !"google_books_v1".equals(bookSearchCapability);
-            return bookSearchService.search(q, legacyNative ? "ko" : language);
+            return bookSearchService.search(q, bookLanguage(language, platform, bookSearchCapability));
         }
 
         return tmdbClient.searchMulti(q, language).stream()
@@ -62,12 +65,26 @@ public class TitleController {
     @GetMapping("/popular")
     public List<TitleSearchItemDto> popular(
             @RequestParam(value = "limit", defaultValue = "6") int limit,
-            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language
+            @RequestParam(value = "type", required = false) String type,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language,
+            @RequestHeader(value = "X-Client-Platform", required = false) String platform,
+            @RequestHeader(value = "X-Book-Search-Capability", required = false) String bookSearchCapability,
+            HttpServletResponse response
     ) {
         int safeLimit = Math.max(1, Math.min(limit, 20));
+        if ("book".equalsIgnoreCase(type == null ? "" : type.trim())) {
+            response.addHeader(HttpHeaders.VARY, "Accept-Language, X-Client-Platform, X-Book-Search-Capability");
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            return popularBooks.popular(bookLanguage(language, platform, bookSearchCapability), safeLimit);
+        }
         return tmdbClient.availablePopular(language, safeLimit).stream()
                 .map(this::fromTmdbItem)
                 .collect(Collectors.toList());
+    }
+
+    private static String bookLanguage(String language, String platform, String capability) {
+        // Older native binaries cannot render Google's required search attribution and links.
+        return "ios_native".equals(platform) && !"google_books_v1".equals(capability) ? "ko" : language;
     }
 
     @GetMapping("/{id}")

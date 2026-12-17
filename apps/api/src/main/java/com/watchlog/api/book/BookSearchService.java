@@ -23,6 +23,11 @@ public class BookSearchService {
 
     public List<TitleSearchItemDto> search(String query, String language) {
         var results = prefersEnglish(language) ? googleBooks.search(query) : kakao.search(query);
+        return resolveEditions(results);
+    }
+
+    // Popular results cache only provider data. A second device can add an edition at any time.
+    List<TitleSearchItemDto> resolveEditions(List<TitleSearchItemDto> results) {
         return results.stream().map(item -> titles.resolveExternalTitle(
                         item.provider(), item.providerId(), item.type(), item.isbn10(), item.isbn13())
                 .map(existing -> new TitleSearchItemDto(existing.getProvider(), existing.getProviderId(),
@@ -31,7 +36,7 @@ public class BookSearchService {
                 .orElse(item)).toList();
     }
 
-    private static boolean prefersEnglish(String language) {
+    static boolean prefersEnglish(String language) {
         if (language == null || language.isBlank()) return false;
         try {
             return Locale.ENGLISH.equals(Locale.lookup(Locale.LanguageRange.parse(language),
