@@ -46,7 +46,7 @@ export default function TitleSearchBox({
   dialogLayout = false,
   onContentTypeChange,
 }: {
-  onSelect: (item: TitleSearchItem) => void;
+  onSelect: (item: TitleSearchItem, source: TitleSelectSource) => void;
   onSearchComplete?: (result: {
     contentType: "video" | "book";
     queryLength: number;
@@ -299,7 +299,7 @@ export default function TitleSearchBox({
       resultRank,
     });
     inputRef.current?.blur();
-    onSelect(item);
+    onSelect(item, source);
     setQ("");
     setOpen(false);
     setItems([]);

@@ -356,6 +356,7 @@ export async function trackEvent(
     | "activation_dismiss"
     | "activation_content_type_select"
     | "activation_status_select"
+    | "activation_search_open"
     | "title_search"
     | "title_select"
     | "together_open"

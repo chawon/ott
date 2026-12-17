@@ -157,8 +157,13 @@ try {
             json: path.endsWith("/page") ? { items, nextCursor: null } : items,
           });
         }
-        if (path.startsWith("/api/titles/"))
-          return route.fulfill({ json: serverTitle ?? {} });
+        if (path.startsWith("/api/titles/")) {
+          if (serverTitle) return route.fulfill({ json: serverTitle });
+          return route.fulfill({
+            status: 400,
+            json: { message: `Title not found: ${path.split("/").at(-1)}`, error: "BAD_REQUEST" },
+          });
+        }
         if (path === "/api/auth/profile")
           return route.fulfill({ json: { nickname: null, personaKey: null } });
         if (
