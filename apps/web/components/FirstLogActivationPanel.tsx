@@ -4,8 +4,15 @@ import { BookOpen, Film, Search, X } from "lucide-react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import BookRail from "@/components/BookRail";
 import { trackEvent } from "@/lib/analytics";
-import type { DiscussionListItem, Status, TitleSearchItem } from "@/lib/types";
+import { selectBookRails } from "@/lib/titleFallback";
+import type {
+  ActivationSource,
+  DiscussionListItem,
+  Status,
+  TitleSearchItem,
+} from "@/lib/types";
 import { cn, tmdbResize } from "@/lib/utils";
 
 type ActivationContentType = "video" | "book";
@@ -124,9 +131,11 @@ export default function FirstLogActivationPanel({
   contentType,
   recentVideoItems,
   popularVideoItems,
+  recentBooks,
+  popularBooks,
   onContentTypeChange,
   onDismiss,
-  onVideoSelect,
+  onSelect,
   onBookStatusSelect,
   onFindOther,
   loading = false,
@@ -134,12 +143,11 @@ export default function FirstLogActivationPanel({
   contentType: ActivationContentType;
   recentVideoItems: DiscussionListItem[];
   popularVideoItems: TitleSearchItem[];
+  recentBooks: DiscussionListItem[];
+  popularBooks: TitleSearchItem[] | null;
   onContentTypeChange: (type: ActivationContentType) => void;
   onDismiss: () => void;
-  onVideoSelect: (
-    item: TitleSearchItem,
-    source: "activation_recent_discussion" | "activation_popular_title",
-  ) => void;
+  onSelect: (item: TitleSearchItem, source: ActivationSource) => void;
   onBookStatusSelect: (status: Status) => void;
   onFindOther: (type: ActivationContentType) => void;
   loading?: boolean;
@@ -160,6 +168,11 @@ export default function FirstLogActivationPanel({
     item,
     source: "activation_popular_title",
   }));
+  const books = selectBookRails(
+    recentBooks.map(fromDiscussion),
+    popularBooks ?? [],
+  );
+  const hasBooks = Boolean(books.recent.length || books.popular.length);
   const hasVideoItems = recentItems.length > 0 || popularItems.length > 0;
 
   function selectType(type: ActivationContentType) {
@@ -269,12 +282,12 @@ export default function FirstLogActivationPanel({
               <PosterRail
                 title={t("recentSection")}
                 items={recentItems}
-                onSelect={onVideoSelect}
+                onSelect={onSelect}
               />
               <PosterRail
                 title={t("popularSection")}
                 items={popularItems}
-                onSelect={onVideoSelect}
+                onSelect={onSelect}
               />
             </>
           ) : (
@@ -298,39 +311,58 @@ export default function FirstLogActivationPanel({
               {t("bookTitle")}
             </div>
             <p className="text-sm leading-6 text-muted-foreground">
-              {t("bookDescription")}
+              {t(hasBooks ? "bookCoverDescription" : "bookDescription")}
             </p>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => selectBookStatus("IN_PROGRESS")}
-              className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              {t("bookStatusInProgress")}
-            </button>
-            <button
-              type="button"
-              onClick={() => selectBookStatus("DONE")}
-              className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              {t("bookStatusDone")}
-            </button>
-            <button
-              type="button"
-              onClick={() => selectBookStatus("WISHLIST")}
-              className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              {t("bookStatusWishlist")}
-            </button>
-          </div>
+          <BookRail
+            heading={t("recentBooks")}
+            books={books.recent}
+            onSelect={(item) =>
+              onSelect(item, "activation_recent_book_discussion")
+            }
+          />
+          <BookRail
+            heading={t("popularBooks")}
+            books={books.popular}
+            onSelect={(item) => onSelect(item, "activation_popular_book")}
+          />
+          {popularBooks === null && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("loadingBooks")}
+            </p>
+          )}
+          {!hasBooks && (
+            <div className="grid gap-2 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => selectBookStatus("IN_PROGRESS")}
+                className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              >
+                {t("bookStatusInProgress")}
+              </button>
+              <button
+                type="button"
+                onClick={() => selectBookStatus("DONE")}
+                className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              >
+                {t("bookStatusDone")}
+              </button>
+              <button
+                type="button"
+                onClick={() => selectBookStatus("WISHLIST")}
+                className="min-h-12 rounded-lg border border-border bg-ott-paper px-3 text-sm font-semibold text-foreground transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              >
+                {t("bookStatusWishlist")}
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => onFindOther("book")}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:text-foreground"
           >
             <Search className="h-4 w-4" />
-            {t("bookSearchAction")}
+            {t(hasBooks ? "findOtherBook" : "bookSearchAction")}
           </button>
         </div>
       )}

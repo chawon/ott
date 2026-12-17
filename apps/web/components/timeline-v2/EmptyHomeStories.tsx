@@ -16,12 +16,17 @@ const ACTIVATION_LIMIT = 6;
 
 type ActivationProps = Omit<
   ComponentProps<typeof FirstLogActivationPanel>,
-  "recentVideoItems" | "popularVideoItems" | "loading"
+  | "recentVideoItems"
+  | "popularVideoItems"
+  | "recentBooks"
+  | "popularBooks"
+  | "loading"
 >;
 
 type Latest = {
   preview: Pick<DiscussionListItem, "id" | "titleName" | "commentCount">[];
   videos: DiscussionListItem[];
+  books: DiscussionListItem[];
 };
 
 export default function EmptyHomeStories({
@@ -33,6 +38,8 @@ export default function EmptyHomeStories({
   const [latest, setLatest] = useState<Latest | null>(null);
   const [popular, setPopular] = useState<TitleSearchItem[] | null>(null);
   const wantsActivation = activation !== null;
+  const showBooks = activation?.contentType === "book";
+  const [books, setBooks] = useState<TitleSearchItem[] | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,12 +58,16 @@ export default function EmptyHomeStories({
             titleName,
             commentCount,
           })),
+          books: items.filter(
+            (item) =>
+              item.titleType === "book" && item.titleId && item.posterUrl,
+          ),
           videos: items.filter(
             (item) => item.titleType === "movie" || item.titleType === "series",
           ),
         });
       } catch {
-        if (!signal.aborted) setLatest({ preview: [], videos: [] });
+        if (!signal.aborted) setLatest({ preview: [], videos: [], books: [] });
       }
     }
     void load();
@@ -80,7 +91,9 @@ export default function EmptyHomeStories({
           setPopular(
             selectPopularTitleFillers(
               videos,
-              items,
+              items.filter(
+                (item) => item.type === "movie" || item.type === "series",
+              ),
               ACTIVATION_LIMIT - videos.length,
             ),
           );
@@ -92,24 +105,45 @@ export default function EmptyHomeStories({
     return () => controller.abort();
   }, [wantsActivation, latest]);
 
+  useEffect(() => {
+    if (!showBooks || books !== null) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        if ((await readRecordState()) !== "empty" || signal.aborted) return;
+        const items = await api<TitleSearchItem[]>(
+          `/titles/popular?type=book&limit=${ACTIVATION_LIMIT}`,
+          { signal },
+        );
+        // Older servers ignore type=book and send videos.
+        if (!signal.aborted)
+          setBooks(
+            items.filter((item) => item.type === "book" && item.posterUrl),
+          );
+      } catch {
+        if (!signal.aborted) setBooks([]);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [showBooks, books]);
+
   const activationLoading =
     latest === null ||
     (latest.videos.length < ACTIVATION_LIMIT && popular === null);
-  const showActivation =
-    activation &&
-    (activationLoading ||
-      activation.contentType === "book" ||
-      Boolean(latest?.videos.length || popular?.length));
   const preview = latest?.preview ?? [];
 
   return (
     <>
-      {showActivation && (
+      {activation && (
         <div className={styles.activation}>
           <FirstLogActivationPanel
             {...activation}
             recentVideoItems={latest?.videos ?? []}
             popularVideoItems={popular ?? []}
+            recentBooks={latest?.books ?? []}
+            popularBooks={books}
             loading={activationLoading}
           />
         </div>
@@ -157,7 +191,7 @@ export default function EmptyHomeStories({
             })}
           </ul>
         </section>
-      ) : !showActivation ? (
+      ) : !activation ? (
         <div className={styles.publicSection}>
           <Link
             href="/public"

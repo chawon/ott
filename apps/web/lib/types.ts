@@ -2,12 +2,20 @@ export type Status = "DONE" | "IN_PROGRESS" | "WISHLIST";
 export type TitleType = "movie" | "series" | "book";
 export type Provider = "TMDB" | "LOCAL" | "NAVER" | "KAKAO" | "GOOGLE_BOOKS";
 export type BookClassificationStatus = "RESOLVED" | "NOT_FOUND";
+export type ActivationSource =
+  | "activation_recent_discussion"
+  | "activation_popular_title"
+  | "activation_recent_book_discussion"
+  | "activation_popular_book";
+export type ActivationTitleSelection = {
+  item: TitleSearchItem;
+  source: ActivationSource;
+};
 export type TitleSelectSource =
   | "search_result"
   | "recent_discussion"
   | "popular_title"
-  | "activation_recent_discussion"
-  | "activation_popular_title";
+  | ActivationSource;
 export type DiscussionReactionType = "DONE" | "CURIOUS" | "SAVE";
 export type PersonaKey =
   | "cinema_keeper"

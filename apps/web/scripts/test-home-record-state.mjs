@@ -30,6 +30,7 @@ const stories = titles.slice(0, 5).map((title, index) => ({
   id: `00000000-0000-4000-8002-${String(index).padStart(12, "0")}`,
   titleId: title.id,
   titleName: title.name,
+  posterUrl: title.posterUrl,
   titleType: title.type,
   titleProvider: title.provider,
   titleProviderId: title.providerId,
@@ -77,6 +78,10 @@ async function scenario(name, options, run) {
     feedStatus: 200,
     stories,
     popular: [popularTitle],
+    books: [],
+    bookStatus: 200,
+    searchTitle,
+    pushes: [],
     logs: [],
     titles,
     pullGate: null,
@@ -143,6 +148,7 @@ async function scenario(name, options, run) {
         return json({ message: "Test retry" }, 503);
       }
       const { changes } = req.postDataJSON();
+      api.pushes.push(changes);
       api.logs = changes.logs.map(({ id, updatedAt, payload }) => ({
         ...payload,
         id,
@@ -167,8 +173,13 @@ async function scenario(name, options, run) {
       if (api.latestGate) await api.latestGate.promise;
       return json(api.stories, api.feedStatus).catch(() => {});
     }
+    if (path === "/titles/popular" && url.searchParams.get("type") === "book") {
+      api.bookLanguage = req.headers()["accept-language"];
+      await api.bookGate?.promise;
+      return json(api.books, api.bookStatus).catch(() => {});
+    }
     if (path === "/titles/popular") return json(api.popular);
-    if (path === "/titles/search") return json([searchTitle]);
+    if (path === "/titles/search") return json([api.searchTitle]);
     if (path === "/discussions/all") return json(stories);
     if (path === "/discussions/connection" || path === "/discussions")
       return json(null);
@@ -224,6 +235,7 @@ async function scenario(name, options, run) {
     assert.deepEqual(errors, []);
     console.log(`PASS ${name}`);
   } finally {
+    api.bookGate?.resolve();
     api.latestGate?.resolve();
     api.pullGate?.resolve();
     api.analyticsGate?.resolve();
@@ -330,6 +342,213 @@ try {
           source,
           recordState: "empty",
         });
+      },
+    );
+  }
+
+  for (const [locale, width, dark, source] of [
+    ["ko", 390, true, "activation_recent_book_discussion"],
+    ["en", 1440, false, "activation_popular_book"],
+    ["en", 390, true, "search_result"],
+  ]) {
+    await scenario(
+      `first book via ${source} (${locale})`,
+      { locale, width, dark },
+      async ({ page, api, home, preview, activation, requests, events }) => {
+        const ko = locale === "ko";
+        const google = "https://books.google.com/books?id=fixture";
+        const popular = {
+          ...titleFor(15, "book"),
+          name: titles[4].name,
+          provider: "NAVER",
+          providerId: "9780140328721",
+          titleId: titles[1].id,
+          sourceUrl: google,
+          year: 2025,
+        };
+        // The duplicate is the same discussion edition. A different book
+        // with the same name must remain visible in the popular row.
+        api.books = [
+          { ...titles[4], titleId: titles[4].id },
+          popular,
+          popularTitle,
+        ];
+        api.searchTitle = titleFor(21, "book");
+        await home();
+        await preview.waitFor();
+        const bookQuery = () =>
+          requests("/titles/popular").filter(({ query }) =>
+            query.includes("type=book"),
+          );
+        assert.deepEqual(bookQuery(), []);
+        const tab = page.getByRole("button", {
+          name: ko ? "책" : "Book",
+          exact: true,
+        });
+        await tab.focus();
+        await tab.press("Enter");
+        const recent = page.getByRole("region", {
+          name: ko ? "최근 이야기가 오간 책" : "Recently discussed books",
+        });
+        const top = page.getByRole("region", {
+          name: ko ? "요즘 많이 읽는 책" : "Popular books right now",
+        });
+        await top.waitFor();
+        assert.equal(await recent.getByRole("button").count(), 2);
+        assert.equal(await top.getByRole("button").count(), 1);
+        assert.equal(api.bookLanguage, locale);
+        assert.deepEqual(
+          bookQuery().map(({ query }) => query),
+          ["?type=book&limit=6"],
+        );
+        assert.equal(requests("/discussions/latest").length, 1);
+        assert.equal(await top.getByAltText("Powered by Google").count(), 1);
+        assert.equal(
+          await top
+            .getByRole("link", { name: /Home QA story 5/ })
+            .getAttribute("href"),
+          google,
+        );
+        const fifth = recent.getByRole("button", { name: titles[4].name });
+        await fifth.press("Enter");
+        await page.getByTestId("record-status-DONE").click();
+        if (source !== "activation_recent_book_discussion") {
+          await page.keyboard.press("Escape");
+          await page.getByRole("dialog").waitFor({ state: "hidden" });
+          assert.deepEqual(await readRows(page, "logs"), []);
+          assert.deepEqual(await readRows(page, "outbox"), []);
+          if (source === "search_result") {
+            await page
+              .getByRole("button", { name: "Find another book" })
+              .click();
+            await page.getByTestId("title-search").fill(api.searchTitle.name);
+            await page.getByTestId("title-search-result").first().click();
+            assert.equal(events("activation_search_open").length, 1);
+          } else {
+            await top.getByRole("button").press("Space");
+            await page
+              .getByRole("dialog")
+              .locator(`a[href="${google}"]`)
+              .waitFor();
+          }
+          await page.getByTestId("record-status-DONE").click();
+        }
+        await page.getByTestId("record-save-initial").click();
+        await activation.waitFor({ state: "hidden" });
+        await until(
+          () => api.pushes.length && events("first_log_create").length,
+          "first book saved",
+        );
+        assert.equal(api.pushes.length, 1);
+        assert.equal(api.pushes[0].logs.length, 1);
+        if (source === "search_result") {
+          assert.equal(
+            api.pushes[0].titles[0].payload.providerId,
+            api.searchTitle.providerId,
+          );
+        } else {
+          assert.deepEqual(api.pushes[0].titles, []);
+          assert.equal(
+            api.pushes[0].logs[0].payload.titleId,
+            source === "activation_popular_book"
+              ? popular.titleId
+              : titles[4].id,
+          );
+        }
+        assert.equal(
+          events("activation_content_type_select")[0].properties.contentType,
+          "book",
+        );
+        assert.deepEqual(
+          events("first_log_create").map(({ properties }) => [
+            properties.titleType,
+            properties.source,
+          ]),
+          [["book", source]],
+        );
+        assert.equal(events("log_create")[0].properties.source, source);
+        assert.equal(events("title_select").at(-1).properties.source, source);
+      },
+    );
+  }
+
+  for (const mode of [
+    "legacy",
+    "empty",
+    "popular only",
+    "recent only",
+    "delayed",
+  ]) {
+    await scenario(
+      `book activation ${mode}`,
+      {},
+      async ({ page, api, home, activation, requests }) => {
+        const popular = mode === "popular only";
+        const recent = mode === "recent only";
+        if (!recent) api.stories = [];
+        if (mode === "legacy") api.books = [popularTitle];
+        if (recent) api.bookStatus = 503;
+        if (mode === "delayed") api.bookGate = Promise.withResolvers();
+        if (popular || api.bookGate) api.books = [titleFor(15, "book")];
+        await home();
+        await activation.waitFor();
+        await page.getByRole("button", { name: "Book", exact: true }).click();
+        await until(
+          () =>
+            requests("/titles/popular").some(({ query }) =>
+              query.includes("type=book"),
+            ),
+          "book request started",
+        );
+        if (api.bookGate) {
+          await page
+            .getByRole("button", { name: "Search title or author" })
+            .click();
+          await page.getByTestId("title-search").fill(searchTitle.name);
+          await page.getByTestId("title-search-result").first().click();
+          await page.getByTestId("record-status-DONE").click();
+          await page.getByTestId("record-save-initial").click();
+          await until(
+            () => api.pushes.length,
+            "save while popular request is pending",
+          );
+          api.bookGate.resolve();
+          await page.keyboard.press("Escape");
+          await page.getByTestId("home-featured").waitFor();
+          assert.equal(await activation.count(), 0);
+          return;
+        }
+        await page
+          .getByText("Loading popular books…")
+          .waitFor({ state: "hidden" });
+        assert.equal(
+          await page
+            .getByRole("heading", { name: "Recently discussed books" })
+            .count(),
+          Number(recent),
+        );
+        assert.equal(
+          await page
+            .getByRole("heading", { name: "Popular books right now" })
+            .count(),
+          Number(popular),
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "Reading", exact: true })
+            .count(),
+          Number(!recent && !popular),
+        );
+        await page
+          .getByRole("button", {
+            name:
+              popular || recent
+                ? "Find another book"
+                : "Search title or author",
+          })
+          .waitFor();
+        await page.getByRole("button", { name: "Video", exact: true }).click();
+        await page.getByRole("button", { name: /Home QA story 10/ }).waitFor();
       },
     );
   }

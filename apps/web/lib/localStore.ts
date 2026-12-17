@@ -483,9 +483,30 @@ export async function enqueueCreateLog(
     attempts: 0,
     lastError: null,
   };
-  await db.transaction("rw", db.logs, db.titles, db.outbox, async () => {
-    await upsertLogLocal(local);
+  return db.transaction("rw", db.logs, db.titles, db.outbox, async () => {
+    // Public book previews can be sparse. Keep this exact edition's cached
+    // metadata in both the title row and the embedded log, even while offline.
+    const cached =
+      local.title.type === "book" && !payload.title
+        ? await db.titles.get(local.title.id)
+        : undefined;
+    const saved =
+      cached?.type === "book" && !cached.deletedAt
+        ? {
+            ...local,
+            title: {
+              ...local.title,
+              ...Object.fromEntries(
+                Object.entries(cached).filter(
+                  ([, value]) => value != null && value !== "",
+                ),
+              ),
+            },
+          }
+        : local;
+    await upsertLogLocal(saved);
     await db.outbox.put(item);
+    return saved;
   });
 }
 

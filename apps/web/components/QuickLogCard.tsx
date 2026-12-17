@@ -39,6 +39,7 @@ import { recordDisplayYear } from "@/lib/recordMetadata";
 import type { TicketLocale } from "@/lib/story-ticket/model";
 import { syncOutbox } from "@/lib/sync";
 import type {
+  ActivationTitleSelection,
   Comment,
   CreateCommentRequest,
   Discussion,
@@ -74,15 +75,6 @@ type SeasonOption = {
 type EpisodeOption = {
   episodeNumber: number;
   name: string;
-};
-
-type ActivationTitleSelection = {
-  item: TitleSearchItem;
-  source: Extract<
-    TitleSelectSource,
-    "activation_recent_discussion" | "activation_popular_title"
-  >;
-  nonce: number;
 };
 
 const OTT_CUSTOM_VALUE = "__custom__";
@@ -201,7 +193,9 @@ export default function QuickLogCard({
   );
   const contentTypeRef = useRef(contentType);
   contentTypeRef.current = contentType;
-  const [selected, setSelected] = useState<TitleSearchItem | null>(null);
+  const [selected, setSelected] = useState<
+    (TitleSearchItem & { selectionSource?: TitleSelectSource }) | null
+  >(null);
   const [status, setStatus] = useState<Status>("IN_PROGRESS");
   const [pendingStatus, setPendingStatus] = useState<Status | null>(
     highlightedStatus ?? null,
@@ -377,7 +371,10 @@ export default function QuickLogCard({
   const selectedType = selected?.type;
   const selectedHasGenres = Boolean(selected?.genres);
   const selectedLocalTitleId =
-    selected?.provider === "LOCAL" ? selected.titleId : null;
+    selected?.provider === "LOCAL" ||
+    selected?.selectionSource === "activation_recent_book_discussion"
+      ? selected?.titleId
+      : null;
   const handleTitleSearchComplete = useCallback(
     (result: {
       contentType: "video" | "book";
@@ -440,7 +437,7 @@ export default function QuickLogCard({
 
     clearSelectedTitleState();
     setContentType(nextContentType);
-    setSelected(item);
+    setSelected({ ...item, selectionSource: activationTitleSelection?.source });
     setPendingStatus(highlightedStatus ?? null);
     if (activationTitleSelection) {
       handleTitleSelectAnalytics({
@@ -540,23 +537,8 @@ export default function QuickLogCard({
     // Parent echoes this type after selection; that must not clear the chosen title.
     if (contentTypeRef.current === initialContentType) return;
     setContentType(initialContentType);
-    setSelected(null);
-    setPendingStatus(null);
-    setSavedRecord(null);
-    setStoreSave(null);
-    setEditing(false);
-    setRatingDraft(undefined);
-    setSaveError(null);
-    setPendingShare(null);
-    setLocalLogId(null);
-    setLocalTitleId(null);
-    setSeasons([]);
-    setEpisodes([]);
-    setSelectedSeason("");
-    setSelectedEpisode("");
-    setSeasonPosterUrl(null);
-    setSeasonYear(null);
-  }, [initialContentType]);
+    clearSelectedTitleState();
+  }, [initialContentType, clearSelectedTitleState]);
 
   useEffect(() => {
     if (onContentTypeChange) onContentTypeChange(contentType);
@@ -773,7 +755,11 @@ export default function QuickLogCard({
 
       const pickedWatchedAt = editedRecordDate(now, watchedDate, recordTimeZone);
 
-      const localLog: WatchLog = {
+      // Only catalog results and public discussions confirm an existing server ID.
+      // Locally assigned IDs and ticket drafts still need their title on first push.
+      const serverBook =
+        selected.type === "book" && selected.titleId && selected.selectionSource;
+      const draft: WatchLog = {
         id: newLocalLogId,
         title: {
           id: newLocalTitleId,
@@ -809,7 +795,7 @@ export default function QuickLogCard({
         updatedAt: now,
       };
 
-      await enqueueCreateLog(localLog, {
+      const localLog = await enqueueCreateLog(draft, {
         logId: newLocalLogId,
         titleId: newLocalTitleId,
         updatedAt: now,
@@ -834,7 +820,7 @@ export default function QuickLogCard({
             occasion: occasion || null,
           },
         },
-        title: {
+        title: serverBook ? undefined : {
           id: newLocalTitleId,
           op: "upsert",
           updatedAt: now,
@@ -865,6 +851,7 @@ export default function QuickLogCard({
       const logCreateProperties = {
         entryPoint: yearEndPeriod ? "year_end_recap" : "quick_log",
         titleType: selected.type,
+        source: selected.selectionSource,
         status: clickedStatus,
         hasRating: false,
         hasNote: false,
@@ -1308,8 +1295,8 @@ export default function QuickLogCard({
             ) : null}
             <TitleSearchBox
               dialogLayout={dialogLayout}
-              onSelect={(item) => {
-                setSelected(item);
+              onSelect={(item, selectionSource) => {
+                setSelected({ ...item, selectionSource });
                 setPendingStatus(highlightedStatus ?? null);
                 setContentType(item.type === "book" ? "book" : "video");
               }}

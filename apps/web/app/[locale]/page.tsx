@@ -31,7 +31,8 @@ import { getInstallBannerMode } from "@/lib/store-acquisition.mjs";
 import type {
   Status,
   TitleSearchItem,
-  TitleSelectSource,
+  ActivationTitleSelection,
+  ActivationSource,
   WatchLog,
 } from "@/lib/types";
 import { useHomeRecords } from "@/lib/useHomeRecords";
@@ -39,15 +40,6 @@ import { useUserProfile } from "@/lib/useUserProfile";
 
 type ShareImportStatus = "imported" | "unresolved";
 type ActivationContentType = "video" | "book";
-type ActivationTitleSelection = {
-  item: TitleSearchItem;
-  source: Extract<
-    TitleSelectSource,
-    "activation_recent_discussion" | "activation_popular_title"
-  >;
-  nonce: number;
-};
-
 const ACTIVATION_DISMISSED_KEY = "ottline.activation.dismissed";
 
 function feedbackHref(source: string) {
@@ -106,7 +98,6 @@ export default function HomePage() {
   const [activationForcedBypass, setActivationForcedBypass] = useState(false);
   const [activationTitleSelection, setActivationTitleSelection] =
     useState<ActivationTitleSelection | null>(null);
-  const [, setActivationSelectionNonce] = useState(0);
   const [highlightedStatus, setHighlightedStatus] = useState<Status | null>(
     null,
   );
@@ -312,25 +303,15 @@ export default function HomePage() {
     };
   }, [refreshProfilePromptState, tQuick]);
 
-  const handleActivationVideoSelect = useCallback(
-    (
-      item: TitleSearchItem,
-      source: Extract<
-        TitleSelectSource,
-        "activation_recent_discussion" | "activation_popular_title"
-      >,
-    ) => {
-      setQuickType("video");
+  const handleActivationSelect = useCallback(
+    (item: TitleSearchItem, source: ActivationSource) => {
+      setQuickType(item.type === "book" ? "book" : "video");
       setHighlightedStatus(null);
       setSharedQuery("");
       setSharedPlatform("");
       setShareImportStatus(null);
-      hideActivationCurrent();
-      setActivationSelectionNonce((nonce) => {
-        const next = nonce + 1;
-        setActivationTitleSelection({ item, source, nonce: next });
-        return next;
-      });
+      if (item.type !== "book") hideActivationCurrent();
+      setActivationTitleSelection({ item, source });
       focusQuickLog();
     },
     [focusQuickLog, hideActivationCurrent],
@@ -344,12 +325,15 @@ export default function HomePage() {
       setSharedQuery("");
       setSharedPlatform("");
       setShareImportStatus(null);
-      hideActivationCurrent();
+      void trackEvent("activation_search_open", {
+        contentType: "book",
+        source: "search_result",
+      });
       setAutoFocusSearch(true);
       setSearchFocusSignal((value) => value + 1);
       focusQuickLog();
     },
-    [focusQuickLog, hideActivationCurrent],
+    [focusQuickLog],
   );
 
   const handleActivationFindOther = useCallback(
@@ -360,7 +344,14 @@ export default function HomePage() {
       setSharedQuery("");
       setSharedPlatform("");
       setShareImportStatus(null);
-      hideActivationCurrent();
+      if (type === "book") {
+        void trackEvent("activation_search_open", {
+          contentType: type,
+          source: "search_result",
+        });
+      } else {
+        hideActivationCurrent();
+      }
       setAutoFocusSearch(true);
       setSearchFocusSignal((value) => value + 1);
       focusQuickLog();
@@ -427,7 +418,7 @@ export default function HomePage() {
                   contentType: activationContentType,
                   onContentTypeChange: setActivationContentType,
                   onDismiss: dismissActivationForSession,
-                  onVideoSelect: handleActivationVideoSelect,
+                  onSelect: handleActivationSelect,
                   onBookStatusSelect: handleActivationBookStatusSelect,
                   onFindOther: handleActivationFindOther,
                 }

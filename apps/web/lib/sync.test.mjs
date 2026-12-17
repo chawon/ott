@@ -176,6 +176,46 @@ test("title lookup limits cursor work to the provider ID and keeps ISBN matching
   assert.equal(unrelated, undefined);
 });
 
+test("a discussion book keeps its offline bibliography and retries only the original log", async () => {
+  let missing = true;
+  const h = await harness({
+    push: async ({ id }) =>
+      missing ? { accepted: [], rejected: [{ id, reason: "title_missing" }] } : undefined,
+  });
+  const updatedAt = "2026-12-17T00:00:00Z";
+  const title = { id: "edition", type: "book", name: "Same title" };
+  const cached = {
+    ...title, provider: "KAKAO", providerId: "9788983921987",
+    isbn13: "9788983921987", author: "Author", publisher: "Original press", updatedAt,
+  };
+  await h.db.titles.bulkPut([cached, { ...cached, id: "other-edition", author: "Other" }]);
+  const log = {
+    id: "first", op: "upsert", updatedAt,
+    payload: { titleId: title.id, status: "DONE" },
+  };
+  h.online.onLine = false;
+  const saved = await h.store.enqueueCreateLog(
+    { id: log.id, title: { ...title, author: undefined }, syncStatus: "pending", updatedAt },
+    { logId: log.id, titleId: title.id, log, updatedAt },
+  );
+  await h.sync();
+  assert.deepEqual(h.events, []);
+  assert.deepEqual({ ...saved.title }, cached);
+  assert.deepEqual(await h.db.titles.get(title.id), cached);
+  assert.deepEqual((await h.db.logs.get(log.id)).title, cached);
+  h.online.onLine = true;
+  await h.sync();
+  assertState(h, "failed", "rejected");
+  const [queued] = await h.queue();
+  assert.equal(queued.payload.title, undefined);
+  assert.deepEqual(queued.payload.log, log);
+  missing = false;
+  await h.sync();
+  assert.equal((await h.queue()).length, 0);
+  assert.equal(await h.db.logs.count(), 1);
+  assert.deepEqual(h.requests.filter((r) => r.log).map((r) => r.log), [log, log]);
+});
+
 let sequence = 0;
 function item(id) {
   return {
