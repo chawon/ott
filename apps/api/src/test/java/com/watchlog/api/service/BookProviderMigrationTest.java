@@ -64,6 +64,9 @@ class BookProviderMigrationTest {
     @ValueSource(strings = {"KAKAO", "GOOGLE_BOOKS"})
     void offlineSyncReusesLegacyBookEvenWithOnlyIsbn10(String provider) {
         seedLegacyEdition();
+        legacy.setAuthor("Original author");
+        legacy.setPublisher("Original publisher");
+        legacy.setIsbn13("9788983921987");
         var incomingId = UUID.randomUUID();
         var incomingLogId = UUID.randomUUID();
         var timestamp = OffsetDateTime.now();
@@ -83,9 +86,29 @@ class BookProviderMigrationTest {
         verify(logs).save(savedLog.capture());
         assertThat(savedLog.getValue().getTitle().getId()).isEqualTo(legacy.getId());
         assertThat(savedLog.getValue().getNote()).isEqualTo("My note");
-        assertThat(legacy.getName()).isEqualTo("New metadata");
+        assertThat(legacy.getName()).isEqualTo("Existing book");
+        assertThat(legacy.getAuthor()).isEqualTo("Original author");
+        assertThat(legacy.getPublisher()).isEqualTo("Original publisher");
+        assertThat(legacy.getIsbn13()).isEqualTo("9788983921987");
         assertThat(legacy.getProvider()).isEqualTo("NAVER");
         verify(titles, never()).save(any());
+    }
+
+    @Test
+    void aDirectEditOfTheSameCatalogIdentityStillUpdatesIt() {
+        seedLegacyEdition();
+        var id = legacy.getId();
+        when(titles.findByProviderAndProviderId("NAVER", "8983921986")).thenReturn(Optional.of(legacy));
+        var timestamp = legacy.getUpdatedAt().plusDays(1);
+        var payload = new SyncTitlePayload(TitleType.book, "Corrected", null, null, null, null,
+                null, null, "Corrected author", null, "8983921986", "9788983921987", null, "NAVER", "8983921986");
+        var request = new SyncPushRequest(null, "device", timestamp, new SyncChanges(List.of(),
+                List.of(new SyncChange<>(id, "upsert", timestamp, payload))));
+        var service = new SyncService(titles, mock(WatchLogRepository.class), mock(WatchLogHistoryService.class),
+                null, mock(SyncDeliveryStore.class), mock(AccountWriteLock.class));
+        assertThat(service.push(request, "ko").accepted()).containsExactly(id);
+        assertThat(legacy.getName()).isEqualTo("Corrected");
+        assertThat(legacy.getAuthor()).isEqualTo("Corrected author");
     }
 
     @Test

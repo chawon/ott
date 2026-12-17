@@ -9,12 +9,15 @@
    1. TMDB 기반 검색 (헤더에 따른 다국어 검색 결과 반환)
    2. 도서 검색: 영어 선호(`Accept-Language`의 `en` 및 지역 변형)는 Google Books, 한국어·누락·잘못된 헤더는 Kakao를 사용한다. 같은 ISBN 판본의 기존 NAVER/KAKAO/GOOGLE_BOOKS 식별자를 유지한다. 기존 iOS 바이너리는 Kakao를 유지하고 출처 표시를 지원하는 새 바이너리(`X-Book-Search-Capability: google_books_v1`)부터 영어 검색을 전환한다.
    3. 응답: `provider(TMDB|NAVER|KAKAO|GOOGLE_BOOKS)`, `providerId`, `type(movie|series|book)`, `name`, `year`, `posterUrl`, `overview`, `author`, `publisher`, `isbn10`, `isbn13`, `pubdate`, `titleId`(기존 책이면 UUID, 없으면 null), `sourceUrl`(Google 검색의 원문 링크, 그 외 null). Google의 providerId는 ISBN이 아닌 volume ID다. 설정·배포 상태는 [google-books-en-search.md](google-books-en-search.md)를 따른다.
-2. `GET /api/titles/popular?limit=`
-   1. TMDB movie/tv 인기 작품을 혼합해 반환한다.
+2. `GET /api/titles/popular?limit=6&type=`
+   1. `limit`은 기본 6개, 1~20개다. `type=book` 외의 요청은 기존 순서로 TMDB movie/tv 인기 작품을 혼합해 반환한다.
    2. `Accept-Language`에서 language/watch region을 추정하고 공개일·첫 방영일·시청 가능 region을 기준으로 후보를 제한한다.
    3. 한국어(`ko-KR`) fallback은 TMDB 주간 트렌드에서 `original_language=ko` 또는 `origin_country=KR`인 항목만 노출한다.
    4. 한국어 fallback은 필터링 후 부족해지지 않도록 주간 트렌드를 최대 5페이지까지 overfetch한다.
-   5. 서버 내부에서 언어/지역별 1일 캐시하며, 홈의 함께 기록 부족분 보충에만 사용한다.
+   5. 영상은 서버 내부에서 언어/지역별 1일 캐시하며, 홈의 함께 기록 부족분 보충에만 사용한다.
+   6. [첫 기록 도서](changes/first-log-book-popular-rail-2026-12-06.md)는 `type=book`에서 도서 검색과 동일한 언어·구형 iOS 호환 조건과 응답 형식을 쓴다. 한국어는 [정보나루](https://www.data4library.kr/apiUtilization)의 최근 완료 30일(KST) 전국 20~99세 대출 순위 ISBN-13과 Kakao 판본을 대조한다. 영어는 [Open Library](https://openlibrary.org/developers/api) 주간 순위의 ISBN 또는 제목·저자에 맞는 Google Books 영문 판본이 하나로 좁혀질 때만 표시한다. 두 경로 모두 표지가 필요하다.
+   7. 서버는 각 언어의 첫 요청에서 상위 20건까지 조회한다. 한 인스턴스 안에서 동시에 들어온 요청의 갱신을 한 번으로 모으고 외부 결과를 24시간 재사용한다. `limit`은 응답에만 적용한다. 갱신이 5초를 넘기면 백그라운드에서 계속한다. 응답 대기 초과·외부 오류·일치 0건에는 직전 정상 목록 또는 `200 []`를 보낸다. 외부 오류 후에는 15분이 지나 다음 요청에서 재시도한다.
+   8. 서버 판본 ID는 응답마다 다시 확인한다. 같은 판본의 기존 `titleId`·`provider`·`providerId`를 반환해도 영문 원문 `sourceUrl`과 Google 표시는 유지한다. 신규 판본의 `titleId`는 null이다.
 3. `GET /api/titles/{id}`
    1. 내부 UUID title 스냅샷 반환
 4. `POST /api/titles/book-classifications/resolve`
@@ -198,6 +201,8 @@
 
 ### Sync
 1. `POST /api/sync/push`는 변경을 반영하고 거절된 변경을 응답으로 돌려준다.
+   - 기존 서버 판본에서 연 첫 기록은 `changes.titles=[]`와 `changes.logs[].payload.titleId`만으로 해당 판본을 참조한다. `title_missing`이면 기록을 대기열에 유지하고 같은 판본을 확인한 뒤 재시도한다. 제목만으로 다른 판본을 선택하지 않는다.
+   - 신규 판본은 로컬 작품과 기록을 함께 보낸다. 저장 전에 다른 기기가 같은 판본을 등록했다면 기존 판본 ID로 기록을 연결하고 원래 서지·수정 시각을 유지한다. 재시도 시 기록 ID와 수정 시각을 유지한다.
 2. `GET /api/sync/pull?since=...`는 체크포인트 이후 변경을 반환한다.
 3. 로컬 우선 앱은 로컬 저장 → outbox → push/pull 순으로 반영한다. `stale` 거절 시 서버 값을 pull한 뒤 앱의 충돌 복구 흐름을 확인한다. 계약을 바꿀 때는 이전 앱의 응답 파싱, 기존 ID/판본, 중복 재시도와 기존 데이터 마이그레이션을 함께 검토한다.
 4. 구현 기준은 [SyncController](../apps/api/src/main/java/com/watchlog/api/web/SyncController.java), [SyncService](../apps/api/src/main/java/com/watchlog/api/service/SyncService.java), [DB 마이그레이션](../apps/api/src/main/resources/db/migration)이다.
