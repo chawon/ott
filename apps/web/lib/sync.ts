@@ -1,4 +1,5 @@
 import { ApiError, apiForSync, ensureAuthIds } from "./api";
+import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type OutboxItem } from "./db";
 import {
   findTitleByProvider,
@@ -112,7 +113,8 @@ type PullResponse = {
 };
 type OutboxPayload = {
   log?: { id: string; op?: string; updatedAt?: string };
-  title?: unknown;
+  title?: { id: string; payload: Omit<Title, "id"> };
+  verifyBook?: boolean;
   updatedAt?: string;
 };
 
@@ -173,6 +175,57 @@ function newerVersion(candidate?: string, previous?: string) {
 
 function isOffline() {
   return typeof navigator !== "undefined" && !navigator.onLine;
+}
+
+// Search may predate a pull, and an older installation can have local-only
+// titles. Verify only those ambiguous IDs. A failed lookup leaves the operation
+// intact. Freeze the decision before the first push so a lost response can
+// retry the identical operation even after the new title exists remotely.
+async function resolveCachedBook(item: OutboxItem, auth: SyncIdentity) {
+  const pending = payload(item);
+  if (!pending.verifyBook) return true;
+  const { title } = pending;
+  if (!title || title.payload.type !== "book") throw new SyncRejectedError();
+  const next = { ...pending };
+  delete next.verifyBook;
+  try {
+    const remote = await apiForSync<Title>(
+      `/titles/${encodeURIComponent(title.id)}`,
+      auth,
+    );
+    const book = title.payload;
+    const isbn = normalizeBookIsbn13(book);
+    if (
+      !remote ||
+      remote.id !== title.id ||
+      remote.type !== "book" ||
+      !(
+        (book.providerId &&
+          remote.provider === book.provider &&
+          remote.providerId === book.providerId) ||
+        (isbn && isbn === normalizeBookIsbn13(remote))
+      )
+    )
+      throw new SyncRejectedError();
+    delete next.title;
+  } catch (error) {
+    if (
+      !(
+        error instanceof ApiError &&
+        error.status === 400 &&
+        error.message === `API 400: Title not found: ${title.id}`
+      )
+    )
+      throw error;
+  }
+  const committed = await accountTransaction(auth, async () => {
+    const current = await db.outbox.get(item.id);
+    if (!current || !sameOperation(current, item)) return false;
+    await db.outbox.update(item.id, { payload: next });
+    return true;
+  });
+  if (committed) item.payload = next;
+  return committed;
 }
 
 async function pushItem(item: OutboxItem, auth: SyncIdentity) {
@@ -433,6 +486,10 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
     if (!item) continue;
     let checkingStale = false;
     try {
+      if (!(await resolveCachedBook(item, auth))) {
+        syncRequested = true;
+        continue;
+      }
       const result = await pushItem(item, auth);
       if (result === "stale") {
         checkingStale = true;

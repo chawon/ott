@@ -484,26 +484,43 @@ export async function enqueueCreateLog(
     lastError: null,
   };
   return db.transaction("rw", db.logs, db.titles, db.outbox, async () => {
-    // Public book previews can be sparse. Keep this exact edition's cached
-    // metadata in both the title row and the embedded log, even while offline.
+    // A book can reach the cache between loading suggestions and saving the
+    // draft. Do not replace an existing edition with sparse search metadata.
     const cached =
-      local.title.type === "book" && !payload.title
+      local.title.type === "book"
         ? await db.titles.get(local.title.id)
         : undefined;
-    const saved =
-      cached?.type === "book" && !cached.deletedAt
-        ? {
-            ...local,
-            title: {
-              ...local.title,
-              ...Object.fromEntries(
-                Object.entries(cached).filter(
-                  ([, value]) => value != null && value !== "",
-                ),
-              ),
-            },
-          }
-        : local;
+    let saved = local;
+    if (cached?.type === "book" && !cached.deletedAt) {
+      // A pull contains the canonical timestamp and full bibliography. Legacy
+      // local stubs may just bind an ISBN to a local ID, without a timestamp.
+      const title = cached.updatedAt
+        ? { ...local.title, ...cached }
+        : {
+            ...local.title,
+            author: cached.author ?? local.title.author,
+            publisher: cached.publisher ?? local.title.publisher,
+            isbn10: cached.isbn10 ?? local.title.isbn10,
+            isbn13: cached.isbn13 ?? local.title.isbn13,
+            pubdate: cached.pubdate ?? local.title.pubdate,
+          };
+      saved = { ...local, title };
+      if (payload.title) {
+        // A matching local ID alone does not prove that a server row exists.
+        // Resolve this at sync time, without blocking the offline transaction.
+        const { id, updatedAt, ...metadata } = title;
+        item.payload = {
+          ...payload,
+          verifyBook: true,
+          title: {
+            id,
+            op: "upsert",
+            updatedAt: updatedAt ?? payload.updatedAt,
+            payload: metadata,
+          },
+        };
+      }
+    }
     await upsertLogLocal(saved);
     await db.outbox.put(item);
     return saved;
