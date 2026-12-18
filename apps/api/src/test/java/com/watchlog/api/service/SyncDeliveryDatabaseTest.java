@@ -122,7 +122,7 @@ class SyncDeliveryDatabaseTest {
         var titlePayload = new SyncTitlePayload(TitleType.movie, "Isolated restored title", null, null, null, null,
                 null, null, null, null, null, null, null, "LOCAL", title.toString());
         var logPayload = new SyncLogPayload(title, Status.DONE, null, "Restored local note", false, null,
-                null, null, null, null, null, OLD, null, null, null);
+                null, null, null, null, null, OLD, null, null, null, null);
         var request = new SyncPushRequest(user, a.toString(), OLD, new SyncChanges(
                 List.of(new SyncChange<>(log, "upsert", OLD, logPayload)),
                 List.of(new SyncChange<>(title, "upsert", OLD, titlePayload))));
@@ -234,19 +234,90 @@ class SyncDeliveryDatabaseTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void explicitSeasonSwitchAndClearAreDeliveredOnceWithOriginalHistory(boolean mergeByTitle) {
+        var row = new Row(UUID.randomUUID(), UUID.randomUUID());
+        jdbc.update("""
+                insert into titles(id, type, name, year, poster_url, updated_at)
+                values (?, 'series', 'Original title', 2016, '/original.jpg', ?)
+                """, row.title(), OLD);
+        var id = mergeByTitle ? UUID.randomUUID() : row.log();
+        var original = """
+                {"seasonNumber":1,"episodeNumber":7,"seasonYear":2016,"seasonPosterUrl":"/first.jpg","note":"original"}
+                """;
+        assertThat(pushLogFields(row, row.log(), OLD, original).accepted()).containsExactly(row.log());
+        var legacyAt = OLD.plusHours(1);
+        assertThat(pushLogFields(row, id, legacyAt, """
+                {"seasonNumber":null,"episodeNumber":null,"seasonPosterUrl":null,"seasonYear":null,"note":"legacy"}
+                """).accepted()).containsExactly(id);
+        var cursor = readyCursor();
+        var switchAt = legacyAt.plusHours(1);
+        var second = """
+                {"replaceSeason":true,"seasonNumber":2,"episodeNumber":null,"seasonYear":2026,"seasonPosterUrl":null}
+                """;
+        for (int i = 0; i < 2; i++) assertThat(pushLogFields(row, id, switchAt, second).accepted()).containsExactly(id);
+        var switched = pull(cursor);
+        assertThat(switched.changes().logs()).singleElement().satisfies(log -> {
+            assertThat(log.id()).isEqualTo(row.log());
+            assertThat(log.titleId()).isEqualTo(row.title());
+            assertThat(log.seasonNumber()).isEqualTo(2);
+            assertThat(log.episodeNumber()).isNull();
+            assertThat(log.seasonPosterUrl()).isNull();
+            assertThat(log.seasonYear()).isEqualTo(2026);
+            assertThat(log.note()).isEqualTo("legacy");
+        });
+        assertThat(switched.changes().titles()).filteredOn(t -> t.id().equals(row.title())).singleElement()
+                .satisfies(title -> {
+                    assertThat(title.year()).isEqualTo(2016);
+                    assertThat(title.posterUrl()).isEqualTo("/original.jpg");
+                });
+        var clear = """
+                {"replaceSeason":true,"seasonNumber":null,"episodeNumber":null,"seasonPosterUrl":null,"seasonYear":null}
+                """;
+        assertThat(pushLogFields(row, id, switchAt, clear).rejected()).containsExactly(new SyncReject(id, "stale"));
+        assertThat(pushLogFields(row, id, switchAt, """
+                {"replaceSeason":false,"seasonNumber":null}
+                """).accepted()).containsExactly(id);
+        assertThat(pull(switched.serverTime()).changes().logs()).isEmpty();
+        var beforeClear = readyCursor();
+        var clearAt = switchAt.plusHours(1);
+        for (int i = 0; i < 2; i++) assertThat(pushLogFields(row, id, clearAt, clear).accepted()).containsExactly(id);
+        var cleared = pull(beforeClear);
+        assertThat(cleared.changes().logs()).singleElement().satisfies(log -> {
+            assertThat(log.id()).isEqualTo(row.log());
+            assertThat(log.seasonNumber()).isNull();
+            assertThat(log.episodeNumber()).isNull();
+            assertThat(log.seasonPosterUrl()).isNull();
+            assertThat(log.seasonYear()).isNull();
+        });
+        assertThat(pull(cleared.serverTime()).changes().logs()).isEmpty();
+        var snapshots = history.list(row.log(), user, 20);
+        assertThat(snapshots).hasSize(4);
+        assertThat(snapshots.getFirst().getSeasonNumber()).isNull();
+        assertThat(snapshots.get(1).getSeasonNumber()).isEqualTo(2);
+        assertThat(snapshots.get(1).getEpisodeNumber()).isNull();
+        assertThat(snapshots.subList(2, 4)).allSatisfy(snapshot -> {
+            assertThat(snapshot.getSeasonNumber()).isEqualTo(1);
+            assertThat(snapshot.getEpisodeNumber()).isEqualTo(7);
+            assertThat(snapshot.getSeasonYear()).isEqualTo(2016);
+            assertThat(snapshot.getSeasonPosterUrl()).isEqualTo("/first.jpg");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void ratingClearIsDeliveredOnceAndKeepsTheCanonicalId(boolean mergeByTitle) {
         var row = restore(OLD, "original note");
         var id = mergeByTitle ? UUID.randomUUID() : row.log();
         var selectedAt = OLD.plusHours(1);
-        assertThat(pushRatingChange(row, id, selectedAt, """
+        assertThat(pushLogFields(row, id, selectedAt, """
                 {"rating":4.5,"clearRating":false}
                 """).accepted()).containsExactly(id);
-        assertThat(pushRatingChange(row, id, selectedAt, """
+        assertThat(pushLogFields(row, id, selectedAt, """
                 {"rating":4.49}
                 """).accepted()).containsExactly(id);
 
         var legacyAt = selectedAt.plusHours(1);
-        assertThat(pushRatingChange(row, id, legacyAt, """
+        assertThat(pushLogFields(row, id, legacyAt, """
                 {"rating":null,"note":"Old client edit"}
                 """).accepted()).containsExactly(id);
         assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isEqualByComparingTo("4.5");
@@ -256,14 +327,14 @@ class SyncDeliveryDatabaseTest {
         String clear = """
                 {"rating":null,"clearRating":true}
                 """;
-        assertThat(pushRatingChange(row, id, legacyAt, clear).rejected())
+        assertThat(pushLogFields(row, id, legacyAt, clear).rejected())
                 .containsExactly(new SyncReject(id, "stale"));
-        assertThat(pushRatingChange(row, id, legacyAt, """
+        assertThat(pushLogFields(row, id, legacyAt, """
                 {"rating":3.0,"clearRating":true}
                 """).rejected()).containsExactly(new SyncReject(id, "invalid_log_payload"));
 
         var clearAt = legacyAt.plusHours(1);
-        assertThat(pushRatingChange(row, id, clearAt, clear).accepted()).containsExactly(id);
+        assertThat(pushLogFields(row, id, clearAt, clear).accepted()).containsExactly(id);
         var delivered = pull(cursor);
         assertThat(delivered.changes().logs()).singleElement().satisfies(log -> {
             assertThat(log.id()).isEqualTo(row.log());
@@ -272,14 +343,14 @@ class SyncDeliveryDatabaseTest {
         assertThat(history.list(row.log(), user, 50)).hasSize(historyBeforeClear + 1);
         assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isNull();
 
-        assertThat(pushRatingChange(row, id, clearAt, clear).accepted()).containsExactly(id);
-        assertThat(pushRatingChange(row, id, clearAt, """
+        assertThat(pushLogFields(row, id, clearAt, clear).accepted()).containsExactly(id);
+        assertThat(pushLogFields(row, id, clearAt, """
                 {"rating":3.0}
                 """).rejected()).containsExactly(new SyncReject(id, "stale"));
         assertThat(history.list(row.log(), user, 50)).hasSize(historyBeforeClear + 1);
         assertThat(pull(delivered.serverTime()).changes().logs()).isEmpty();
 
-        assertThat(pushRatingChange(row, id, clearAt.plusHours(1), """
+        assertThat(pushLogFields(row, id, clearAt.plusHours(1), """
                 {"note":"Old client edited again"}
                 """).accepted()).containsExactly(id);
         assertThat(history.list(row.log(), user, 50).getFirst().getRating()).isNull();
@@ -892,10 +963,10 @@ class SyncDeliveryDatabaseTest {
     }
 
     private SyncLogPayload payload(UUID title,String note) {
-        return new SyncLogPayload(title,Status.DONE,null,note,false,null,null,null,null,null,null,OLD,null,null,null);
+        return new SyncLogPayload(title,Status.DONE,null,note,false,null,null,null,null,null,null,OLD,null,null,null,null);
     }
 
-    private SyncPushResponse pushRatingChange(Row row, UUID id, OffsetDateTime at, String json) {
+    private SyncPushResponse pushLogFields(Row row, UUID id, OffsetDateTime at, String json) {
         var mapper = new ObjectMapper();
         var fields = (ObjectNode) mapper.readTree(json);
         fields.put("titleId", row.title().toString()).put("status", "DONE");

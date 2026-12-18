@@ -205,6 +205,7 @@
 
 ### Sync
 1. `POST /api/sync/push`는 변경을 반영하고 거절된 변경을 응답으로 돌려준다.
+   - 시리즈 시즌을 직접 바꾸거나 해제하면 `changes.logs[].payload.replaceSeason=true`와 `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`를 함께 전송한다. 이때 null·누락된 필드는 지운다. 예를 들어 1기 7화에서 2기로 바꾸고 회차를 고르지 않았다면 `episodeNumber`는 null이 된다. 모두 해제하려면 네 값을 null로 보낸다. 이 표시를 생략하거나 false로 보내는 기존 클라이언트는 null·누락된 필드를 유지한다. 같은 기록이나 같은 작품에 대한 동일 시각 재시도는 네 필드가 일치하면 이력을 추가하지 않고, 명시적으로 교체한 값이 다르면 `stale`로 거절한다.
    - 기존 서버 판본에서 연 첫 기록은 `changes.titles=[]`와 `changes.logs[].payload.titleId`만으로 해당 판본을 참조한다. `title_missing`이면 기록을 대기열에 유지하고 같은 판본을 확인한 뒤 재시도한다. 제목만으로 다른 판본을 선택하지 않는다.
    - 신규 판본은 로컬 작품과 기록을 함께 보낸다. 저장 전에 다른 기기가 같은 판본을 등록했다면 기존 판본 ID로 기록을 연결하고 원래 서지·수정 시각을 유지한다. 재시도 시 기록 ID와 수정 시각을 유지한다.
 2. `GET /api/sync/pull?since=...`는 체크포인트 이후 변경을 반환한다.
