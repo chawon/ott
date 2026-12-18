@@ -2,6 +2,7 @@ package com.watchlog.api.web;
 
 import com.watchlog.api.dto.TitleDto;
 import com.watchlog.api.dto.TitleSearchItemDto;
+import com.watchlog.api.dto.TmdbSeasonDto;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.book.BookSearchService;
 import com.watchlog.api.book.PopularBookService;
@@ -12,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,13 +60,14 @@ public class TitleController {
                     }
                     return "movie".equals(mType) || "tv".equals(mType);
                 })
-                .map(this::fromTmdbItem)
+                .map(item -> fromTmdbItem(item, null))
                 .collect(Collectors.toList());
     }
 
     @GetMapping("/popular")
     public List<TitleSearchItemDto> popular(
             @RequestParam(value = "limit", defaultValue = "6") int limit,
+            @RequestParam(value = "includeLatestSeason", required = false) String includeLatestSeason,
             @RequestParam(value = "type", required = false) String type,
             @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language,
             @RequestHeader(value = "X-Client-Platform", required = false) String platform,
@@ -77,9 +80,16 @@ public class TitleController {
             response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
             return popularBooks.popular(bookLanguage(language, platform, bookSearchCapability), safeLimit);
         }
-        return tmdbClient.availablePopular(language, safeLimit).stream()
-                .map(this::fromTmdbItem)
-                .collect(Collectors.toList());
+        var items = tmdbClient.availablePopular(language, safeLimit);
+        Map<Long, TmdbClient.SeasonItem> latest;
+        if ("true".equalsIgnoreCase(includeLatestSeason)) {
+            response.addHeader(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+            latest = tmdbClient.latestPopularSeasons(items, language);
+        } else {
+            latest = Map.of();
+        }
+        return items.stream().map(item -> fromTmdbItem(item,
+                "tv".equals(item.mediaTypeValue()) ? latest.get(item.idValue()) : null)).toList();
     }
 
     private static String bookLanguage(String language, String platform, String capability) {
@@ -97,7 +107,7 @@ public class TitleController {
         return "https://image.tmdb.org/t/p/w342" + path;
     }
 
-    private TitleSearchItemDto fromTmdbItem(TmdbClient.SearchItem item) {
+    private TitleSearchItemDto fromTmdbItem(TmdbClient.SearchItem item, TmdbClient.SeasonItem season) {
         String mType = item.mediaTypeValue();
         boolean isTv = "tv".equals(mType);
         return new TitleSearchItemDto(
@@ -108,11 +118,9 @@ public class TitleController {
                 item.displayYear(),
                 tmdbPosterUrl(item.posterPathValue()),
                 item.overviewValue(),
-                null,
-                null,
-                null,
-                null,
-                null
+                null, null, null, null, null, null, null,
+                season == null ? null : new TmdbSeasonDto(season.seasonNumber(), season.name(),
+                        season.episodeCount(), season.posterUrl(), season.year())
         );
     }
 
