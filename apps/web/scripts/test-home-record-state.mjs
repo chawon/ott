@@ -110,7 +110,10 @@ async function scenario(name, options, run) {
   await context.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
-    if (url.hostname === "t1.daumcdn.net") {
+    if (
+      url.hostname === "t1.daumcdn.net" ||
+      url.pathname.startsWith("/seasons-qa/")
+    ) {
       return route.fulfill({
         contentType: "image/png",
         body: Buffer.from(
@@ -179,6 +182,10 @@ async function scenario(name, options, run) {
       return json(api.books, api.bookStatus).catch(() => {});
     }
     if (path === "/titles/popular") return json(api.popular);
+    if (path.startsWith("/tmdb/tv/") && api.seasonGate) {
+      await api.seasonGate.promise;
+      return json(path.endsWith("/seasons") ? api.seasons : []).catch(() => {});
+    }
     if (path === "/titles/search") return json([api.searchTitle]);
     if (path === "/discussions/all") return json(stories);
     if (path === "/discussions/connection" || path === "/discussions")
@@ -235,6 +242,7 @@ async function scenario(name, options, run) {
     assert.deepEqual(errors, []);
     console.log(`PASS ${name}`);
   } finally {
+    api.seasonGate?.resolve();
     api.bookGate?.resolve();
     api.latestGate?.resolve();
     api.pullGate?.resolve();
@@ -271,6 +279,191 @@ function checkAnalytics(event, properties) {
 }
 
 try {
+  for (const [locale, width, fromSearch, change] of [
+    ["ko", 390, false, "immediate"],
+    ["en", 1440, false, "switch"],
+    ["en", 390, true, "clear"],
+    ["ko", 1440, true, "no poster"],
+  ]) {
+    await scenario(
+      `popular season ${locale} ${width} ${change}`,
+      { locale, width, dark: fromSearch },
+      async ({ page, api, home, requests }) => {
+        const ko = locale === "ko";
+        const series = {
+          type: "series",
+          provider: "TMDB",
+          providerId: "77",
+          name: ko ? "신호" : "Signal",
+          year: 2016,
+          posterUrl: "/seasons-qa/series.svg",
+        };
+        const latestSeason = {
+          seasonNumber: 2,
+          name: series.name,
+          year: 2026,
+          posterUrl: change === "no poster" ? null : "/seasons-qa/second.svg",
+        };
+        api.stories = [];
+        api.popular = [
+          { ...series, latestSeason },
+          { ...series, providerId: "78", name: "Legacy" },
+          {
+            ...series,
+            providerId: "79",
+            name: "Single",
+            latestSeason: { ...latestSeason, seasonNumber: 1 },
+          },
+          { ...popularTitle, latestSeason, year: 2016 },
+        ];
+        api.seasons = [
+          { seasonNumber: 1, name: "First", year: 2016 },
+          latestSeason,
+        ];
+        api.seasonGate = Promise.withResolvers();
+        await home();
+        if (fromSearch) {
+          await page
+            .getByRole("button", {
+              name: ko ? "다른 작품 찾기" : "Find another title",
+            })
+            .click();
+          await page.getByTestId("title-search").focus();
+        }
+        const scope = fromSearch ? page.getByRole("dialog") : page;
+        const card = scope.getByRole("button", { name: series.name });
+        await card.waitFor();
+        assert.equal(
+          requests("/titles/popular").at(-1).query,
+          "?limit=12&includeLatestSeason=true",
+        );
+        const label = ko ? "시즌 2" : "Season 2";
+        const poster = latestSeason.posterUrl || series.posterUrl;
+        assert.equal((await card.textContent()).split(series.name).length, 2);
+        assert.ok((await card.textContent()).includes(`${label} · 2026`));
+        assert.equal(await card.locator("img").getAttribute("src"), poster);
+        for (const name of ["Legacy", "Single", popularTitle.name]) {
+          assert.match(
+            await scope.getByRole("button", { name }).textContent(),
+            /2016/,
+          );
+        }
+        await card.press("Enter");
+        const dialog = page.getByRole("dialog");
+        await dialog.locator("summary").click();
+        const season = page.getByTestId("record-season");
+        const summary = dialog.locator('div[class*="titleSummary"]');
+        assert.equal(await season.inputValue(), "2");
+        assert.equal(await page.getByTestId("record-episode").inputValue(), "");
+        assert.equal(await summary.locator("img").getAttribute("src"), poster);
+        assert.match(await summary.textContent(), /2026/);
+        assert.deepEqual(await readRows(page, "logs"), []);
+        assert.deepEqual(await readRows(page, "outbox"), []);
+        if (change === "clear") await season.selectOption("");
+        if (change !== "immediate") {
+          api.seasonGate.resolve();
+          await season
+            .locator('option[value="1"]')
+            .waitFor({ state: "attached" });
+          if (change === "switch") await season.selectOption("1");
+        }
+        const number = change === "clear" ? null : change === "switch" ? 1 : 2;
+        assert.equal(await season.inputValue(), String(number ?? ""));
+        await page.getByTestId("record-status-DONE").click();
+        await page.getByTestId("record-save-initial").click();
+        await until(() => api.pushes.length, "popular season saved");
+        const { logs, titles } = api.pushes[0];
+        const { payload } = logs[0];
+        assert.equal(logs.length, 1);
+        assert.equal(payload.seasonNumber, number);
+        assert.equal(
+          payload.seasonYear,
+          number === 2 ? 2026 : number ? 2016 : null,
+        );
+        assert.equal(
+          payload.seasonPosterUrl,
+          number === 2 ? latestSeason.posterUrl : null,
+        );
+        assert.equal(payload.episodeNumber, null);
+        assert.equal(
+          payload.replaceSeason,
+          change === "switch" || change === "clear" ? true : undefined,
+        );
+        assert.equal(payload.titleId, titles[0].id);
+        for (const [key, value] of Object.entries(series))
+          assert.equal(titles[0].payload[key], value);
+        assert.ok(!("latestSeason" in titles[0].payload));
+        api.seasonGate.resolve();
+        await until(
+          async () => !(await readRows(page, "outbox")).length,
+          "synced",
+        );
+      },
+    );
+  }
+  await scenario(
+    "popular season respects progress and clears the previous episode",
+    { account: "restoring" },
+    async ({ page, api, events }) => {
+      const title = {
+        ...titles[1],
+        provider: "TMDB",
+        name: "Return",
+        year: 2016,
+      };
+      const first = { seasonNumber: 1, name: "First", year: 2016 };
+      const next = { seasonNumber: 2, name: "Second", year: 2026 };
+      const log = {
+        ...makeLog(2, "IN_PROGRESS"),
+        seasonNumber: 1,
+        seasonYear: 2016,
+        episodeNumber: 7,
+        note: "Private",
+        rating: 4.5,
+        spoiler: true,
+      };
+      api.titles = [title];
+      api.logs = [log];
+      api.stories = [];
+      api.popular = [{ ...title, latestSeason: next }];
+      api.seasons = [first, next];
+      api.seasonGate = Promise.withResolvers();
+      await page.goto(`${base.origin}/en?quick=1`);
+      await page.getByTestId("title-search").focus();
+      await until(
+        async () => (await readRows(page, "logs")).length,
+        "progress restored",
+      );
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: /Return Season 2/ }).click();
+      await dialog.locator("summary").click();
+      const season = page.getByTestId("record-season");
+      const episode = page.getByTestId("record-episode");
+      assert.equal(await season.inputValue(), "1");
+      assert.equal(await episode.inputValue(), "7");
+      await season.selectOption("2");
+      api.seasonGate.resolve();
+      await season.locator('option[value="1"]').waitFor({ state: "attached" });
+      assert.equal(await episode.inputValue(), "");
+      await page.getByTestId("record-status-IN_PROGRESS").click();
+      await page.getByTestId("record-save-initial").click();
+      await page.getByTestId("record-edit-details").waitFor();
+      await until(() => api.pushes.length, "season change pushed");
+      const { logs, titles: changedTitles } = api.pushes[0];
+      assert.deepEqual(changedTitles, []);
+      assert.equal(logs[0].id, log.id);
+      assert.equal(logs[0].payload.titleId, title.id);
+      assert.equal(logs[0].payload.seasonNumber, 2);
+      assert.equal(logs[0].payload.episodeNumber, null);
+      assert.equal(logs[0].payload.replaceSeason, true);
+      assert.equal(events("log_create").length, 0);
+      const [history] = await readRows(page, "history");
+      assert.equal(history.note, log.note);
+      assert.equal(history.spoiler, log.spoiler);
+      assert.equal(history.rating, log.rating);
+    },
+  );
+
   for (const [locale, width, dark, source] of [
     ["ko", 390, false, "home_preview"],
     ["en", 1440, true, "home_view_all"],

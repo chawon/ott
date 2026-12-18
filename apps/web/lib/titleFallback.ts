@@ -2,6 +2,20 @@ import { normalizeBookIsbn13 } from "@/lib/bookshelf";
 import { googleBooksUrl } from "@/lib/googleBooks";
 import type { DiscussionListItem, TitleSearchItem } from "@/lib/types";
 
+// Only the popular rail opts into this hint. Keep the base title unchanged
+// for deduplication, catalog writes and past records.
+export function latestPopularSeason(item: TitleSearchItem) {
+  const season = item.latestSeason;
+  return item.type === "series" &&
+    item.provider === "TMDB" &&
+    season &&
+    Number.isInteger(season.seasonNumber) &&
+    season.seasonNumber >= 2 &&
+    Number.isInteger(season.year)
+    ? season
+    : null;
+}
+
 function titleFallbackKey({
   type,
   name,

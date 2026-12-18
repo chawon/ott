@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import BookRail from "@/components/BookRail";
 import { trackEvent } from "@/lib/analytics";
-import { selectBookRails } from "@/lib/titleFallback";
+import { latestPopularSeason, selectBookRails } from "@/lib/titleFallback";
 import type {
   ActivationSource,
   DiscussionListItem,
@@ -71,6 +71,7 @@ function PosterRail({
   ) => void;
 }) {
   const t = useTranslations("FirstLogActivation");
+  const tQuick = useTranslations("QuickLogCard");
   if (items.length === 0) return null;
 
   return (
@@ -82,6 +83,9 @@ function PosterRail({
             source === "activation_recent_discussion"
               ? fromDiscussion(item as DiscussionListItem)
               : (item as TitleSearchItem);
+          const season = latestPopularSeason(titleItem);
+          const posterUrl = season?.posterUrl || titleItem.posterUrl;
+          const year = season?.year ?? titleItem.year;
           const key =
             source === "activation_recent_discussion"
               ? `discussion:${(item as DiscussionListItem).id}`
@@ -95,13 +99,10 @@ function PosterRail({
               className="group min-w-0 rounded-lg border border-border bg-card text-left transition-colors hover:border-muted-foreground/30 hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             >
               <div className="aspect-[2/3] w-full overflow-hidden rounded-t-lg bg-muted">
-                {titleItem.posterUrl ? (
+                {posterUrl ? (
                   <Image
-                    src={
-                      tmdbResize(titleItem.posterUrl, "w1280") ??
-                      titleItem.posterUrl
-                    }
-                    alt={titleItem.name}
+                    src={tmdbResize(posterUrl, "w1280") ?? posterUrl}
+                    alt=""
                     width={1280}
                     height={1920}
                     sizes={POSTER_SIZES}
@@ -114,9 +115,11 @@ function PosterRail({
                 <div className="line-clamp-2 min-h-10 text-xs font-semibold leading-5 text-foreground">
                   {titleItem.name}
                 </div>
-                <div className="truncate text-[11px] text-muted-foreground">
-                  {typeLabel(titleItem, t)}
-                  {titleItem.year ? ` · ${titleItem.year}` : ""}
+                <div className="text-[11px] text-muted-foreground">
+                  {season
+                    ? tQuick("seasonValue", { number: season.seasonNumber })
+                    : typeLabel(titleItem, t)}
+                  {year ? ` · ${year}` : ""}
                 </div>
               </div>
             </button>

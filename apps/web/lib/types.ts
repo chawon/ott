@@ -193,7 +193,16 @@ export interface CreateFeedbackMessageRequest {
   body: string;
 }
 
+export interface SeasonItem {
+  seasonNumber: number;
+  name: string;
+  episodeCount?: number | null;
+  posterUrl?: string | null;
+  year?: number | null;
+}
+
 export interface TitleSearchItem {
+  latestSeason?: SeasonItem | null;
   sourceUrl?: string | null;
   provider: Provider;
   providerId: string;

@@ -592,6 +592,14 @@ async function updatePendingCreatePayload(
   if (fields?.rating !== undefined && payload.rating === undefined) {
     payload.rating = fields.rating;
   }
+  // An offline note edit can fold into an unsent season change. Omitting
+  // the flag would make the server retain the previous season's episode.
+  if (fields?.replaceSeason === true && !payload.replaceSeason) {
+    payload.replaceSeason = true;
+    for (const key of ["seasonNumber", "episodeNumber", "seasonPosterUrl", "seasonYear"]) {
+      if (!(key in payload)) payload[key] = fields[key];
+    }
+  }
   await db.outbox.update(pending.id, {
     payload: { ...previous, log: { ...change, payload } },
     phase: followup ? "followup" : undefined,

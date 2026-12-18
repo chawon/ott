@@ -628,6 +628,27 @@ async function saveFeelingDraft(h, note, feeling) {
   );
 }
 
+test("a later offline note keeps a queued season switch and its empty episode", async () => {
+  const h = await harness();
+  const create = operation("create_log", "create");
+  const season = {
+    replaceSeason: true,
+    seasonNumber: 2,
+    episodeNumber: null,
+    seasonYear: 2026,
+    seasonPosterUrl: null,
+  };
+  Object.assign(create.payload.log.payload, season);
+  await seed(h, create);
+  await saveFeelingDraft(h, "memo");
+  const [queued] = await h.db.outbox.toArray();
+  const fields = queued.payload.log.payload;
+  assert.equal(fields.note, "memo");
+  for (const [key, value] of Object.entries(season)) {
+    assert.equal(fields[key], value);
+  }
+});
+
 test("an untouched edit keeps the raw score locally without updating a peer's feeling", async () => {
   const h = await harness({
     pull: async () => serverPull([serverRow({ rating: null, note: "memo" })]),
