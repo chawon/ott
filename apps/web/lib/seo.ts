@@ -18,6 +18,8 @@ export {
 
 export const PUBLIC_ORIGIN = "https://ottline.app";
 export const PUBLIC_LOCALES = ["ko", "en"] as const;
+export const CHATGPT_DIRECTORY_URL =
+  "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec";
 export const CHROME_WEB_STORE_URL =
   "https://chromewebstore.google.com/detail/achangjgnpbideilpolbohbkmmkmojpo";
 export const EDGE_ADDONS_URL =

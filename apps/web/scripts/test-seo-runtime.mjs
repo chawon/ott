@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 
 const base = new URL(process.env.WEB_RUNTIME_URL ?? "http://127.0.0.1:3000");
 const origin = "https://ottline.app";
+const chatgptDirectory =
+  "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec";
+const previousChatgptCopy =
+  /ChatGPT 공식 앱|official ChatGPT app|기록 연결 코드를 연결해|connect your record connection code|next-watch/i;
 assert.ok(
   base.protocol === "http:" &&
     ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname),
@@ -124,23 +128,11 @@ for (const entry of entries) {
       /<script\b[^>]*>[\s\S]*?<\/script>/gi,
       "",
     );
-    assert.doesNotMatch(
-      publicMarkup,
-      /chat\s*gpt/i,
-      `${pathname}: published service guidance excludes the unavailable ChatGPT channel`,
-    );
     const structuredData = [
       ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
     ]
       .filter((script) => attributes(script[1]).type === "application/ld+json")
       .map((script) => JSON.parse(script[2]));
-    for (const data of structuredData) {
-      assert.doesNotMatch(
-        JSON.stringify(data),
-        /chat\s*gpt/i,
-        `${pathname}: structured guidance excludes ChatGPT promotion`,
-      );
-    }
     if (localPath === "/about") {
       const application = structuredData.find(
         (data) => data["@id"] === `${origin}/#software-application`,
@@ -151,10 +143,53 @@ for (const entry of entries) {
         "오티티 라인",
       ]);
       assert.equal(application.description, meta("description"));
+      assert.equal(application.description, meta("og:description"));
+      assert.match(
+        application.description,
+        english
+          ? /connect ottline in ChatGPT for recommendations from your timeline/
+          : /ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천/,
+      );
+      assert.doesNotMatch(application.description, /Toss|토스/);
       const extension = structuredData.find(
         (data) => data["@id"] === `${origin}/#browser-extension`,
       );
       assert.equal(extension?.softwareVersion, "0.1.0");
+      const platformCard = publicMarkup
+        .match(/<article\b[^>]*>[\s\S]*?<\/article>/g)
+        ?.find((article) => article.includes(chatgptDirectory));
+      assert.ok(platformCard, `${pathname}: the ChatGPT platform card`);
+      const cardLinks = tags(platformCard, "a");
+      assert.deepEqual(
+        cardLinks.map((link) => link.href),
+        [chatgptDirectory, english ? "/en/ai/connect" : "/ai/connect"],
+      );
+      assert.equal(cardLinks[0].target, "_blank");
+      assert.equal(cardLinks[0].rel, "noreferrer");
+      assert.match(
+        platformCard,
+        english
+          ? /ottline for ChatGPT.*record connection code on the ottline approval page.*what to watch or read next.*Read-only.*notes, places, and occasions are not shared/
+          : /ChatGPT용 ottline.*ottline 승인 화면에 기록 연결 코드를 입력하면.*다음 볼 작품이나 읽을 책.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
+      );
+      assert.doesNotMatch(publicMarkup, previousChatgptCopy);
+      assert.doesNotMatch(
+        publicMarkup,
+        /minion\.toss\.im|Toss in-app|토스 인앱/i,
+      );
+    } else {
+      assert.doesNotMatch(
+        publicMarkup,
+        /chat\s*gpt/i,
+        `${pathname}: general recording guides exclude ChatGPT promotion`,
+      );
+      for (const data of structuredData) {
+        assert.doesNotMatch(
+          JSON.stringify(data),
+          /chat\s*gpt/i,
+          `${pathname}: structured guidance excludes ChatGPT promotion`,
+        );
+      }
     }
   }
 
@@ -201,7 +236,11 @@ for (const entry of entries) {
   if (localPath === "/" || localPath === "/about") {
     assert.equal(
       Date.parse(entry.lastmod),
-      Date.parse("2026-12-03T00:00:00+09:00"),
+      Date.parse(
+        localPath === "/about"
+          ? "2026-12-19T00:00:00+09:00"
+          : "2026-12-03T00:00:00+09:00",
+      ),
       `${pathname}: reflects the public search update`,
     );
   }
@@ -308,6 +347,85 @@ for (const entry of entries) {
 }
 assert.equal(articles, 6);
 for (const locale of ["ko", "en"]) {
+  const english = locale === "en";
+  const path = english ? "/en/ai/connect" : "/ai/connect";
+  const html = await (await request(path)).text();
+  const head = html.split("</head>")[0];
+  const links = tags(head, "link");
+  const description = english
+    ? "Connect your ottline timeline in read-only mode using the method that fits your AI app."
+    : "사용하는 AI 환경에 맞는 방법으로 ottline 타임라인을 읽기 전용으로 연결할 수 있어요.";
+  const metadata = tags(head, "meta");
+  assert.equal(
+    metadata.find((tag) => tag.name === "description")?.content,
+    description,
+  );
+  assert.equal(
+    metadata.find((tag) => tag.property === "og:description")?.content,
+    description,
+  );
+  assert.ok(html.includes(`>${description}</p>`));
+  assert.match(html, new RegExp(`<html[^>]*lang="${locale}"`));
+  assert.equal(
+    links.find((tag) => tag.rel === "canonical")?.href,
+    origin + path,
+  );
+  assert.deepEqual(
+    links
+      .filter((tag) => tag.hreflang)
+      .map((tag) => tag.href)
+      .sort(),
+    [
+      `${origin}/ai/connect`,
+      `${origin}/ai/connect`,
+      `${origin}/en/ai/connect`,
+    ].sort(),
+  );
+  const sections = html.match(/<section\b[^>]*>[\s\S]*?<\/section>/g) ?? [];
+  const chatgpt = sections.find((section) =>
+    section.includes('id="chatgpt-connection"'),
+  );
+  const mcp = sections.find((section) =>
+    section.includes('id="mcp-connection"'),
+  );
+  assert.ok(chatgpt && mcp, `${path}: separate ChatGPT and MCP instructions`);
+  assert.equal(
+    tags(chatgpt, "a").find((tag) => tag.rel === "noreferrer")?.href,
+    chatgptDirectory,
+  );
+  assert.match(
+    chatgpt,
+    english
+      ? /ottline for ChatGPT.*what to watch or read next.*record connection code from My space or your saved recovery card on the ottline approval page.*Read-only.*Notes, places, and occasions are not shared/
+      : /ChatGPT용 ottline.*다음 볼 작품이나 읽을 책.*복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
+  );
+  assert.doesNotMatch(chatgpt, previousChatgptCopy);
+  assert.doesNotMatch(
+    chatgpt,
+    /<code\b|Claude|1\.1\.0|new timeline|새 타임라인|첫 기록으로/i,
+  );
+  assert.equal(
+    new URL(decode(mcp.match(/<code[^>]*>([^<]+)<\/code>/)[1])).pathname,
+    "/mcp",
+  );
+  assert.match(
+    mcp,
+    english
+      ? /Connect with a remote MCP URL.*choose which timeline to connect and what it may read/
+      : /원격 MCP 주소로 연결.*연결할 타임라인과 읽기를 허용할 범위를 고를 수 있어요/,
+  );
+  assert.doesNotMatch(
+    mcp,
+    /chatgpt|claude|record connection code|기록 연결 코드/i,
+  );
+  assert.ok(
+    tags(html, "a").some(
+      (tag) => tag.href === (english ? "/en/account" : "/account"),
+    ),
+  );
+}
+
+for (const locale of ["ko", "en"]) {
   const hubUrl = `${origin}${locale === "en" ? "/en" : ""}/guide`;
   assert.ok(
     Date.parse(entries.find((entry) => entry.url === hubUrl).lastmod) >=
@@ -362,6 +480,20 @@ const robots = await (await request("/robots.txt")).text();
 assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
 const llms = await (await request("/llms.txt")).text();
 assert.match(llms, /^> ottline\(오티티라인\)은 /m);
+assert.match(
+  llms,
+  /ChatGPT용 ottline\(ottline 승인 화면에서 기록 연결 코드 입력\)과 원격 MCP 연결로 읽기 전용 조회·추천/,
+);
+assert.match(
+  llms,
+  /\(https:\/\/ottline\.app\/ai\/connect\): ChatGPT용 ottline과 원격 MCP 연결 방법/,
+);
+assert.match(
+  llms,
+  /\(https:\/\/ottline\.app\/en\/ai\/connect\): ottline for ChatGPT and remote MCP setup/,
+);
+assert.doesNotMatch(llms, previousChatgptCopy);
+assert.doesNotMatch(llms, /토스 인앱|Toss in-app|Claude/i);
 console.log(
   `SEO runtime passed: ${entries.length} public URLs, ${privatePages.length} private pages, ${privateRedirects.length} private redirects, ${articles} articles, ${checkedImages.size} images.`,
 );
