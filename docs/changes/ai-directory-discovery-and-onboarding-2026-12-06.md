@@ -130,7 +130,7 @@
 | **API** | 공용 OAuth·읽기 경로, 같은 브라우저 기기 확인, 로컬 전용 첫 동기화와 빈 계정 생성, 기존 코드 연결 | 계정 격리, 중단·재시도, 기존 ID·이력·대기열 보존, 토큰 만료·갱신·해제, 제출판 회귀 | [API #224](https://github.com/chawon/ott/issues/224) |
 | **Web/PWA · 공용 원격 연결** | 공용 승인 세 경로, 한·영 안내·텍스트와 위젯의 첫 기록 귀환, `내 공간` 기록 복사 | 한·영 라이트·다크에서 세 경로, 같은 브라우저에서 실제 저장 후 재조회, 필터·권한별 안내, 실제 Claude 연결, 제출판 회귀 | [Web/PWA #225](https://github.com/chawon/ott/issues/225) |
 | **마케팅 · 디렉터리** | 한·영 검색어·설명·실연결 캡처, Gemini 콘솔 자격 확인, Claude 공식 제출과 오픈 카탈로그 등록 | 신청·접수·게시·실제 유입을 채널별로 기록하고 공개 URL이 확인되면 안내 | [마케팅 #226](https://github.com/chawon/ott/issues/226) · [Claude #242](https://github.com/chawon/ott/issues/242) · [카탈로그 #243](https://github.com/chawon/ott/issues/243) |
-| **ChatGPT 앱** | 12월 5일 제출한 버전은 #227에서 심사와 첫 게시를 추적한다. 다음 버전의 공용 연결·첫 기록은 심사 결과 확인 뒤 검토한다. | 기존 제출 자료와 동작 회귀, 다음 버전의 실제 대화·귀환 | [심사 #227](https://github.com/chawon/ott/issues/227) · [후속 #244](https://github.com/chawon/ott/issues/244) |
+| **ChatGPT 앱** | 12월 19일 `1.0.3` 공개 완료(#227). 다음 버전(#244)에 공용 연결 전면 통합(3갈래 승인·선택 동의·첫 기록 귀환·`refresh_token`)을 추진한다. | 기존 `1.0.3` 토큰·경로 호환, 7개 입력·동의 분기·실대화·귀환 | [공개 확인 #227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795) · [다음 버전 #244 계획](chatgpt-next-version-244-2026-12-19.md) |
 | **Android · iPhone · iPad · macOS · Windows** | 이 안건의 네이티브 접점은 기존 기기의 기록 연결 코드와 연결 해제다. 귀환 링크는 ottline 웹 기록 화면을 기본으로 하며 설치 앱 전환은 기기에서 확인한 조합만 안내한다. | 기존 기기 연결·해제와 기록 보존. 네이티브 재설치 복구는 별도 안건이다. | [네이티브 복구 #234](https://github.com/chawon/ott/issues/234) |
 | **확장 프로그램 (Chrome·Edge·Whale)** | OTT 빠른 기록 전달 보조 채널로 직접 변경 없음 | 영향 없음 | **해당 없음** |
 | **토스 인앱** | 토스 내부 완결 미니앱 원칙상 외부 서비스 이동 제외 | 영향 없음 | **명시적 미지원** |
