@@ -121,7 +121,7 @@ ottline is a read-only personal timeline connector with a single tool (timeline.
 - [x] **운영 배포 완료** — API를 먼저 배포해 권한별 응답과 기존 연결을 확인한 뒤 같은 커밋으로 Web을 배포했다.
 - [x] **운영 E2E 검증 (`ChatGPT 앱 담당`)** — `2026-12-19` 운영 실서버 `41e8129`에서 기존 `1.0.3` 호환·선택 동의 `OFF`/`ON`·`403 context_consent_required`·`refresh_token` 회전·기기 재사용·해제 즉시 `401`/`invalid_grant`·`0편` 첫 기록 귀환 링크·`/mcp` 토큰 격리 E2E 통과([#244 검증 기록](https://github.com/chawon/ott/issues/244#issuecomment-7864055482)). 휴대폰 ChatGPT 앱 첫 기록 귀환 실기기 확인은 출시 확인 단계에서 병행한다.
 - [x] **포털 스캔·패키지 검증·심사 접수** — `2026-12-19 19:44 KST`에 `1.1.0` OpenAI 심사 제출 완료(`In review`, 디렉터리 공개판은 `1.0.3` 유지).
-- [ ] **승인·게시 확인 및 인계** — OpenAI `1.1.0` 승인 후 디렉터리 게시(`Publish`)·실연결 및 휴대폰 귀환 확인 → `docs/platforms.md` 갱신 및 `#223`·`#226` 인계
+- [x] **승인·게시 확인 및 인계** — `2026-12-19 22:27 KST`에 OpenAI `1.1.0` 심사 승인 및 [디렉터리 공식 게시](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec) 확인, `docs/platforms.md` 갱신 및 `#223`·`#226` 인계 완료(휴대폰 ChatGPT 네이티브 앱의 빈 타임라인 첫 기록 귀환 실기기 확인은 후속 운영 확인 항목으로 남김).
 
 ## 12월 19일 운영 인수
 
@@ -141,3 +141,11 @@ ottline is a read-only personal timeline connector with a single tool (timeline.
 
 - **패키지·메타데이터 정합 확인**: 기존 공개 플러그인 식별자에 맞춰 Agent Plugins `1.0.0` 매니페스트 `name`을 `app-69e47fae02948191b2d0187c2d7939ec`(`displayName`: `ottline`, `version`: `1.1.0`)로 정렬하고, `category`(`Entertainment`), 4개 HTTPS 목록 URL(`websiteURL`: `https://ottline.app`, `supportURL`: `https://ottline.app/chatgpt`, `privacyPolicyURL`·`termsOfServiceURL`: `https://ottline.app/privacy`), v2 브랜드 아이콘 자산, `extensions.com.openai.publication.release_notes`, `mcp.json` 원격 OAuth DCR 설정(`/chatgpt/mcp`, 시크릿 0건) 검증을 통과했다.
 - **현재 공개 상태와 남은 확인**: 심사 진행 중에도 [ChatGPT 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)에는 기존 승인판 **`1.0.3`**이 그대로 유지된다. 남은 항목은 ① OpenAI `1.1.0` 심사 승인 및 디렉터리 게시(`Publish`) 확인, ② 휴대폰 ChatGPT 앱에서 빈 타임라인 첫 기록 귀환 실기기 확인, ③ 게시 확인 후 `docs/platforms.md` 갱신과 본부([#223](https://github.com/chawon/ott/issues/223))·마케팅([#226](https://github.com/chawon/ott/issues/226), `1.0.3`/`1.1.0` 코호트 분리) 인계다.
+
+### 12월 19일 1.1.0 승인과 공식 게시
+
+한국 시각 `2026-12-19 22:27`에 OpenAI 심사 승인과 [ChatGPT 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec) 버전 **`1.1.0`** 공식 게시(`Published`)를 확인했다.
+
+- **운영 정합 재확인 (`22:27 KST`)**: 운영 `/.well-known/ottline-version`이 [`41e8129`](https://github.com/chawon/ott/commit/41e8129316895a656ac7060d6e6fea1e971fff79)이고 `/chatgpt/mcp`(`initialize`·`tools/list`)가 7개 입력 파라미터(`limit`, `type`, `sort`, `status`, `ott`, `place`, `occasion`)와 읽기 전용 주석(`readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`)을 정상 반환함을 확인했다.
+- **측정 코호트 경계 인계 (`#226`)**: 같은 날 `1.0.3` 최초 게시(`15:43 KST`), Web 소개·연결 안내 반영(`ece9f67`, `17:03:55 KST`), `41e8129` 운영 배포(API `17:31` · Web `17:34 KST`), `1.1.0` 심사 접수(`19:44 KST`), **`1.1.0` 디렉터리 공식 게시(`22:27 KST`)** 시각을 구분해 마케팅 측정([#226](https://github.com/chawon/ott/issues/226))에 인계했다.
+- **남은 실기기 확인**: 휴대폰 ChatGPT 네이티브 앱에서 새 빈 타임라인 연결 뒤 첫 기록 귀환(`Leave your first record` → 직접 저장 → 같은 대화 재조회) 실기기 확인은 운영 중 후속 확인 항목으로 남긴다.
