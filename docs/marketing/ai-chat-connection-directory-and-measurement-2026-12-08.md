@@ -3,7 +3,7 @@
 2026년 12월 19일 기준으로 [ChatGPT 앱 `1.0.3` 공식 게시](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)(`2026-12-19 15:43 KST`), [공식 MCP Registry 게시](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)와 [무료 카탈로그 운영 범위](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)를 반영했습니다.
 
 - **담당 역할**: 마케팅 담당 (`플랫폼=공통`, `담당 역할=마케팅 담당`)
-- **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244)
+- **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244) · [Web 서비스 소개 #261](https://github.com/chawon/ott/issues/261)
 - **기준 문서**: [1차 AI 연결 변경안](../changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리·무코드 온보딩 확정안](../changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [ChatGPT 재심사 준비·접수 기록](../changes/chatgpt-resubmission-prep-2026-12-04.md) · [DESIGN.md](../../DESIGN.md) · [마케팅 운영](../marketing-operations.md) · [플랫폼 현황](../platforms.md) · [오티티라인 브랜드 ASO](store-search-visibility-and-ko-brand-aso-2026-11-28.md)
 
 > 12월 9일 측정안 검토, 11일 공용 연결 배포, 12일 Claude 재조회 확인, 13일 공식 MCP Registry 게시, **19일 ChatGPT 앱 `1.0.3` 공식 게시 결과**를 반영했습니다. 각 디렉터리의 심사와 게시 여부는 3-3절에서 구분합니다.
@@ -89,6 +89,25 @@
   > Connect `ottline` in ChatGPT to read your synced movie, TV series, and book records and ask what to watch or read next without repeating titles you already finished. *([Open in ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
   > - **How to connect**: Sign in with the **record connection code** from **My space** in ottline. Approval screens, responses, and widgets switch automatically between Korean and English.
   > - **Read-only and basic fields only**: ChatGPT can read titles, release years, media types, statuses, qualitative feelings, platforms, and dates. **Personal notes, places, and occasions are not shared.** Open ottline and select **Keep this record** to save anything new, and disconnect anytime under **My space > Connected devices**.
+
+#### 1-4-1. 서비스 소개(`/about` · `/en/about`) `06`번 카드 교체 확정안 (안 A: 토스 인앱 → ChatGPT 공식 앱)
+
+2026년 12월 19일 제품 오너 확정(**안 A**): `/about`과 `/en/about`의 `#platforms` `06`번 카드(`토스 인앱` / `Toss in-app`)를 **ChatGPT 공식 앱(`1.0.3`)**으로 1:1 교체하고, 소개 페이지에서 토스 인앱 링크를 완전히 내립니다(하단 토스 별도 링크 미유지). `sm:grid-cols-2` 3×2 대칭을 유지하고 `/en/about`의 한국 전용 토스 진입 막다른 길을 해소하는 구성입니다. 문구는 `1.0.3` 실제 제공 범위(읽기 전용·`기록 연결 코드`·메모/장소/상황 미전달)만 기재하며, [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 미배포 기능은 제외합니다.
+
+| 위치 / 키 | 한국어 (`ko`) | 영어 (`en`) | 비고 |
+| --- | --- | --- | --- |
+| `About.description` (`ko.json:582` · `en.json:582`) | `ottline(오티티라인)은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 독서 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱에서 같은 기록을 이어 쓰고, ChatGPT 공식 앱에 연결해 추천도 받아볼 수 있어요.` | `ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web, continue across the installable PWA, iPhone, iPad, macOS, Android, and Windows apps, and connect your timeline to the official ChatGPT app for recommendations.` | `SoftwareApplicationJsonLd`([about/page.tsx:197-200](../../apps/web/app/%5Blocale%5D/about/page.tsx))에 공통 사용 |
+| `06`번 카드 제목 (`platformTossTitle` → `platformChatgptTitle`) | `ChatGPT 공식 앱` | `Official ChatGPT app` | [about/page.tsx:180-192](../../apps/web/app/%5Blocale%5D/about/page.tsx) |
+| `06`번 카드 설명 (`platformTossDesc` → `platformChatgptDesc`) | `기록 연결 코드를 연결해 내 타임라인을 바탕으로 다음 작품을 물어보고 추천받을 수 있어요. 읽기 전용으로 기본 기록만 참조하며 메모·장소·상황은 전달되지 않아요.` | `Connect your record connection code to search your timeline and ask for next-watch recommendations in ChatGPT. Read-only access to basic records—notes, places, and occasions are not shared.` | `1.0.3` 읽기 전용 범위 명시 |
+| `06`번 카드 주 버튼 (`platformChatgptLink`, 외부 링크) | `ChatGPT에서 열기` | `Open in ChatGPT` | `https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec` |
+| `06`번 카드 보조 버튼 (`platformChatgptGuideLink`, `IntlLink`) | `AI 연결 안내` | `AI connection guide` | `/ai/connect` (EN `/en/ai/connect`) |
+| `apps/web/public/llms.txt:6` | `ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPhone·iPad(iOS/iPadOS), macOS, Windows, 브라우저 확장에서 같은 기록 흐름을 이어가고, ChatGPT 공식 앱에서 기록 연결 코드로 읽기 전용 조회·추천을 지원합니다.` | — | 토스 인앱 표기 정합화 |
+
+- **구현 주의**: `apps/web/lib/store-acquisition.mjs:82`(`TossApp|apps-in-toss`)는 토스 인앱 WebView 내 스토어 배너 억제 로직이므로 그대로 유지합니다. 외부 링크에는 `기록 연결 코드`나 계정·기기 식별자를 붙이지 않습니다.
+- **네이티브 후속 검토 후보 (`#261` 범위 외, 본부·네이티브 차기 릴리스 검토용)**: 아래 3개 네이티브 서비스 소개 파일에도 `토스 인앱` / `토스 미니앱` 표기가 남아 있습니다.
+  - [SubScreens.swift](../../apps/ios-native/Sources/OttlineApp/UI/Screens/SubScreens.swift) (`L2151`)
+  - [MacSecondaryPages.swift](../../apps/macos-native/Sources/OttlineMacApp/UI/MacSecondaryPages.swift) (`L948-965`)
+  - [InfoPagesContent.cs](../../apps/windows-native/src/Ottline.Core/Domain/InfoPagesContent.cs) (`L451, L463, L502, L514`)
 
 ---
 
