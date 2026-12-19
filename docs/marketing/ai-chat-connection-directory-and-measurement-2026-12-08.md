@@ -74,40 +74,52 @@
   - If your timeline is empty, select **Leave your first record** in the AI response or widget, choose **Choose a title to log** in ottline, and save one movie, series, or book with **Keep this record**. Ask the same AI again afterward to see your saved record reflected right away.
   - If you connected inside an in-app browser and this browser cannot confirm the same timeline, select **Open My space** and reconnect with the **record connection code** or **recovery card** from your original device before saving.
 
-### 1-4. ChatGPT 공식 앱 (`1.0.3`) 공개 안내 초안 (`/about` · `/en/about` · `/ai/connect` · 스토어 반영용)
+### 1-4. ChatGPT용 ottline (`1.0.3`) 공개 안내 초안 (`/about` · `/en/about` · `/ai/connect` · 스토어 반영용)
 
-> **`1.0.3` 사실 경계**: `2026-12-19 15:43 KST` 공식 게시된 **`1.0.3`**([디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)) 기준입니다. 기존 ottline의 **`기록 연결 코드`**로 연결하는 읽기 전용 조회만 안내하며, 차기 [#244](https://github.com/chawon/ott/issues/244) 범위(코드 없는 새 타임라인·선택 맥락 동의·ChatGPT 내 `0편` 첫 기록 귀환)는 배포·승인 전까지 포함하지 않습니다.
+> **`1.0.3` 사실 경계**: `2026-12-19 15:43 KST` 공식 게시된 **`1.0.3`**([디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)) 기준입니다. 기존 ottline의 **`기록 연결 코드`**를 **`ottline 승인 화면`**에 입력해 연결하는 읽기 전용 조회만 안내하며, 차기 [#244](https://github.com/chawon/ott/issues/244) 범위(코드 없는 새 타임라인·선택 맥락 동의·ChatGPT 내 `0편` 첫 기록 귀환)는 배포·승인 전까지 포함하지 않습니다.
 
 - **한국어 (`ko`)**
-  > **ChatGPT 공식 앱 `ottline` (`1.0.3`)**
-  > ChatGPT에서 `ottline`을 연결하면 동기화된 내 영화·시리즈·책 기록을 대화로 불러와 이미 본 작품을 빼고 다음 작품을 추천받을 수 있어요. *(안내: [ChatGPT 디렉터리에서 보기](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
-  > - **연결 방법**: 기존 ottline의 `내 공간`에서 확인한 **`기록 연결 코드`**로 연결해요. 승인 화면·대화·위젯은 브라우저 언어에 맞춰 한국어·영어로 전환돼요.
-  > - **읽기 전용 · 기본 정보만 공유**: 작품명, 연도, 매체, 상태, 세 가지 느낌, 플랫폼, 감상일만 읽을 수 있어요. **개인 감상 메모와 장소·상황은 전달되지 않아요.** 새 기록은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장하고, 연결은 **`내 공간 → 연결된 기기`**에서 언제든 해제할 수 있어요.
+  > **ChatGPT용 ottline (`1.0.3`)**
+  > ChatGPT에서 `ottline`을 열고 연결하면 동기화된 내 영화·시리즈·책 기록을 바탕으로 이미 본 작품을 빼고 다음 볼 작품이나 읽을 책을 추천받을 수 있어요. *(안내: [ChatGPT 디렉터리에서 보기](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
+  > - **연결 방법**: ChatGPT에서 ottline을 열고 최근 기록이나 추천을 요청하면 **`ottline 승인 화면`**이 열려요. 기록이 있는 기기의 `내 공간`이나 보관해 둔 `복구 카드`에서 확인한 **`기록 연결 코드`**를 **`ottline 승인 화면`**에 입력해 주세요(ChatGPT 대화창에는 코드를 입력하지 않아요). 승인 화면·대화·위젯은 브라우저 언어에 맞춰 한국어·영어로 전환돼요.
+  > - **읽기 전용 · 기본 정보만 공유**: 작품명, 연도, 종류, 상태, 세 가지 느낌, 플랫폼, 감상일만 확인해요. **개인 감상 메모와 장소·상황은 전달되지 않아요.** 새 기록은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장하고, 연결은 **`내 공간 → 연결된 기기`**에서 언제든 해제할 수 있어요.
 
 - **English (`en`)**
-  > **Official ChatGPT app (`ottline` `1.0.3`)**
-  > Connect `ottline` in ChatGPT to read your synced movie, TV series, and book records and ask what to watch or read next without repeating titles you already finished. *([Open in ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
-  > - **How to connect**: Sign in with the **record connection code** from **My space** in ottline. Approval screens, responses, and widgets switch automatically between Korean and English.
-  > - **Read-only and basic fields only**: ChatGPT can read titles, release years, media types, statuses, qualitative feelings, platforms, and dates. **Personal notes, places, and occasions are not shared.** Open ottline and select **Keep this record** to save anything new, and disconnect anytime under **My space > Connected devices**.
+  > **ottline for ChatGPT (`1.0.3`)**
+  > Open `ottline` in ChatGPT to read your synced movie, TV series, and book records and ask what to watch or read next without repeating titles you already finished. *([Open in ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
+  > - **How to connect**: Open ottline in ChatGPT and ask for your recent records or recommendations to open the **ottline approval page**. Enter the **record connection code** from **My space** or your saved **recovery card** on the **ottline approval page** (never paste the code into ChatGPT chat). Approval screens, responses, and widgets switch automatically between Korean and English.
+  > - **Read-only and basic fields only**: ChatGPT can read titles, release years, media types, statuses, feelings, platforms, and dates. **Personal notes, places, and occasions are not shared.** Open ottline and select **Keep this record** to save anything new, and disconnect anytime under **My space → Connected devices**.
 
-#### 1-4-1. 서비스 소개(`/about` · `/en/about`) `06`번 카드 교체 확정안 (안 A: 토스 인앱 → ChatGPT 공식 앱)
+#### 1-4-1. 서비스 소개(`/about` · `/en/about` · `llms.txt`) `06`번 카드 교체 확정안 (안 A: 토스 인앱 → ChatGPT용 ottline)
 
-2026년 12월 19일 제품 오너 확정(**안 A**): `/about`과 `/en/about`의 `#platforms` `06`번 카드(`토스 인앱` / `Toss in-app`)를 **ChatGPT 공식 앱(`1.0.3`)**으로 1:1 교체하고, 소개 페이지에서 토스 인앱 링크를 완전히 내립니다(하단 토스 별도 링크 미유지). `sm:grid-cols-2` 3×2 대칭을 유지하고 `/en/about`의 한국 전용 토스 진입 막다른 길을 해소하는 구성입니다. 문구는 `1.0.3` 실제 제공 범위(읽기 전용·`기록 연결 코드`·메모/장소/상황 미전달)만 기재하며, [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 미배포 기능은 제외합니다.
+2026년 12월 19일 제품 오너 확정(**안 A**)과 제품 기획 문구 확정안([`#261` 댓글](https://github.com/chawon/ott/issues/261#issuecomment-7863246770): 앱 주체 구별·`ottline 승인 화면` 코드 입력 위치 명시·중복 제거 및 영상/책 대칭)을 함께 반영했습니다. `/about`과 `/en/about`의 `#platforms` `06`번 카드(`토스 인앱` / `Toss in-app`)를 **ChatGPT용 ottline(`1.0.3`)**으로 1:1 교체하고, 소개 페이지에서 토스 인앱 링크를 완전히 내립니다(하단 토스 별도 링크 미유지). `sm:grid-cols-2` 3×2 대칭을 유지하고 `/en/about`의 한국 전용 토스 진입 막다른 길을 해소하는 구성이며, [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 미배포 기능은 제외합니다.
 
 | 위치 / 키 | 한국어 (`ko`) | 영어 (`en`) | 비고 |
 | --- | --- | --- | --- |
-| `About.description` (`ko.json:582` · `en.json:582`) | `ottline(오티티라인)은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 독서 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱에서 같은 기록을 이어 쓰고, ChatGPT 공식 앱에 연결해 추천도 받아볼 수 있어요.` | `ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web, continue across the installable PWA, iPhone, iPad, macOS, Android, and Windows apps, and connect your timeline to the official ChatGPT app for recommendations.` | `SoftwareApplicationJsonLd`([about/page.tsx:197-200](../../apps/web/app/%5Blocale%5D/about/page.tsx))에 공통 사용 |
-| `06`번 카드 제목 (`platformTossTitle` → `platformChatgptTitle`) | `ChatGPT 공식 앱` | `Official ChatGPT app` | [about/page.tsx:180-192](../../apps/web/app/%5Blocale%5D/about/page.tsx) |
-| `06`번 카드 설명 (`platformTossDesc` → `platformChatgptDesc`) | `기록 연결 코드를 연결해 내 타임라인을 바탕으로 다음 작품을 물어보고 추천받을 수 있어요. 읽기 전용으로 기본 기록만 참조하며 메모·장소·상황은 전달되지 않아요.` | `Connect your record connection code to search your timeline and ask for next-watch recommendations in ChatGPT. Read-only access to basic records—notes, places, and occasions are not shared.` | `1.0.3` 읽기 전용 범위 명시 |
-| `06`번 카드 주 버튼 (`platformChatgptLink`, 외부 링크) | `ChatGPT에서 열기` | `Open in ChatGPT` | `https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec` |
-| `06`번 카드 보조 버튼 (`platformChatgptGuideLink`, `IntlLink`) | `AI 연결 안내` | `AI connection guide` | `/ai/connect` (EN `/en/ai/connect`) |
-| `apps/web/public/llms.txt:6` | `ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPhone·iPad(iOS/iPadOS), macOS, Windows, 브라우저 확장에서 같은 기록 흐름을 이어가고, ChatGPT 공식 앱에서 기록 연결 코드로 읽기 전용 조회·추천을 지원합니다.` | — | 토스 인앱 표기 정합화 |
+| `06`번 카드 제목 (`About.platformChatgptTitle`) | `ChatGPT용 ottline` | `ottline for ChatGPT` | [about/page.tsx:180-192](../../apps/web/app/%5Blocale%5D/about/page.tsx) |
+| `06`번 카드 설명 (`About.platformChatgptDesc`) | `ChatGPT에서 ottline을 열고, ottline 승인 화면에 기록 연결 코드를 입력하면 내 타임라인을 바탕으로 다음 볼 작품이나 읽을 책을 물어볼 수 있어요. 읽기 전용으로 기본 기록만 확인하며 메모·장소·상황은 전달되지 않아요.` | `Open ottline in ChatGPT and enter your record connection code on the ottline approval page to ask what to watch or read next from your timeline. Read-only access to basic records—notes, places, and occasions are not shared.` | 공개판 `1.0.3` 실제 제공 범위만 기재 |
+| `06`번 카드 주 버튼 (`About.platformChatgptLink`, 외부 링크) | `ChatGPT에서 열기` | `Open in ChatGPT` | `https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec` |
+| `06`번 카드 보조 버튼 (`About.platformChatgptGuideLink`, `IntlLink`) | `AI 연결 안내` | `AI connection guide` | `/ai/connect` (EN `/en/ai/connect`) |
+| `About.description` (`ko.json:582` · `en.json:582`) | `ottline(오티티라인)은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 독서 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱에서 같은 기록을 이어 쓰고, ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천받아 볼 수 있어요.` | `ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web, continue across the installable PWA, iPhone, iPad, macOS, Android, and Windows apps, and connect ottline in ChatGPT for recommendations from your timeline.` | `SoftwareApplicationJsonLd`([about/page.tsx:197-200](../../apps/web/app/%5Blocale%5D/about/page.tsx))에 공통 사용 |
+| `apps/web/public/llms.txt:6` | `ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPhone·iPad(iOS/iPadOS), macOS, Windows, 브라우저 확장에서 같은 기록 흐름을 이어가고, 공식 디렉터리의 ChatGPT용 ottline(ottline 승인 화면에서 기록 연결 코드 입력)과 원격 MCP 연결로 읽기 전용 조회·추천을 지원합니다.` | — | 해당 문서의 기존 종결형(`~합니다`) 유지, 토스 인앱 제거 |
 
 - **구현 주의**: `apps/web/lib/store-acquisition.mjs:82`(`TossApp|apps-in-toss`)는 토스 인앱 WebView 내 스토어 배너 억제 로직이므로 그대로 유지합니다. 외부 링크에는 `기록 연결 코드`나 계정·기기 식별자를 붙이지 않습니다.
 - **네이티브 후속 검토 후보 (`#261` 범위 외, 본부·네이티브 차기 릴리스 검토용)**: 아래 3개 네이티브 서비스 소개 파일에도 `토스 인앱` / `토스 미니앱` 표기가 남아 있습니다.
   - [SubScreens.swift](../../apps/ios-native/Sources/OttlineApp/UI/Screens/SubScreens.swift) (`L2151`)
   - [MacSecondaryPages.swift](../../apps/macos-native/Sources/OttlineMacApp/UI/MacSecondaryPages.swift) (`L948-965`)
   - [InfoPagesContent.cs](../../apps/windows-native/src/Ottline.Core/Domain/InfoPagesContent.cs) (`L451, L463, L502, L514`)
+
+#### 1-4-2. AI 연결 안내 (`/ai/connect` · `/en/ai/connect`) 두 경로 구분 확정 문구
+
+[`apps/web/app/[locale]/ai/connect/page.tsx`](../../apps/web/app/%5Blocale%5D/ai/connect/page.tsx)에서 공개판 `1.0.3`의 연결 코드 방식과 공용 원격 MCP 주소(`https://ottline.app/mcp`) 방식을 명확히 구분합니다(미출시 `#244` 기능 및 미승인 Claude 공식 디렉터리 등재는 기재하지 않음).
+
+| 영역 | 한국어 (`ko`, 해요체) | 영어 (`en`, `sentence case`) |
+| --- | --- | --- |
+| 페이지 제목 (`h1`) | `AI와 내 타임라인 연결하기` | `Use your timeline with AI` |
+| 도입 안내 | `사용하는 AI 환경에 맞는 방법으로 ottline 타임라인을 읽기 전용으로 연결할 수 있어요.` | `Connect your ottline timeline in read-only mode using the method that fits your AI app.` |
+| **1. ChatGPT용 ottline** (`1.0.3` 공개판) | **제목**: `ChatGPT용 ottline`<br>**연결 방법**: `ChatGPT에서 ottline을 열고 최근 기록이나 추천을 요청하면 ottline 승인 화면이 열려요. 기록이 있는 기기의 ‘내 공간’이나 보관해 둔 복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력해 주세요.`<br>**공유 범위**: `읽기 전용으로 작품명·연도·종류·상태·세 가지 느낌·플랫폼·감상일만 확인하며, 메모·장소·상황은 전달되지 않아요.`<br>**링크 버튼**: `ChatGPT에서 열기` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) | **Title**: `ottline for ChatGPT`<br>**How to connect**: `Open ottline in ChatGPT and ask for your recent records or recommendations to open the ottline approval page. Enter the record connection code from My space or your saved recovery card on the ottline approval page.`<br>**Shared scope**: `Read-only access covers titles, years, media types, statuses, feelings, platforms, and dates. Notes, places, and occasions are not shared.`<br>**Action link**: `Open in ChatGPT` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) |
+| **2. 원격 MCP 주소로 연결** (`{endpoint}`) | **제목**: `원격 MCP 주소로 연결`<br>**연결 방법**: `원격 MCP 연결을 직접 추가할 수 있는 AI 앱에서는 아래 주소를 입력해 주세요. 이어서 열리는 ottline 승인 화면에서 연결할 타임라인과 읽기를 허용할 범위를 고를 수 있어요.`<br>**주소 표시**: `{endpoint}` (`https://ottline.app/mcp`) | **Title**: `Connect with a remote MCP URL`<br>**How to connect**: `In AI apps where you can add a remote MCP connection yourself, enter the address below. On the ottline approval page that opens, choose which timeline to connect and what it may read.`<br>**Address**: `{endpoint}` (`https://ottline.app/mcp`) |
+| 공통 하단 보호·해제 안내 | `AI 연결은 모두 읽기 전용이에요. 새 기록은 ottline에서 직접 ‘기록 남기기’로 저장하고, 연결은 언제든 ‘내 공간 → 연결된 기기’에서 해제할 수 있어요.` | `All AI connections are read-only. Save new records in ottline with ‘Keep this record’, and disconnect anytime under My space → Connected devices.` |
 
 ---
 
