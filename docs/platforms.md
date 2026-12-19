@@ -1,5 +1,7 @@
 # 플랫폼별 소스와 출시 현황
 
+12월 19일 ChatGPT 앱 **`1.0.3`**의 OpenAI 심사 승인과 [ChatGPT 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec) 공개를 확인했다. 12월 5일 제출판(Web `bf35c34` · API `6c174df`)이 현재 운영 `b1b71a9`에서도 무회귀로 동작하며, 공용 연결과 첫 기록 동선 반영은 후속 #244에서 검토한다. [공개 확인 #227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795) · [다음 버전 #244](https://github.com/chawon/ott/issues/244)
+
 12월 18일 [공통 API](https://github.com/chawon/ott/actions/runs/50195782551)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/50196239840)에 같은 커밋 `b1b71a9`를 배포했다. 첫 기록 화면의 ‘책’ 탭에서 최근 이야기가 오간 책과 인기 도서를 볼 수 있다. 표지를 누르면 초안이 열리고 직접 저장해야 기록이 남는다. [한·영 운영 확인](changes/first-log-book-popular-rail-2026-12-06.md#12월-18일-운영-확인)
 
 12월 16일 [Web/PWA `2fb25fd`](https://github.com/chawon/ott/actions/runs/49685216099)를 배포했고, 12시 39분(KST)에 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 [Android `2.0.11 (35)`](https://github.com/chawon/ott/actions/runs/49687079240) 공개를 확인했다. 첫 기록을 저장하면 홈에서 ‘함께’ 미리보기가 사라진다. 보고 싶거나 읽고 싶은 작품만 담았다면 ‘아껴둔 이야기’에서 최근 담은 작품을 최대 4건 볼 수 있다. 공통 API는 `53ad93f`를 유지한다. [홈 변경과 검증](changes/home-record-state-2026-12-16.md)
@@ -58,6 +60,6 @@
 - Android Bubblewrap TWA는 `1.0.19 (23)`까지의 배포 계열이다. 현재 Android 앱은 같은 Play 패키지를 이어받는다. 기존 설치 토큰으로 세션을 복구하거나, 호환 브라우저의 웹 세션과 로컬 기록을 핸드오프로 이어받는 경로를 유지한다. [Android 전환](android-native-v2-transition.md)
 - Windows의 이전 Microsoft Store PWABuilder 패키지는 동일 스토어 제품의 네이티브 MSIX로 전환됐다. 브라우저/PWA의 계정과 기록 복구, `ottline://` 연결은 [데스크톱 계약](desktop-protocol-and-extension-bridge-plan-2026-11-18.md)을 따른다.
 - iPhone·iPad는 같은 App Store 앱의 Expo `1.0.4 (24)`에서 SwiftUI v2로 전환됐다. 이전 [Expo 소스](../archive/ios-expo/)와 [개발·배포 기록](../archive/ios-expo/DEVELOPMENT.md)은 데이터 이전·업데이트 검증을 위해 보존한다.
-- ChatGPT 커넥터의 읽기 전용 운영 서버(Web `bf35c34` · API `6c174df`)로 12월 5일 22:41 KST에 OpenAI 재심사를 접수해 심사 대기(디렉터리 미게시) 상태다. 승인일과 디렉터리 공개 주소는 승인 후 별도 확인한다. [연결 계약](product-contracts.md#chatgpt-app) · [재심사 #227](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
+- ChatGPT 커넥터는 12월 5일 제출판(Web `bf35c34` · API `6c174df`)으로 12월 19일 버전 **`1.0.3`** OpenAI 심사 승인 및 [디렉터리 공식 게시](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)를 확인했다. 공용 연결과 첫 기록 동선 반영은 후속 #244에서 검토한다. [연결 계약](product-contracts.md#chatgpt-app) · [공개 확인 #227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795) · [다음 버전 #244](https://github.com/chawon/ott/issues/244)
 
 [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md)에 각 채널의 다음 작업과 출시 판단 기준을 기록한다.
