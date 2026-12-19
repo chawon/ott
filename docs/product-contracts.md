@@ -218,7 +218,7 @@
 
 ### ChatGPT App
 
-12월 19일 ChatGPT 앱 1.0.3의 공식 게시를 확인했다. API 다음 버전은 [#244의 기능·심사 계획](changes/chatgpt-next-version-244-2026-12-19.md)을 따른다.
+12월 19일 ChatGPT 앱 1.0.3의 공식 게시를 확인했다. 같은 날 [API와 Web에 커밋 `41e8129`를 운영 배포](changes/chatgpt-next-version-244-2026-12-19.md#12월-19일-운영-인수)했다. 1.1.0의 포털 심사와 게시는 별도로 진행한다.
 
 1. Public MCP endpoint
    1. `GET|POST|DELETE /chatgpt/mcp`

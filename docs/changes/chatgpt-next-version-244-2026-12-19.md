@@ -117,8 +117,20 @@ ottline is a read-only personal timeline connector with a single tool (timeline.
 
 ## 4. 단계별 검증·출시 게이트 (`ChatGPT 앱 담당`)
 
-- [ ] **배정 및 구현 (`#223` → API · Web)**: 무중단 배포 조건(기존 `/api/chatgpt/timeline/logs` 배열 응답 및 `1.0.3` 토큰 호환)을 준수한 PR·CI 통과
-- [ ] **운영 순차 배포 인수**: 동일 검증 `main` SHA로 `API 배포 → 실제 권한별 응답/1.0.3 호환 확인 → Web 배포`
+- [x] **배정 및 구현 완료** — #223에서 배정한 API와 Web의 CI가 통과했다. 기존 배열 응답과 1.0.3 토큰 호환을 확인했다.
+- [x] **운영 배포 완료** — API를 먼저 배포해 권한별 응답과 기존 연결을 확인한 뒤 같은 커밋으로 Web을 배포했다.
 - [ ] **운영 E2E 검증 (`ChatGPT 앱 담당`)**: ① `1.0.3` 기존 토큰 기본 읽기 호환 ② 3갈래 승인(브라우저·로컬 동기화·신규·코드) ③ `Reviewer sign-in` 선택 동의 `OFF`/`ON` 및 `403 context_consent_required` ④ `refresh_token` 회전·재연결 기기 1개 재사용·기기 해제 즉시 `401` ⑤ `0편` 첫 기록 저장→재조회 및 모바일 귀환 확인
 - [ ] **포털 스캔·실대화 촬영**: `Plugins > ottline > MCPs > Reconnect` → `Scan your latest changes`(7개 입력 파라미터·`readOnlyHint: true`·CSP 6종) 확인 후 한·영 `chatgpt.com` 실대화 캡처(4~6장)·1~3분 시연 영상(`Video walkthrough URL`) 확보
 - [ ] **제출·승인·게시 기록**: OpenAI 포털 `1.1.0` 제출 SHA·시각·심사 상태 기록 후 승인·게시 시 `docs/platforms.md` 갱신 및 `#223`·`#226` 인계
+
+## 12월 19일 운영 인수
+
+본부가 [API #318](https://github.com/chawon/ott/pull/318), [Web #319](https://github.com/chawon/ott/pull/319), [한·영 선택 동의 안내 #321](https://github.com/chawon/ott/pull/321)을 병합했다. `main`의 [`41e8129316895a656ac7060d6e6fea1e971fff79`](https://github.com/chawon/ott/commit/41e8129316895a656ac7060d6e6fea1e971fff79)에서 [Verify API](https://github.com/chawon/ott/actions/runs/50464859244)와 [Verify Web](https://github.com/chawon/ott/actions/runs/50464856365)이 통과했다.
+
+- 한국 시각 17시 31분에 [API](https://github.com/chawon/ott/actions/runs/50465394274) 배포를 확인했다. 배포 전 전용 임시 계정으로 발급한 1.0.3 접근 토큰과 교환 전 승인 코드가 새 API에서도 동작했다. 기존 Web에서 한·영 조회와 기본 필드 배열을 확인했다. v2는 기본 권한으로 장소·상황을 필터링하면 `403 context_consent_required`를 반환했다. 선택 동의한 연결에서만 메모·장소·상황을 읽었다.
+- 같은 커밋으로 [Web/PWA](https://github.com/chawon/ott/actions/runs/50465703044)를 배포하고 17시 34분에 확인했다. Argo CD가 동기화됐고 두 서비스의 이미지와 `APP_VERSION`이 일치했다. 두 Pod 모두 준비 상태였고 재시작은 0회였다.
+- 공개 `/chatgpt/mcp`에서 MCP `2025-06-18`과 `2025-11-25`의 읽기 전용 도구 입력 7개와 기존 위젯 주소, 위젯에서 허용한 리소스 도메인 6개를 확인했다. 이전 5개 입력을 사용한 조회와 공용 `/mcp` 조회도 통과했다. 두 커넥터의 토큰은 서로 사용할 수 없었다.
+- Chromium에서 한·영 서비스 소개와 AI 연결 안내를 확인했다. 승인 화면에서는 선택 동의가 처음에 꺼져 있었고 입력한 기록 연결 코드가 가려졌다. 코드와 기존 브라우저 세션으로 각각 연결했다. 실제 빈 타임라인에서 첫 기록 링크를 열고 취소하자 0건이 유지됐다. ottline API로 한 건을 저장한 뒤 같은 연결로 다시 읽었다. 필터에 맞는 기록이 없을 때는 첫 기록 링크가 나타나지 않았다.
+- 같은 클라이언트로 다시 연결해 기기 수가 늘지 않는지 확인했다. 갱신 토큰을 교체하고 이전 토큰의 재사용이 거절되는지 검증했다. 테스트 기기 해제 직후 해당 연결은 `401`을 반환했고 기존 연결의 기록은 유지됐다. 검증에 사용한 임시 데이터는 정리했다.
+
+운영 브라우저 검증은 전용 테스트 클라이언트로 진행했다. [ChatGPT 앱 담당 #244](https://github.com/chawon/ott/issues/244)에서 실제 ChatGPT 대화와 심사자 로그인, 휴대폰 귀환, OpenAI 포털 스캔·촬영·제출을 이어간다. 디렉터리에 공개된 버전은 `1.0.3`이다.
