@@ -6,6 +6,8 @@
 - **입력 근거**: [#157 플랫폼별 1차 감사](../feature-matrix.md) · [#159 경쟁·인접 제품 리서치](../research/competitor-landscape-2026-11.md) · 본부 사용 근거 4종 회신([#158 사용 근거](https://github.com/chawon/ott/issues/158#issuecomment-7077018738)) · [#169 공통 계측 정합성 검증](https://github.com/chawon/ott/issues/169) · [#176 월간 달력 확정 정책](https://github.com/chawon/ott/issues/176#issuecomment-7123200833) · [통계 집계 기준](../realistic-analytics-metrics.md) · [마케팅 운영](../marketing-operations.md)
 
 > **12월 신규 기능은 연말 결산·공유 카드 → 월간 기록 달력 → QR 기기 연결 순서로 진행한다.** 연말 결산은 1단계로 API·Web/PWA부터 공개하고, 2단계로 Android·iPhone/iPad 모바일 앱까지 확장한다. Windows의 데이터 안전성 검증은 병행한다. Apple 공개판 인수는 11월 29일 완료했고, 외부 기록 가져오기는 보류한다. [연말 결산 #194](https://github.com/chawon/ott/issues/194) · [달력 #176](https://github.com/chawon/ott/issues/176) · [QR #165](https://github.com/chawon/ott/issues/165) · [가져오기 #164](https://github.com/chawon/ott/issues/164)
+>
+> **2026-12-06 후속 갱신**: Windows `2.0.4.0` 실기기 인수([#161](https://github.com/chawon/ott/issues/161)) 완료로 달력 착수의 선행 안전성 조건이 모두 해소됐으며, 12월 유입 과제(`#223`·`#240` AI 연결, `#246` 티켓 건네기, `#253` 책 탭 인기 도서 레일) 직후 이어질 새해 회상·재방문 로드맵은 **[2027년 1월 제품 계획 제안서](january-2027-product-plan-2026-12-06.md)**에서 이어간다.
 
 ---
 
