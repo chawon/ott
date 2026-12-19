@@ -169,8 +169,8 @@ for (const entry of entries) {
       assert.match(
         platformCard,
         english
-          ? /ottline for ChatGPT.*record connection code on the ottline approval page.*what to watch or read next.*Read-only.*notes, places, and occasions are not shared/
-          : /ChatGPT용 ottline.*ottline 승인 화면에 기록 연결 코드를 입력하면.*다음 볼 작품이나 읽을 책.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
+          ? /ottline for ChatGPT.*record connection code on the ottline approval page.*what to watch or read next.*read-only.*Notes, places, and occasions are shared only if you opt in/
+          : /ChatGPT용 ottline.*ottline 승인 화면에 기록 연결 코드를 입력하면.*다음 볼 작품이나 읽을 책.*읽기 전용.*메모·장소·상황은 직접 동의한 경우에만 공유돼요/,
       );
       assert.doesNotMatch(publicMarkup, previousChatgptCopy);
       assert.doesNotMatch(
@@ -396,8 +396,8 @@ for (const locale of ["ko", "en"]) {
   assert.match(
     chatgpt,
     english
-      ? /ottline for ChatGPT.*what to watch or read next.*record connection code from My space or your saved recovery card on the ottline approval page.*Read-only.*Notes, places, and occasions are not shared/
-      : /ChatGPT용 ottline.*다음 볼 작품이나 읽을 책.*복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
+      ? /ottline for ChatGPT.*what to watch or read next.*record connection code from My space or your saved recovery card on the ottline approval page.*read-only.*Notes, places, and occasions are off by default.*shared only if you select.*Include notes, places, and occasions/
+      : /ChatGPT용 ottline.*다음 볼 작품이나 읽을 책.*복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력.*읽기 전용.*메모·장소·상황은 기본적으로 제외돼요.*메모·장소·상황도 포함하기.*선택한 경우에만 공유돼요/,
   );
   assert.doesNotMatch(chatgpt, previousChatgptCopy);
   assert.doesNotMatch(
