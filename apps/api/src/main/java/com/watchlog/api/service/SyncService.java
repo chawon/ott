@@ -337,10 +337,7 @@ public class SyncService {
                 if (payload.note() != null) existing.setNote(payload.note());
                 if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
                 if (payload.ott() != null) existing.setOtt(payload.ott());
-                if (payload.seasonNumber() != null) existing.setSeasonNumber(payload.seasonNumber());
-                if (payload.episodeNumber() != null) existing.setEpisodeNumber(payload.episodeNumber());
-                if (payload.seasonPosterUrl() != null) existing.setSeasonPosterUrl(payload.seasonPosterUrl());
-                if (payload.seasonYear() != null) existing.setSeasonYear(payload.seasonYear());
+                applySeason(existing, payload);
                 if (payload.origin() != null) existing.setOrigin(payload.origin());
                 if (payload.watchedAt() != null) existing.setWatchedAt(payload.watchedAt());
                 if (payload.place() != null) existing.setPlace(payload.place());
@@ -386,10 +383,7 @@ public class SyncService {
             if (payload.note() != null) existing.setNote(payload.note());
             if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
             if (payload.ott() != null) existing.setOtt(payload.ott());
-            if (payload.seasonNumber() != null) existing.setSeasonNumber(payload.seasonNumber());
-            if (payload.episodeNumber() != null) existing.setEpisodeNumber(payload.episodeNumber());
-            if (payload.seasonPosterUrl() != null) existing.setSeasonPosterUrl(payload.seasonPosterUrl());
-            if (payload.seasonYear() != null) existing.setSeasonYear(payload.seasonYear());
+            applySeason(existing, payload);
             if (payload.origin() != null) existing.setOrigin(payload.origin());
             if (payload.watchedAt() != null) existing.setWatchedAt(payload.watchedAt());
             existing.setPlace(payload.place());
@@ -405,10 +399,7 @@ public class SyncService {
         if (payload.note() != null) created.setNote(payload.note());
         if (payload.spoiler() != null) created.setSpoiler(payload.spoiler());
         if (payload.ott() != null) created.setOtt(payload.ott());
-        if (payload.seasonNumber() != null) created.setSeasonNumber(payload.seasonNumber());
-        if (payload.episodeNumber() != null) created.setEpisodeNumber(payload.episodeNumber());
-        if (payload.seasonPosterUrl() != null) created.setSeasonPosterUrl(payload.seasonPosterUrl());
-        if (payload.seasonYear() != null) created.setSeasonYear(payload.seasonYear());
+        applySeason(created, payload);
         if (payload.origin() != null) created.setOrigin(payload.origin());
         if (payload.watchedAt() != null) created.setWatchedAt(payload.watchedAt());
         created.setPlace(payload.place());
@@ -445,6 +436,31 @@ public class SyncService {
         return incoming == null || sameTime(stored, incoming);
     }
 
+    private static boolean replacesSeason(WatchLogEntity log, SyncLogPayload payload) {
+        return Boolean.TRUE.equals(payload.replaceSeason()) && log.getTitle().getType() == TitleType.series;
+    }
+
+    private static void applySeason(WatchLogEntity log, SyncLogPayload payload) {
+        boolean replace = replacesSeason(log, payload);
+        if (replace || payload.seasonNumber() != null) log.setSeasonNumber(payload.seasonNumber());
+        if (replace || payload.episodeNumber() != null) log.setEpisodeNumber(payload.episodeNumber());
+        if (replace || payload.seasonPosterUrl() != null) log.setSeasonPosterUrl(payload.seasonPosterUrl());
+        if (replace || payload.seasonYear() != null) log.setSeasonYear(payload.seasonYear());
+    }
+
+    private static boolean unchangedSeason(WatchLogEntity log, SyncLogPayload payload) {
+        if (replacesSeason(log, payload)) {
+            return Objects.equals(payload.seasonNumber(), log.getSeasonNumber())
+                    && Objects.equals(payload.episodeNumber(), log.getEpisodeNumber())
+                    && Objects.equals(payload.seasonPosterUrl(), log.getSeasonPosterUrl())
+                    && Objects.equals(payload.seasonYear(), log.getSeasonYear());
+        }
+        return unchanged(payload.seasonNumber(), log.getSeasonNumber())
+                && unchanged(payload.episodeNumber(), log.getEpisodeNumber())
+                && unchanged(payload.seasonPosterUrl(), log.getSeasonPosterUrl())
+                && unchanged(payload.seasonYear(), log.getSeasonYear());
+    }
+
     private static void applyRating(WatchLogEntity log, SyncLogPayload payload) {
         if (Boolean.TRUE.equals(payload.clearRating()) || payload.rating() != null) {
             log.setRating(LogService.toRating(payload.rating()));
@@ -465,9 +481,7 @@ public class SyncService {
                 && (p == null || (unchanged(p.status(), existing.getStatus())
                 && unchangedRating(p, existing.getRating())
                 && unchanged(p.note(), existing.getNote()) && unchanged(p.spoiler(), existing.isSpoiler())
-                && unchanged(p.ott(), existing.getOtt()) && unchanged(p.seasonNumber(), existing.getSeasonNumber())
-                && unchanged(p.episodeNumber(), existing.getEpisodeNumber())
-                && unchanged(p.seasonPosterUrl(), existing.getSeasonPosterUrl()) && unchanged(p.seasonYear(), existing.getSeasonYear())
+                && unchanged(p.ott(), existing.getOtt()) && unchangedSeason(existing, p)
                 && unchanged(p.origin(), existing.getOrigin()) && unchanged(p.watchedAt(), existing.getWatchedAt())
                 && (replaceTpo ? Objects.equals(p.place(), existing.getPlace()) : unchanged(p.place(), existing.getPlace()))
                 && (replaceTpo ? Objects.equals(p.occasion(), existing.getOccasion()) : unchanged(p.occasion(), existing.getOccasion()))));

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -23,6 +25,7 @@ public class TmdbClient {
 
     private final RestClient rest;
     private final TmdbProperties props;
+    private final PopularSeasonLookup popularSeasons;
     private final ConcurrentHashMap<String, FallbackCacheEntry> fallbackCache =
             new ConcurrentHashMap<>();
     private static final int KOREAN_TRENDING_PAGES = 5;
@@ -30,6 +33,7 @@ public class TmdbClient {
     public TmdbClient(@Qualifier("tmdbRestClient") RestClient tmdbRestClient, TmdbProperties props) {
         this.rest = tmdbRestClient;
         this.props = props;
+        this.popularSeasons = new PopularSeasonLookup(this, Clock.systemUTC(), Duration.ofMillis(1200));
     }
 
     public List<SearchItem> searchMulti(String q, String language) {
@@ -124,29 +128,28 @@ public class TmdbClient {
         );
     }
 
+    public Map<Long, SeasonItem> latestPopularSeasons(List<SearchItem> items, String language) {
+        return popularSeasons.lookup(items, resolveLocale(language).language());
+    }
+
     public List<SeasonItem> listSeasons(String providerId, String language) {
-        requireToken();
-        long id = Long.parseLong(providerId);
-
-        var uri = UriComponentsBuilder.fromPath("/tv/{id}")
-                .queryParam("language", language != null ? language : props.language())
-                .buildAndExpand(id)
-                .toUriString();
-
-        var tv = rest.get().uri(uri).retrieve().body(TvDetails.class);
+        var tv = seasonDetails(Long.parseLong(providerId), language != null ? language : props.language());
         if (tv == null || tv.seasons == null) return List.of();
-
         return tv.seasons.stream()
                 .filter(s -> s.seasonNumber != null)
                 .sorted(Comparator.comparingInt(s -> s.seasonNumber))
-                .map(s -> new SeasonItem(
-                        s.seasonNumber,
-                        s.name,
-                        s.episodeCount,
-                        posterUrl(s.posterPath),
-                        yearFrom(s.airDate)
-                ))
+                .map(this::seasonItem)
                 .toList();
+    }
+
+    TvDetails seasonDetails(long id, String language) {
+        requireToken();
+        return rest.get().uri("/tv/{id}?language={language}", id, language).retrieve().body(TvDetails.class);
+    }
+
+    SeasonItem seasonItem(SeasonSummary season) {
+        return new SeasonItem(season.seasonNumber, season.name, season.episodeCount,
+                posterUrl(season.posterPath), yearFrom(season.airDate));
     }
 
     public List<EpisodeItem> listEpisodes(String providerId, int seasonNumber, String language) {
@@ -478,6 +481,13 @@ public class TmdbClient {
         @JsonProperty("poster_path") String posterPath;
         @JsonProperty("genres") List<Genre> genres;
         @JsonProperty("seasons") List<SeasonSummary> seasons;
+        @JsonProperty("last_episode_to_air") LastEpisode lastEpisode;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    static class LastEpisode {
+        @JsonProperty("season_number") Integer seasonNumber;
+        @JsonProperty("episode_number") Integer episodeNumber;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

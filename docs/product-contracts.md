@@ -14,7 +14,11 @@
    2. `Accept-Language`에서 language/watch region을 추정하고 공개일·첫 방영일·시청 가능 region을 기준으로 후보를 제한한다.
    3. 한국어(`ko-KR`) fallback은 TMDB 주간 트렌드에서 `original_language=ko` 또는 `origin_country=KR`인 항목만 노출한다.
    4. 한국어 fallback은 필터링 후 부족해지지 않도록 주간 트렌드를 최대 5페이지까지 overfetch한다.
-   5. 영상은 서버 내부에서 언어/지역별 1일 캐시하며, 홈의 함께 기록 부족분 보충에만 사용한다.
+   5. 영상은 서버 내부에서 언어/지역별 1일 캐시한다. 홈 첫 기록과 검색창의 인기 작품은 `includeLatestSeason=true`를 붙여 최신 공개 시즌을 요청할 수 있다.
+      - `latestSeason`은 시즌 2 이상인 시리즈에만 추가하며 기존 시즌 목록과 같은 `seasonNumber`, `name`, `episodeCount`, `posterUrl`, `year`를 담는다. 포스터가 없으면 `posterUrl`은 null이다. 원래 작품 ID·제목·연도·대표 포스터와 순서를 유지한다.
+      - 한국 날짜로 오늘까지 첫 방영일이 확인되고 회차 수가 양수인 정규 시즌 중 가장 최근 공개된 시즌을 고른다. 첫 방영일이 같으면 번호가 큰 시즌을 우선한다. 마지막 공개 회차 정보와 모순되는 후보, 스페셜, 공개 전·날짜 미상 시즌은 제외한다.
+      - TMDB 시리즈 ID와 언어별로 한국 날짜가 바뀔 때까지 결과를 재사용한다. 동시에 들어온 같은 조회는 한 번만 수행한다. 시즌 보강 전체를 최대 1.2초 기다리고, 실패하거나 늦은 시리즈에서는 필드를 생략한다. 실패한 외부 조회는 5분간 재시도를 억제한다.
+      - 옵션 생략·비활성, 영화·도서, 단일 시즌, 일반 검색에서는 `latestSeason`을 보내지 않는다. 시즌을 선택해도 원작 정보는 그대로 두고 기록의 시즌 필드만 채운다.
    6. [첫 기록 도서](changes/first-log-book-popular-rail-2026-12-06.md)는 `type=book`에서 도서 검색과 동일한 언어·구형 iOS 호환 조건과 응답 형식을 쓴다. 한국어는 [정보나루](https://www.data4library.kr/apiUtilization)의 최근 완료 30일(KST) 전국 20~99세 대출 순위 ISBN-13과 Kakao 판본을 대조한다. 영어는 [Open Library](https://openlibrary.org/developers/api) 주간 순위의 ISBN 또는 제목·저자에 맞는 Google Books 영문 판본이 하나로 좁혀질 때만 표시한다. 두 경로 모두 표지가 필요하다.
    7. 서버는 각 언어의 첫 요청에서 상위 20건까지 조회한다. 한 인스턴스 안에서 동시에 들어온 요청의 갱신을 한 번으로 모으고 외부 결과를 24시간 재사용한다. `limit`은 응답에만 적용한다. 갱신이 5초를 넘기면 백그라운드에서 계속한다. 응답 대기 초과·외부 오류·일치 0건에는 직전 정상 목록 또는 `200 []`를 보낸다. 외부 오류 후에는 15분이 지나 다음 요청에서 재시도한다.
    8. 서버 판본 ID는 응답마다 다시 확인한다. 같은 판본의 기존 `titleId`·`provider`·`providerId`를 반환해도 영문 원문 `sourceUrl`과 Google 표시는 유지한다. 신규 판본의 `titleId`는 null이다.
@@ -201,6 +205,7 @@
 
 ### Sync
 1. `POST /api/sync/push`는 변경을 반영하고 거절된 변경을 응답으로 돌려준다.
+   - 시리즈 시즌을 직접 바꾸거나 해제하면 `changes.logs[].payload.replaceSeason=true`와 `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`를 함께 전송한다. 이때 null·누락된 필드는 지운다. 예를 들어 1기 7화에서 2기로 바꾸고 회차를 고르지 않았다면 `episodeNumber`는 null이 된다. 모두 해제하려면 네 값을 null로 보낸다. 이 표시를 생략하거나 false로 보내는 기존 클라이언트는 null·누락된 필드를 유지한다. 같은 기록이나 같은 작품에 대한 동일 시각 재시도는 네 필드가 일치하면 이력을 추가하지 않고, 명시적으로 교체한 값이 다르면 `stale`로 거절한다.
    - 기존 서버 판본에서 연 첫 기록은 `changes.titles=[]`와 `changes.logs[].payload.titleId`만으로 해당 판본을 참조한다. `title_missing`이면 기록을 대기열에 유지하고 같은 판본을 확인한 뒤 재시도한다. 제목만으로 다른 판본을 선택하지 않는다.
    - 신규 판본은 로컬 작품과 기록을 함께 보낸다. 저장 전에 다른 기기가 같은 판본을 등록했다면 기존 판본 ID로 기록을 연결하고 원래 서지·수정 시각을 유지한다. 재시도 시 기록 ID와 수정 시각을 유지한다.
 2. `GET /api/sync/pull?since=...`는 체크포인트 이후 변경을 반환한다.
