@@ -1,14 +1,14 @@
 # AI 채팅 타임라인 연결 한·영 안내, 외부 디렉터리 제출 시트 및 분리 측정안 (2026-12-08)
 
-2026년 12월 13일 기준으로 [공식 MCP Registry 게시](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)와 [무료 카탈로그 운영 범위](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)를 반영했습니다.
+2026년 12월 19일 기준으로 [ChatGPT 앱 `1.0.3` 공식 게시](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)(`2026-12-19 15:43 KST`), [공식 MCP Registry 게시](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)와 [무료 카탈로그 운영 범위](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)를 반영했습니다.
 
 - **담당 역할**: 마케팅 담당 (`플랫폼=공통`, `담당 역할=마케팅 담당`)
 - **상위·연계 이슈**: [본부 출시 #223](https://github.com/chawon/ott/issues/223) · [API #224](https://github.com/chawon/ott/issues/224) · [Web/PWA #225](https://github.com/chawon/ott/issues/225) · [마케팅 총괄·측정 #226](https://github.com/chawon/ott/issues/226) · [Claude 공식 제출 #242](https://github.com/chawon/ott/issues/242) · [공식 MCP Registry·오픈 카탈로그 #243](https://github.com/chawon/ott/issues/243) · [ChatGPT 재심사 #227](https://github.com/chawon/ott/issues/227) · [ChatGPT 차기 버전 #244](https://github.com/chawon/ott/issues/244)
 - **기준 문서**: [1차 AI 연결 변경안](../changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리·무코드 온보딩 확정안](../changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [ChatGPT 재심사 준비·접수 기록](../changes/chatgpt-resubmission-prep-2026-12-04.md) · [DESIGN.md](../../DESIGN.md) · [마케팅 운영](../marketing-operations.md) · [플랫폼 현황](../platforms.md) · [오티티라인 브랜드 ASO](store-search-visibility-and-ko-brand-aso-2026-11-28.md)
 
-> 12월 9일 측정안 검토, 11일 공용 연결 배포, 12일 Claude 재조회 확인, 13일 공식 MCP Registry 게시 결과를 반영했습니다. 각 디렉터리의 심사와 게시 여부는 3-3절에서 구분합니다.
+> 12월 9일 측정안 검토, 11일 공용 연결 배포, 12일 Claude 재조회 확인, 13일 공식 MCP Registry 게시, **19일 ChatGPT 앱 `1.0.3` 공식 게시 결과**를 반영했습니다. 각 디렉터리의 심사와 게시 여부는 3-3절에서 구분합니다.
 > - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 커밋 `88d3bd6`으로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
-> - **심사형 디렉터리 비노출 경계**: OpenAI ChatGPT 앱([#227](https://github.com/chawon/ott/issues/227), `2026-12-05 22:41 KST` 접수 · `Submitted / In review` · `Not published`)과 Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242), 남은 실기기 2건 확인 후 제출 예정)는 **각각 승인일과 실제 공개 URL을 확인한 뒤** `/about`, `/en/about`, 스토어 설명에 공식 등재로 표기합니다.
+> - **심사형 디렉터리 비노출 경계**: **OpenAI ChatGPT 앱 `1.0.3`([#227](https://github.com/chawon/ott/issues/227), `2026-12-19 15:43 KST` 공식 게시)**은 비노출 경계가 해제되었습니다. 단, 공개 안내에는 **`1.0.3` 실제 제공 범위**만 적고 진행 중인 차기 버전([#244](https://github.com/chawon/ott/issues/244), `1.1.0` 무코드 새 타임라인·선택 동의·`0편` 첫 기록 귀환) 기능은 승인·배포 전까지 제외합니다. **Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242))**는 남은 실기기 2건 확인 후 제출 예정이므로 승인일과 공개 URL 확인 전까지 공식 등재로 표기하지 않습니다.
 > - **오프라인 복사 범위 정합 (`#259`)**: Web/PWA `내 공간`의 오프라인 추천 질문 복사는 **이미 열어 둔 `내 공간` 및 설치형 PWA 캐시 경로(`/account` · `/en/account`)** 기준으로 안내하며, 미캐시 콜드 오프라인 진입에서도 타임라인을 열 수 있는 것처럼 과장하지 않습니다.
 
 ---
@@ -73,6 +73,22 @@
 - **English (`en`)**:
   - If your timeline is empty, select **Leave your first record** in the AI response or widget, choose **Choose a title to log** in ottline, and save one movie, series, or book with **Keep this record**. Ask the same AI again afterward to see your saved record reflected right away.
   - If you connected inside an in-app browser and this browser cannot confirm the same timeline, select **Open My space** and reconnect with the **record connection code** or **recovery card** from your original device before saving.
+
+### 1-4. ChatGPT 공식 앱 (`1.0.3`) 공개 안내 초안 (`/about` · `/en/about` · `/ai/connect` · 스토어 반영용)
+
+> **`1.0.3` 사실 경계**: `2026-12-19 15:43 KST` 공식 게시된 **`1.0.3`**([디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)) 기준입니다. 기존 ottline의 **`기록 연결 코드`**로 연결하는 읽기 전용 조회만 안내하며, 차기 [#244](https://github.com/chawon/ott/issues/244) 범위(코드 없는 새 타임라인·선택 맥락 동의·ChatGPT 내 `0편` 첫 기록 귀환)는 배포·승인 전까지 포함하지 않습니다.
+
+- **한국어 (`ko`)**
+  > **ChatGPT 공식 앱 `ottline` (`1.0.3`)**
+  > ChatGPT에서 `ottline`을 연결하면 동기화된 내 영화·시리즈·책 기록을 대화로 불러와 이미 본 작품을 빼고 다음 작품을 추천받을 수 있어요. *(안내: [ChatGPT 디렉터리에서 보기](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
+  > - **연결 방법**: 기존 ottline의 `내 공간`에서 확인한 **`기록 연결 코드`**로 연결해요. 승인 화면·대화·위젯은 브라우저 언어에 맞춰 한국어·영어로 전환돼요.
+  > - **읽기 전용 · 기본 정보만 공유**: 작품명, 연도, 매체, 상태, 세 가지 느낌, 플랫폼, 감상일만 읽을 수 있어요. **개인 감상 메모와 장소·상황은 전달되지 않아요.** 새 기록은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장하고, 연결은 **`내 공간 → 연결된 기기`**에서 언제든 해제할 수 있어요.
+
+- **English (`en`)**
+  > **Official ChatGPT app (`ottline` `1.0.3`)**
+  > Connect `ottline` in ChatGPT to read your synced movie, TV series, and book records and ask what to watch or read next without repeating titles you already finished. *([Open in ChatGPT directory](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))*
+  > - **How to connect**: Sign in with the **record connection code** from **My space** in ottline. Approval screens, responses, and widgets switch automatically between Korean and English.
+  > - **Read-only and basic fields only**: ChatGPT can read titles, release years, media types, statuses, qualitative feelings, platforms, and dates. **Personal notes, places, and occasions are not shared.** Open ottline and select **Keep this record** to save anything new, and disconnect anytime under **My space > Connected devices**.
 
 ---
 
@@ -194,11 +210,11 @@
 
 > **사실 표기 원칙 (`#243` · `marketing-operations.md`)**: 카탈로그 등재는 공식 제휴나 클라이언트 기본 탑재를 의미하지 않습니다. 아래 표의 **‘실제 연결·조회 확인 환경’** 칸은 실제 검증을 완료한 클라이언트·OS·날짜만 기록합니다.
 
-| 클라이언트 / 채널 | 구분 | 등록·심사 상태 (`12/13` 기준) | 실제 연결·조회 확인 환경 | 공개 URL / 비고 |
+| 클라이언트 / 채널 | 구분 | 등록·심사 상태 (`12/19` 기준) | 실제 연결·조회 확인 환경 | 공개 URL / 비고 |
 | --- | --- | --- | --- | --- |
-| **ChatGPT 앱** | 공식 디렉터리 | `Submitted / In review` (`12/05 22:41 KST`, [#227](https://github.com/chawon/ott/issues/227)) | `chatgpt.com` 합성 데모 검증 완료(`bf35c34`·`6c174df`) | `Not published` (승인·게시 후 공개) |
+| **ChatGPT 앱** | 공식 디렉터리 | **`Published` (`1.0.3` · `12/19 15:43 KST`, [#227](https://github.com/chawon/ott/issues/227) 완료)** | 공개판 `1.0.3` 실연결·조회 및 `tools/list` 무회귀 확인 완료(`b1b71a9`); 차기 `1.1.0`은 [#244](https://github.com/chawon/ott/issues/244)에서 분리 진행 | [공식 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec) |
 | **Claude** | 공식 디렉터리 + 커스텀 커넥터 | 남은 실기기 2건 확인 후 제출 예정 ([#242](https://github.com/chawon/ott/issues/242)) | `12/11` 운영 배포(`88d3bd6`) 및 `12/12` 운영 Claude 커스텀 커넥터 1시간+ 재조회 실사용 확인 완료; 남은 2건(연결 해제 후 거부 · 모바일 첫 기록 귀환) 확인 중 | 커스텀 연결은 실연결 확인 기반 안내, 공식 등재는 승인 후 표기 |
-| **Official MCP Registry** | 오픈 카탈로그 | 12월 13일 버전 `0.1.0` 게시 | `https://ottline.app/mcp` 미인증 요청 401 및 OAuth 메타데이터 200 확인 | [공개 항목](https://registry.modelcontextprotocol.io/v0.1/servers/app.ottline%2Fottline/versions/latest) |
+| **Official MCP Registry** | 오픈 카탈로그 | 12월 13일 버전 `0.1.0` 게시 (`status: active`) | `https://ottline.app/mcp` 미인증 요청 401 및 OAuth 메타데이터 200 확인 (`12/15` 외부 `mcpservers.org`·`contextdog.com` 자동 색인 확인) | [공개 항목](https://registry.modelcontextprotocol.io/v0.1/servers/app.ottline%2Fottline/versions/latest) |
 | **Glama · Smithery · PulseMCP** | 오픈 카탈로그 | [무료 등재 확인 중](https://github.com/chawon/ott/issues/243#issuecomment-7669178750) | 개별 클라이언트에서 연결 여부는 미확인 | 공개 주소를 확인한 뒤 채널별로 기록 |
 | **Perplexity · Grok · Mistral Le Chat · Raycast** | 외부 AI 클라이언트 | 미확인 | **미확인** *(클라이언트별 실제 원격 MCP 연결·조회 확인 전 지원 표기 금지)* | 확인 완료 클라이언트만 별도 기록 |
 | **Google Gemini Connected Apps** | 개발자 프리뷰 콘솔 | **소유자 계정 프리뷰 자격·콘솔 확인 대기** ([#226](https://github.com/chawon/ott/issues/226)) | `developers.google.com/connected-apps` 및 `gemini.google.com/devmode` 확인 후 테스트 범위 확정 | 미개방 구간은 `12/11` 운영 `내 공간` 질문 복사로 즉시 대응 |
@@ -227,6 +243,7 @@
 
 - **관찰 구간**:
   - **트랙 1(`내 공간` 복사) 및 공용 연결 기본 구간**: `[2026-12-11 운영 공개 시각, 공개 + 완료 28일)` KST (`88d3bd6`)
+  - **ChatGPT 공식 앱 (`1.0.3`, [#227](https://github.com/chawon/ott/issues/227))**: `[2026-12-19 15:43, 2027-01-16 15:43)` KST (`bySource=chatgpt` / `byChannel=ai_referral` 자연 유입과 별도 외부 런칭 홍보 `chatgpt_launch_*` 캠페인을 분리 집계하며, 차기 [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 출시 시 구간을 분리)
   - 디렉터리마다 실제 공개 URL 확인일부터 28일을 계산합니다. [공식 MCP Registry](https://github.com/chawon/ott/issues/243#issuecomment-7669070892)의 첫 관찰 기간은 2026년 12월 13일 17:36부터 2027년 1월 10일 17:36 직전까지(KST)입니다. `ai_directory_mcp_registry` 캠페인과 `mcp_registry` 출처를 대조합니다.
 - **공통 제외 기준**: 운영자(`EXCLUDED_ADMIN_ID`), QA 계정, 심사용 합성 데모 계정(`Demo-Main` · `Demo-Empty` · `Demo-Isolation`), 테스트 토큰/세션 제외. 프롬프트 원문, 메모 내용, 연결 코드, 내부 ID는 공개 보고 및 분석 이벤트에서 완전 제외.
 - **수집 상태 구분 원칙 (`12/09` 본부 리뷰 · `12/11` 운영 인수 반영)**: 현재 이벤트·집계 쿼리로 직접 확인 가능한 **세션 카운트·캠페인 귀환 지표**와, 별도 진입 이벤트 또는 검증된 DB 추출 쿼리가 확보되기 전까지 **`미측정`** 으로 유지할 **비율·집단 전환율·재조회율**을 명확히 분리합니다.
@@ -243,15 +260,17 @@
 
 ---
 
-## 5. 실행·추적 현황 체크리스트 (`2026-12-13` 갱신)
+## 5. 실행·추적 현황 체크리스트 (`2026-12-19` 갱신)
 
 - [x] **`12/09(수)` 마감 산출물 인계 (본 PR)**: 한·영 사용자 안내 초안, Claude 공식 제출 시트(`#242`), 공식 MCP Registry `server.json` 및 오픈 카탈로그 등록안(`#243`), 고정 UTM 규격 및 3트랙 분리 측정표(`#226`).
 - [x] **`12/09` 본부 측정 리뷰 반영**: `ai_prompt_copy` 온라인 복사 세션의 확인 가능 범위와 `내 공간` 전체 진입 활용률·연결 집단·재조회 지표의 `미측정` 경계 정렬.
 - [x] **`12/11(금)` 공용 AI 연결 운영 배포 인수 ([`88d3bd6`](https://github.com/chawon/ott/commit/88d3bd6))**: API·Web 운영 배포, `ai_first_record` 귀환 및 `ai_prompt_copy` 수집 확인, 한·영 오프라인 복사 확인([#223 인수](https://github.com/chawon/ott/issues/223#issuecomment-7620907671)).
 - [x] **`12/12(토)` 운영 Claude 1시간+ 재조회 실사용 확인** ([#242 인계](https://github.com/chawon/ott/issues/242#issuecomment-7646210914)).
-- [x] [공식 MCP Registry 게시 확인](https://github.com/chawon/ott/issues/243#issuecomment-7669070892) · 12월 13일 `0.1.0`
+- [x] [공식 MCP Registry 게시 확인](https://github.com/chawon/ott/issues/243#issuecomment-7669070892) · 12월 13일 `0.1.0` (`12/15` `mcpservers.org`·`contextdog.com` 자동 색인 확인)
+- [x] **ChatGPT 공식 앱 `1.0.3` 승인·게시 완료** (`12/19 15:43 KST`, [#227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795) · [공식 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec))
 - [ ] **남은 실행 항목**
-  1. **`#242` Claude 공식 디렉터리 제출**: 남은 실기기 2건(연결 해제 후 권한 차단 · 휴대폰 첫 기록 저장 후 재조회) 확인 및 유료 계정 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출·접수 기록.
-  2. [무료 카탈로그 #243](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)에서 Glama·Smithery·PulseMCP의 색인 여부를 점검합니다. 미등재 채널은 무료 제출이 가능할 때만 진행하고, 공개 URL과 실제 링크를 기록합니다.
-  3. **Google Gemini 개발자 프리뷰 확인**: 소유자 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 접근 확인.
-  4. **후속 추출 근거·쿼리 검증 (`#226` / `#169`)**: `내 공간` 진입 분모, `public_ai_onboardings` 기반 집단 분리, `/api/ai/timeline/logs` 실조회·재조회 추출 쿼리 대조 후 `미측정` 항목 전환 여부 확정.
+  1. **Web 공개 안내 반영 요청 (`#226`)**: `/about`, `/en/about`, `/ai/connect`에 §1-4 `1.0.3` 기준 ChatGPT 공식 디렉터리 링크 반영.
+  2. **`#242` Claude 공식 디렉터리 제출**: 남은 실기기 2건(연결 해제 후 권한 차단 · 휴대폰 첫 기록 저장 후 재조회) 확인 및 유료 계정 [`claude.ai/directory/manage`](https://claude.ai/directory/manage) 제출·접수 기록.
+  3. [무료 카탈로그 #243](https://github.com/chawon/ott/issues/243#issuecomment-7669178750)에서 Glama·Smithery·PulseMCP의 색인 여부를 점검합니다. 미등재 채널은 무료 제출이 가능할 때만 진행하고, 공개 URL과 실제 링크를 기록합니다.
+  4. **Google Gemini 개발자 프리뷰 확인**: 소유자 계정의 [`developers.google.com/connected-apps`](https://developers.google.com/connected-apps) · [`gemini.google.com/devmode`](https://gemini.google.com/devmode) 접근 확인.
+  5. **후속 추출 근거·쿼리 검증 (`#226` / `#169`)**: `내 공간` 진입 분모, `public_ai_onboardings` 기반 집단 분리, `/api/ai/timeline/logs` 실조회·재조회 추출 쿼리 대조 후 `미측정` 항목 전환 여부 확정.
