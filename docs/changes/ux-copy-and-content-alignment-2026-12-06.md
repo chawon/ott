@@ -150,6 +150,21 @@
 
 ## 출시와 복구
 
+### 12월 19일 Web 운영 확인
+
+[Web #261](https://github.com/chawon/ott/issues/261) · [PR #320](https://github.com/chawon/ott/pull/320) · [병합 커밋 `ece9f67`](https://github.com/chawon/ott/commit/ece9f6755cdcefc07f3ff5b8bea66804cf07e25d) · [Web CI](https://github.com/chawon/ott/actions/runs/50462324504) · [운영 배포](https://github.com/chawon/ott/actions/runs/50462877034)
+
+2026년 12월 19일 17시 03분 55초(KST)에 운영 버전 확인 주소에서 Web `ece9f67`을 처음 확인했다. API는 `4fdcd2c`를 유지했다. [ChatGPT용 ottline 1.0.3의 디렉터리 공개 확인](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)은 같은 날 15시 43분이었다. Web 공개 시각은 [스토어 이동 #175](https://github.com/chawon/ott/issues/175)와 [AI 연결 측정 #226](https://github.com/chawon/ott/issues/226)에 별도로 기록한다.
+
+- [서비스 소개](https://ottline.app/about#platforms)와 [영어 소개](https://ottline.app/en/about#platforms)에서 기기에 맞는 스토어와 같은 언어의 웹 홈을 함께 제공한다. Linux·ChromeOS에서는 브라우저가 설치를 지원하고 설치 요청을 받을 준비가 되면 웹 앱 설치 버튼이 나타난다. 이미 설치한 환경과 인앱 브라우저에서는 웹 진입과 전체 앱 목록을 우선한다.
+- [기획 확정안](https://github.com/chawon/ott/issues/261#issuecomment-7863246770)과 [마케팅 확인](https://github.com/chawon/ott/issues/261#issuecomment-7863301582)에 따라 여섯 번째 토스 카드를 **ChatGPT용 ottline** / **ottline for ChatGPT**로 교체했다. [한국어](https://ottline.app/ai/connect)와 [영어](https://ottline.app/en/ai/connect) 연결 안내에 기록 연결 코드를 ottline 승인 화면에 입력하도록 명시했다. ChatGPT용 ottline 1.0.3은 기본 기록만 읽으며 메모·장소·상황은 전달하지 않는다. 공용 원격 MCP 주소는 두 언어 모두 `https://ottline.app/mcp`다.
+- [격리 검증](https://github.com/chawon/ott/issues/261#issuecomment-7863439204)에서 스토어·설치 72개 시나리오와 Linux Chromium 설치 프롬프트, 독립 창을 확인했다. 운영에서는 Chromium의 기기 정보를 바꿔 한국어·영어 14가지 경우의 추천 목적지와 웹 진입 링크를 확인했다. 360px·1280px 화면에서 6개 카드, 같은 언어로 연결되는 안내, 공식 디렉터리 목적지, JSON-LD와 `llms.txt`를 대조했다. 각 운영체제의 실기기 스토어 설치는 확인하지 않았다.
+- 운영 MCP 메타데이터에서 공용 주소가 일치했고 `/chatgpt/mcp`의 읽기 도구는 기존 입력 5개를 유지했다. [다음 버전 #244](https://github.com/chawon/ott/issues/244)는 이번 배포에서 제외했다.
+
+복구가 필요하면 [이전 Web `4fdcd2c`](https://github.com/chawon/ott/actions/runs/50456006566)로 되돌리고 한·영 소개와 스토어 링크를 다시 확인한다. 이번 변경에는 데이터베이스 변경이 없다.
+
+### 기존 출시 계획과 복구 기준
+
 - **선행 변경과 적용 순서**: API·CSV 데이터 의존성이 없으므로 서비스 소개([#261](https://github.com/chawon/ott/issues/261))와 Web 문구 정비는 12월 11일 AI 인수 일정([#223](https://github.com/chawon/ott/issues/223) · [#225](https://github.com/chawon/ott/issues/225))과 조율해 검증된 `main` 전체 SHA로 운영 배포한다(`#233` 오프라인 복사 관련 안내는 해당 기능 운영 배포 이후에만 노출). 네이티브 4종(`Android`, `iPhone/iPad`, `macOS`, `Windows`)과 브라우저 확장은 각 플랫폼의 차기 스토어 릴리스에 포함해 반영하며, CSV 열·셀 값과 Windows 느낌 점수 정합성은 분리된 [#263](https://github.com/chawon/ott/issues/263)에서 별도 진행한다.
 - **기존 데이터 보존과 되돌림**: 로컬 DB·`IndexedDB`·`outbox`·연결 코드·스토어 캠페인 규격·현행 숫자형 CSV 구조를 전혀 변경하지 않으므로 기존 기록·기기 연결·스프레드시트 활용은 100% 보존된다. 회귀 발견 시 해당 플랫폼 PR 커밋만 즉시 되돌릴 수 있다.
 
