@@ -1,65 +1,44 @@
 import { z } from "zod";
 
-import { CHATGPT_BACKEND_ORIGIN } from "@/lib/chatgpt/config";
-import { publicCatalogCoverUrl } from "@/lib/publicCatalogCover";
-import { tmdbResize } from "@/lib/utils";
+import {
+  type AiTimelineLog,
+  readTimeline,
+  timelineInput,
+} from "@/lib/ai/timeline";
 
-export const timelineTitleType = z.enum(["movie", "series", "book"]);
-export const timelineStatus = z.enum(["DONE", "IN_PROGRESS", "WISHLIST"]);
+export const chatGptTimelineInput = timelineInput.extend({
+  sort: z.enum(["history"]).optional(),
+  ott: z.string().optional(),
+});
 
-// The projection also strips unknown keys from a misconfigured upstream response.
-const chatGptLogs = z.array(
-  z.object({
-    title: z.object({
-      name: z.string().min(1),
-      type: timelineTitleType,
-      year: z.number().int().nullable(),
-      posterUrl: z.string().nullable().transform((value) => {
-        const coverUrl = publicCatalogCoverUrl(value);
-        return coverUrl ? tmdbResize(coverUrl, "w185") : null;
-      }),
-    }),
-    status: timelineStatus,
-    rating: z.literal([1, 3, 5]).nullable(),
-    ott: z.string().nullable(),
-    watchedAt: z.iso.date(),
-  }),
-);
-
-export class TimelineRequestError extends Error {
-  constructor(readonly status: number) {
-    super(`ChatGPT timeline request failed with status ${status}`);
-  }
+function projectLog(log: AiTimelineLog): AiTimelineLog {
+  const { title, status, rating, ott, watchedAt, note, place, occasion } = log;
+  return {
+    title,
+    status,
+    rating,
+    ott,
+    watchedAt,
+    ...(note?.trim() ? { note } : {}),
+    ...(place ? { place } : {}),
+    ...(occasion ? { occasion } : {}),
+  };
 }
 
-export async function listLogs({
-  token,
-  limit,
-  titleType,
-  sort,
-  status,
-  ott,
-}: {
-  token: string;
-  limit: number;
-  titleType?: z.infer<typeof timelineTitleType>;
-  sort?: "history";
-  status?: z.infer<typeof timelineStatus>;
-  ott?: string;
-}) {
-  const url = new URL("/api/chatgpt/timeline/logs", CHATGPT_BACKEND_ORIGIN);
-  url.searchParams.set("limit", String(limit));
-  if (titleType) url.searchParams.set("titleType", titleType);
-  if (sort) url.searchParams.set("sort", sort);
-  if (status) url.searchParams.set("status", status);
-  if (ott) url.searchParams.set("ott", ott);
-
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!response.ok) throw new TimelineRequestError(response.status);
-
-  return chatGptLogs.parse(await response.json());
+export async function listLogs(
+  token: string,
+  input: z.infer<typeof chatGptTimelineInput>,
+  includeContext: boolean,
+) {
+  const result = await readTimeline(
+    "/api/chatgpt/timeline/v2/logs",
+    token,
+    { ...input, ott: input.ott?.trim() },
+    includeContext,
+  );
+  if (!("items" in result)) return result;
+  if (!includeContext && (input.place || input.occasion)) {
+    return { state: "context_consent_required" } as const;
+  }
+  return { state: result.state, items: result.items.map(projectLog) };
 }

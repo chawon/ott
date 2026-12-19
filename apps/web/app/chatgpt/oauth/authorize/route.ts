@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { validatedAiCallback } from "@/lib/ai/approvalBackend";
+import { authorizationRequest } from "@/lib/ai/approvalContract";
 import { CHATGPT_BACKEND_ORIGIN } from "@/lib/chatgpt/config";
 import { type ChatGptLocale, resolveChatGptLocale } from "@/lib/chatgpt/copy";
 
@@ -8,11 +10,14 @@ import { renderApprovalPage } from "./approvalPage";
 export const runtime = "nodejs";
 
 const oauthFields = [
-  "client_id", "redirect_uri", "response_type", "code_challenge",
-  "code_challenge_method", "scope", "state", "resource",
-];
-const approvalFields = [
-  "decision", "login_method", "pairing_code", "review_username", "review_password",
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "code_challenge",
+  "code_challenge_method",
+  "scope",
+  "state",
+  "resource",
 ];
 const prepareResult = z.object({
   clientName: z.string(),
@@ -46,6 +51,8 @@ function securityHeaders(redirectOrigin?: string) {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": [
       "default-src 'none'",
+      "script-src 'self'",
+      "connect-src 'self'",
       "style-src 'self'",
       "font-src 'self'",
       "img-src 'self'",
@@ -74,8 +81,14 @@ async function authorizeApi(
   locale: ChatGptLocale,
   userAgent: string | null,
 ) {
-  const url = new URL(`/oauth/chatgpt/authorize/${step}`, CHATGPT_BACKEND_ORIGIN);
-  const headers = new Headers({ Accept: "application/json", "Accept-Language": locale });
+  const url = new URL(
+    `/oauth/chatgpt/authorize/${step}`,
+    CHATGPT_BACKEND_ORIGIN,
+  );
+  const headers = new Headers({
+    Accept: "application/json",
+    "Accept-Language": locale,
+  });
   if (userAgent) headers.set("User-Agent", userAgent);
   const decision = step === "decision";
   if (!decision) url.search = params.toString();
@@ -109,7 +122,9 @@ async function preparedPage(
   }
   if (!upstream.ok) throw new Error("Could not validate authorization request");
 
-  const { clientName, reviewAvailable } = prepareResult.parse(await upstream.json());
+  const { clientName, reviewAvailable } = prepareResult.parse(
+    await upstream.json(),
+  );
   const uiLocales = input.get("ui_locales");
   if (uiLocales) params.set("ui_locales", uiLocales);
   return approvalResponse(
@@ -122,7 +137,10 @@ async function preparedPage(
 
 export async function GET(request: Request) {
   const input = new URL(request.url).searchParams;
-  const locale = resolveChatGptLocale(request.headers.get("accept-language"), input.get("ui_locales"));
+  const locale = resolveChatGptLocale(
+    request.headers.get("accept-language"),
+    input.get("ui_locales"),
+  );
   try {
     return await preparedPage(input, locale, request.headers.get("user-agent"));
   } catch {
@@ -134,22 +152,46 @@ export async function POST(request: Request) {
   const acceptLanguage = request.headers.get("accept-language");
   let locale = resolveChatGptLocale(acceptLanguage);
   try {
-    if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+    if (
+      request.headers.get("content-type")?.split(";")[0].trim() !==
+      "application/x-www-form-urlencoded"
+    ) {
       return approvalResponse(locale, { error: "invalidRequest" }, 400);
     }
     const input = new URLSearchParams(await request.text());
     locale = resolveChatGptLocale(acceptLanguage, input.get("ui_locales"));
     const userAgent = request.headers.get("user-agent");
-    const params = allowFields(input, [...oauthFields, ...approvalFields]);
-    const pairingCode = params.get("pairing_code")?.trim().toUpperCase();
-    if (pairingCode !== undefined) params.set("pairing_code", pairingCode);
+    const params = allowFields(input, [
+      ...oauthFields,
+      "decision",
+      "login_method",
+    ]);
+    const pairingCode = input.get("pairing_code")?.trim().toUpperCase();
+    if (params.get("decision") === "approve") {
+      if (params.get("login_method") === "review") {
+        for (const [name, value] of allowFields(input, [
+          "review_username",
+          "review_password",
+        ])) {
+          params.set(name, value);
+        }
+      } else if (pairingCode !== undefined) {
+        params.set("pairing_code", pairingCode);
+      }
+      if (input.get("include_context") === "true")
+        params.set("include_context", "true");
+    }
     const upstream = await authorizeApi("decision", params, locale, userAgent);
     if (upstream.status === 303) {
-      const location = upstream.headers.get("Location");
+      const authorization = authorizationRequest.parse(
+        Object.fromEntries(params),
+      );
+      const location = validatedAiCallback(
+        upstream.headers.get("Location"),
+        authorization,
+      );
       const origin = callbackOrigin(params);
-      if (!location || new URL(location).origin !== origin) {
-        throw new Error("Unexpected OAuth decision redirect");
-      }
+      if (!location) throw new Error("Unexpected OAuth decision redirect");
       const headers = securityHeaders(origin);
       headers.set("Location", location);
       return new Response(null, { status: 303, headers });
@@ -157,7 +199,10 @@ export async function POST(request: Request) {
     if (upstream.status !== 400) throw new Error("OAuth decision unavailable");
 
     const { reason, field } = decisionError.parse(await upstream.json());
-    if (reason === "invalid_review_credentials" || field === "review_credentials") {
+    if (
+      reason === "invalid_review_credentials" ||
+      field === "review_credentials"
+    ) {
       return await preparedPage(input, locale, userAgent, "invalidReviewer");
     }
     if (reason === "invalid_pairing_code" || field === "pairing_code") {

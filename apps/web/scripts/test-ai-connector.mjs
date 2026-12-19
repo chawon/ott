@@ -12,7 +12,10 @@ const backend = `http://127.0.0.1:${process.env.AI_TEST_BACKEND_PORT ?? 8080}`;
 const origin = `http://127.0.0.1:${process.env.AI_TEST_WEB_PORT ?? 3357}`;
 const resource = origin + "/mcp";
 const issuer = origin + "/ai/oauth";
+const chatGptIssuer = origin + "/chatgpt/oauth";
+const chatGptResource = origin + "/chatgpt/mcp";
 const callback = "https://connector-fixture.invalid/return";
+const chatGptCallback = backend + "/fixture/chatgpt-callback";
 const connectionCode = "OTTTEST2";
 const title = {
   id: "10000000-0000-4000-8000-000000000099", type: "movie", name: "A fixture film",
@@ -37,6 +40,8 @@ let rpcId = 0;
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, backend);
+  const chatGpt = url.pathname.startsWith("/oauth/chatgpt/");
+  const approvalPath = chatGpt ? "/oauth/chatgpt/authorize" : "/oauth/ai/authorize";
   const identity = owners.get(request.headers["x-user-id"]);
   const active = identity?.deviceId === request.headers["x-device-id"] ? identity : undefined;
   const json = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -46,8 +51,12 @@ const server = createServer(async (request, response) => {
     return Buffer.concat(chunks).toString();
   }
   function check(params) {
-    return params.get("client_id") === "fixture-client" && params.get("redirect_uri") === callback &&
-      params.get("resource") === resource && params.get("code_challenge_method") === "S256";
+    return params.get("client_id") === (chatGpt ? "fixture-chatgpt-client" : "fixture-client") &&
+      params.get("redirect_uri") === (chatGpt ? chatGptCallback : callback) && params.get("resource") === (chatGpt ? chatGptResource : resource) &&
+      params.get("code_challenge_method") === "S256";
+  }
+  if (url.pathname === "/fixture/chatgpt-callback") {
+    return response.writeHead(200, { "content-type": "text/html" }).end("<title>Fixture ChatGPT callback</title>");
   }
   if (url.pathname === "/oauth/ai/.well-known/oauth-authorization-server") {
     return json(200, {
@@ -56,14 +65,15 @@ const server = createServer(async (request, response) => {
       code_challenge_methods_supported: ["S256"],
     });
   }
-  if (url.pathname === "/oauth/ai/authorize/prepare") {
+  if (url.pathname === approvalPath + "/prepare") {
     if (!check(url.searchParams)) return json(400, { error: "invalid_request" });
     if (request.headers["x-user-id"] && !active) return json(401, { error: "invalid_device" });
-    return json(200, { clientName: "Fixture AI", scopes: ["timeline.read"],
+    return json(200, { clientName: chatGpt ? "Fixture ChatGPT" : "Fixture AI", scopes: ["timeline.read"],
+      ...(chatGpt ? { reviewAvailable: true } : {}),
       browser: active ? { status: "active", recordCount: records.get(active.userId)?.length ?? 0 } : { status: "unavailable" },
     });
   }
-  if (url.pathname === "/oauth/ai/onboarding") {
+  if (url.pathname === (chatGpt ? approvalPath + "/onboarding" : "/oauth/ai/onboarding")) {
     const input = JSON.parse(await body());
     if (!check(new URLSearchParams(input.authorization))) return json(400, { error: "invalid_request" });
     const key = request.headers["idempotency-key"];
@@ -82,16 +92,20 @@ const server = createServer(async (request, response) => {
     }
     return json(200, account);
   }
-  if (url.pathname === "/oauth/ai/authorize/decision") {
+  if (url.pathname === approvalPath + "/decision") {
     const params = new URLSearchParams(await body());
     if (!check(params)) return json(400, { error: "invalid_request" });
-    const target = new URL(callback);
+    const target = new URL(chatGpt ? chatGptCallback : callback);
     target.searchParams.set("state", params.get("state"));
     ++decisionCount;
     if (params.get("decision") === "deny") target.searchParams.set("error", "access_denied");
     else {
-      const account = params.get("login_method") === "browser" ? active :
-        params.get("pairing_code") === connectionCode ? existing : undefined;
+      const method = params.get("login_method");
+      if (method === "review" && (!chatGpt || params.get("review_username") !== "fixture-reviewer" || params.get("review_password") !== "fixture-password")) {
+        return json(400, { error: "invalid_request", reason: "invalid_review_credentials", field: "review_credentials" });
+      }
+      const account = method === "browser" ? active
+        : method === "review" || params.get("pairing_code") === connectionCode ? existing : undefined;
       if (!account) return json(400, { error: "invalid_request", reason: "invalid_pairing_code", field: "pairing_code" });
       const code = randomUUID();
       codes.set(code, { userId: account.userId, context: params.get("include_context") === "true" });
@@ -144,10 +158,10 @@ const server = createServer(async (request, response) => {
   return json(200, {});
 });
 
-function authorizeUrl(locale, state = "fixture-state") {
-  return issuer + "/authorize?" + new URLSearchParams({
-    client_id: "fixture-client", redirect_uri: callback, response_type: "code", code_challenge_method: "S256",
-    code_challenge: "a".repeat(43), resource, state, ui_locales: locale,
+function authorizeUrl(locale, state = "fixture-state", chatGpt = false) {
+  return (chatGpt ? chatGptIssuer : issuer) + "/authorize?" + new URLSearchParams({
+    client_id: chatGpt ? "fixture-chatgpt-client" : "fixture-client", redirect_uri: chatGpt ? chatGptCallback : callback, response_type: "code", code_challenge_method: "S256",
+    code_challenge: "a".repeat(43), resource: chatGpt ? chatGptResource : resource, state, ui_locales: locale,
   });
 }
 
@@ -160,10 +174,10 @@ async function until(work) {
   throw new Error("Timed out awaiting fixture state");
 }
 
-async function rpc(token, lang, method, params) {
-  const response = await fetch(resource, {
+async function rpc(token, lang, method, params, endpoint = resource) {
+  const response = await fetch(endpoint, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "accept-language": lang, accept: "application/json, text/event-stream", "content-type": "application/json" },
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "accept-language": lang, accept: "application/json, text/event-stream", "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
   });
   assert.equal(response.status, 200);
@@ -195,6 +209,7 @@ async function browserProfile(browser, lang) {
   });
   await context.route("**/*", (route) => {
     if (route.request().url().startsWith(callback)) return route.fulfill({ contentType: "text/html", body: "<title>Fixture callback</title>" });
+    if (route.request().url().startsWith(chatGptCallback)) return route.continue();
     if (new URL(route.request().url()).origin === origin) return route.continue();
     return route.abort();
   });
@@ -243,6 +258,12 @@ async function mountWidget(page, lang, html) {
       if (method === "ui/open-link") {
         document.body.dataset.widgetOpened = params.url;
         iframe.contentWindow.postMessage({ jsonrpc: "2.0", id, result: {} }, "*");
+      }
+      if (method === "tools/call") {
+        document.body.dataset.widgetToolArgs = JSON.stringify(params.arguments);
+        iframe.contentWindow.postMessage({
+          jsonrpc: "2.0", id, result: { structuredContent: { state: "no_matches", recentLogs: [] } },
+        }, "*");
       }
     });
     iframe.srcdoc = html;
@@ -418,13 +439,102 @@ async function driveLocalSync(browser) {
   }
 }
 
+async function driveChatGpt(browser, lang) {
+  const ko = lang === "ko";
+  const context = await browserProfile(browser, lang);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const open = (state) => page.goto(authorizeUrl(lang, state, true));
+  const approve = async (button, state) => {
+    await button.press("Enter");
+    await page.waitForURL(`${chatGptCallback}**`);
+    const target = new URL(page.url());
+    assert.equal(target.searchParams.get("state"), state);
+    return codes.get(target.searchParams.get("code"));
+  };
+
+  try {
+    await open("chatgpt-start");
+    assert.equal(await page.locator("html").getAttribute("lang"), lang);
+    const consent = page.getByRole("checkbox");
+    const reviewer = page.locator("details").filter({ hasText: ko ? "앱 심사자 전용 로그인" : "Reviewer sign-in (app review only)" });
+    await consent.waitFor();
+    assert.equal(await consent.isChecked(), false);
+    assert.equal(await reviewer.evaluate((section) => section.open), false);
+    const begin = page.getByRole("button", { name: ko ? "새 타임라인 만들고 바로 연결하기" : "Start a new timeline and connect" });
+    await begin.waitFor();
+    const original = onboarded.size;
+    const fresh = await approve(begin, "chatgpt-start");
+    assert.equal(fresh.context, false);
+    assert.equal(records.get(fresh.userId), undefined);
+    assert.equal(onboarded.size, original + 1);
+
+    await open("chatgpt-browser");
+    const current = page.getByRole("button", { name: ko ? "이 브라우저의 내 타임라인 바로 연결하기" : "Connect my timeline from this browser" });
+    await consent.check();
+    assert.deepEqual(await approve(current, "chatgpt-browser"), { userId: fresh.userId, context: true });
+    assert.equal(onboarded.size, original + 1);
+
+    await open("chatgpt-code");
+    assert.equal(await consent.isChecked(), false);
+    await page.locator("details").first().locator("summary").press("Enter");
+    await page.getByLabel(ko ? "기록 연결 코드" : "Record connection code").fill("  otttest2  ");
+    assert.deepEqual(await approve(page.getByRole("button", { name: ko ? "코드로 연결하기" : "Connect with a code" }), "chatgpt-code"),
+      { userId: existing.userId, context: false });
+
+    await open("chatgpt-review");
+    await reviewer.locator("summary").press("Enter");
+    const reviewUser = page.getByLabel(ko ? "심사자 아이디" : "Reviewer username");
+    const reviewPassword = page.getByLabel(ko ? "심사자 비밀번호" : "Reviewer password");
+    const reviewButton = page.getByRole("button", { name: ko ? "심사자 계정으로 연결하기" : "Connect as a reviewer" });
+    await reviewUser.fill("fixture-reviewer");
+    await reviewPassword.fill("wrong");
+    await reviewButton.click();
+    await page.locator("#input-error").waitFor();
+    assert.equal(await reviewer.evaluate((section) => section.open), true);
+    assert.equal(await reviewPassword.inputValue(), "");
+    assert.equal(await consent.isChecked(), false);
+    await consent.check();
+    await reviewUser.fill("fixture-reviewer");
+    await reviewPassword.fill("fixture-password");
+    assert.deepEqual(await approve(reviewButton, "chatgpt-review"), { userId: existing.userId, context: true });
+
+    const uri = "ui://ottline/chatgpt.html";
+    const widget = await rpc(undefined, lang, "resources/read", { uri }, chatGptResource);
+    const frame = await mountWidget(page, lang, widget.contents[0].text);
+    const prefix = ko ? "" : "/en";
+    const firstRecordUrl = origin + prefix + "/ai/first-record?utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_first_record";
+    await renderWidgetResult(page, { structuredContent: { state: "empty_timeline", recentLogs: [], firstRecordUrl } });
+    const link = frame.getByRole("link", { name: ko ? "첫 기록 남기러 가기" : "Leave your first record" });
+    assert.equal(await link.getAttribute("href"), firstRecordUrl);
+    await link.press("Enter");
+    assert.equal(await until(() => page.locator("body").getAttribute("data-widget-opened")), firstRecordUrl);
+    for (const [type, label] of [["movie", ko ? "영화" : "Movies"], ["series", ko ? "시리즈" : "Series"], ["book", ko ? "책" : "Books"]]) {
+      const filter = frame.getByRole("button", { name: label, exact: true });
+      await filter.press("Enter");
+      await until(async () => JSON.parse(await page.locator("body").getAttribute("data-widget-tool-args"))?.type === type);
+      assert.equal(await link.isVisible(), false);
+    }
+    await renderWidgetResult(page, { isError: true, structuredContent: { state: "context_consent_required", recentLogs: [] } });
+    await frame.getByText(ko ? /추가 동의/ : /additional consent/).waitFor();
+    assert.equal(await link.isVisible(), false);
+    assert.deepEqual(errors, []);
+    console.log(`PASS ChatGPT ${lang}: native approvals, optional consent, reviewer error recovery and installed widget filters and return link`);
+  } finally {
+    await context.close();
+  }
+}
+
 await new Promise((resolve, reject) => {
   server.once("error", reject);
   server.listen(Number(new URL(backend).port), "127.0.0.1", resolve);
 });
 const web = spawn(process.execPath, ["../../node_modules/next/dist/bin/next", "start", "--port", new URL(origin).port], {
   cwd: webRoot,
-  env: { ...process.env, BACKEND_URL: backend, PUBLIC_AI_ORIGIN: origin, NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, BACKEND_URL: backend, PUBLIC_AI_ORIGIN: origin,
+    CHATGPT_PUBLIC_ORIGIN: origin, CHATGPT_OAUTH_ISSUER: chatGptIssuer,
+    CHATGPT_RESOURCE_SERVER_URL: chatGptResource, NEXT_TELEMETRY_DISABLED: "1" },
   stdio: "inherit",
 });
 let browser;
@@ -438,6 +548,7 @@ try {
   for (const lang of ["ko", "en"]) await driveFirstRecord(browser, lang);
   await driveExistingOptions(browser);
   await driveLocalSync(browser);
+  for (const lang of ["ko", "en"]) await driveChatGpt(browser, lang);
   assert.ok(decisionCount >= 6);
 } finally {
   await browser?.close();

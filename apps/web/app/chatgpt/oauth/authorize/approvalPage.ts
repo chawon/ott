@@ -1,9 +1,14 @@
+import { approvalCopy } from "@/lib/ai/approvalCopy";
 import { type ChatGptLocale, getChatGptCopy } from "@/lib/chatgpt/copy";
 
 type InputError = "codeRequired" | "invalidCode" | "invalidReviewer";
-
 type ApprovalPage =
-  | { params: URLSearchParams; clientName: string; reviewAvailable: boolean; error?: InputError }
+  | {
+      params: URLSearchParams;
+      clientName: string;
+      reviewAvailable: boolean;
+      error?: InputError;
+    }
   | { error: "invalidRequest" | "unavailable" };
 
 function escapeHtml(value: string) {
@@ -17,43 +22,85 @@ function escapeHtml(value: string) {
 
 export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
   const { approval: copy, page: guidance } = getChatGptCopy(locale);
-  const title = escapeHtml("params" in page
-    ? copy.title.replace("{app}", () => page.clientName.trim() || copy.unnamedClient)
-    : copy.requestTitle);
+  const browser = approvalCopy[locale];
+  const prepared = "params" in page;
+  const title = escapeHtml(
+    prepared
+      ? copy.title.replace(
+          "{app}",
+          () => page.clientName.trim() || copy.unnamedClient,
+        )
+      : copy.requestTitle,
+  );
   const error = page.error ? copy[page.error] : null;
-  const errorText = error ? `<p id="input-error" class="approval-error" role="alert">${error}</p>` : "";
+  const errorText = error
+    ? `<p id="input-error" class="approval-error" role="alert">${error}</p>`
+    : "";
   const action = "/chatgpt/oauth/authorize";
-  let content = `<p role="alert">${error}</p><p><a href="/chatgpt">${copy.helpLink}</a></p>`;
+  let content = `<section class="approval-header surface">${errorText}<p><a href="/chatgpt">${copy.helpLink}</a></p></section>`;
 
-  if ("params" in page) {
-    const hidden = Array.from(page.params, ([name, value]) => (
-      `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`
-    )).join("");
+  if (prepared) {
+    const hidden = Array.from(
+      page.params,
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    ).join("");
+    const contextInput =
+      '<input type="hidden" name="include_context" value="true" disabled>';
     const reviewError = page.error === "invalidReviewer";
     const codeError = Boolean(page.error) && !reviewError;
-    const reviewInvalid = reviewError ? ' aria-invalid="true" aria-describedby="input-error"' : "";
+    const reviewInvalid = reviewError
+      ? ' aria-invalid="true" aria-describedby="input-error"'
+      : "";
 
     content = `
-      <form class="approval-form surface" action="${action}" method="post">
-        ${hidden}
-        <input type="hidden" name="login_method" value="code">
-        <label for="pairing-code">${copy.codeLabel}
-          <input id="pairing-code" name="pairing_code" type="password" autocomplete="off"
-            autocapitalize="off" spellcheck="false" aria-describedby="code-help${codeError ? " input-error" : ""}"
-            ${codeError ? 'aria-invalid="true" autofocus' : ""} required>
+      <section class="approval-scope surface" aria-labelledby="approval-access">
+        <h2 id="approval-access">${guidance.accessTitle}</h2>
+        <ul>${guidance.accessItems.map((item) => `<li>${item}</li>`).join("")}</ul>
+        <label class="approval-consent" id="context-choice" hidden>
+          <input id="include-context" type="checkbox" autocomplete="off">
+          ${browser.context}
         </label>
-        <p id="code-help">${copy.codeHint}</p>
-        ${codeError ? errorText : ""}
-        <div class="approval-actions">
-          <button class="button approval-confirm" type="submit" name="decision" value="approve">${copy.connect}</button>
-          <button class="button" type="submit" name="decision" value="deny" formnovalidate>${copy.deny}</button>
-        </div>
-      </form>
-      ${page.reviewAvailable ? `
+        <p>${guidance.cards.disconnectBody}</p>
+      </section>
+
+      <div class="approval-options surface">
+        <section class="approval-browser" id="browser-approval" hidden>
+          <p id="browser-summary" role="status"></p>
+          <button class="button" type="button" id="connect-browser" hidden></button>
+          <p class="approval-error" id="browser-error" role="alert" tabindex="-1" hidden></p>
+        </section>
+
+        <details class="approval-review"${codeError ? " open" : ""}>
+          <summary>${browser.codeOption}</summary>
+          <form id="code-approval" class="approval-form" action="${action}" method="post">
+            ${hidden}
+            ${contextInput}
+            <input type="hidden" name="login_method" value="code">
+            <label for="pairing-code">${copy.codeLabel}
+              <input id="pairing-code" name="pairing_code" type="password" autocomplete="off"
+                autocapitalize="off" spellcheck="false" aria-describedby="code-help${codeError ? " input-error" : ""}"
+                ${codeError ? 'aria-invalid="true" autofocus' : ""} required>
+            </label>
+            <p id="code-help">${copy.codeHint}</p>
+            ${codeError ? errorText : ""}
+            <button class="button" type="submit" name="decision" value="approve">${browser.codeAction}</button>
+          </form>
+        </details>
+
+        <form action="${action}" method="post">
+          ${hidden}
+          <button class="button" type="submit" name="decision" value="deny">${copy.deny}</button>
+        </form>
+      </div>
+      ${
+        page.reviewAvailable
+          ? `
         <details class="approval-review surface"${reviewError ? " open" : ""}>
           <summary>${copy.reviewLabel}</summary>
           <form class="approval-form" action="${action}" method="post">
             ${hidden}
+            ${contextInput}
             <input type="hidden" name="login_method" value="review">
             <label for="review-username">${copy.reviewUser}
               <input id="review-username" name="review_username" autocomplete="username"
@@ -64,11 +111,11 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
                 autocomplete="current-password"${reviewInvalid} required>
             </label>
             ${reviewError ? errorText : ""}
-            <div class="approval-actions">
-              <button class="button approval-confirm" type="submit" name="decision" value="approve">${copy.reviewConnect}</button>
-            </div>
+            <button class="button" type="submit" name="decision" value="approve">${copy.reviewConnect}</button>
           </form>
-        </details>` : ""}`;
+        </details>`
+          : ""
+      }`;
   }
 
   return `<!doctype html>
@@ -78,6 +125,7 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="stylesheet" href="/chatgpt-v2.css">
+    ${prepared ? '<script type="module" src="/chatgpt-approval.js"></script>' : ""}
     <title>${title} · ottline</title>
   </head>
   <body>
@@ -85,13 +133,6 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
       <header class="approval-header surface">
         <p class="brand-label">ottline</p>
         <h1>${title}</h1>
-        ${"params" in page ? `
-          <p>${copy.lead}</p>
-          <section class="approval-scope surface">
-            <h2>${guidance.accessTitle}</h2>
-            <ul>${guidance.accessItems.map((item) => `<li>${item}</li>`).join("")}</ul>
-            <p>${guidance.cards.disconnectBody}</p>
-          </section>` : ""}
       </header>
       ${content}
     </main>

@@ -29,6 +29,7 @@ apps/web/dist/
 apps/web/next-env.d.ts
 apps/web/public/offline/account-app.js
 apps/web/public/offline/account-app.css
+apps/web/public/chatgpt-approval.js
 apps/web/public/offline/revision.js
 apps/.playwright-browsers/
 deploy/.gemini/

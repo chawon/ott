@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/build-offline-account.mjs",
+    "predev": "node scripts/build-offline-account.mjs && node scripts/build-chatgpt-approval.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/build-offline-account.mjs",
+    "prebuild": "node scripts/build-offline-account.mjs && node scripts/build-chatgpt-approval.mjs",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "test:typescript-toolchain": "node scripts/verify-typescript-toolchain.mjs",

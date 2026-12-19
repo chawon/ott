@@ -24,6 +24,7 @@ export type ChatGptAccessTokenPayload = SignedPayload & {
   did: string;
   scp: string[];
   sub: string;
+  ctx?: boolean;
 };
 
 function base64UrlEncode(value: string | Buffer) {

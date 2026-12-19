@@ -65,6 +65,8 @@ const privateFields = {
 };
 const requests = [];
 const activeTokens = new Set();
+const contextTokens = new Set();
+const approvalDecisions = [];
 const callback = "https://client.example/callback?fixture=1";
 const chatGptCallback = "https://chatgpt.com/connector/oauth/runtime-fixture";
 const chatGptClient = "synthetic-chatgpt-client";
@@ -105,10 +107,17 @@ const backend = createServer(async (request, response) => {
     }
     if (step === "prepare" && request.method === "GET") {
       assert.deepEqual(Object.fromEntries(params), registeredParams);
-      return json(200, { clientName: registeredClientName, scopes: ["timeline.read"], reviewAvailable });
+      const browser = request.headers["x-user-id"] === userId && request.headers["x-device-id"] === deviceId
+        ? { status: "active", recordCount: 3 } : { status: "unavailable" };
+      return json(200, { clientName: registeredClientName, scopes: ["timeline.read"], reviewAvailable, browser });
     }
     assert.equal(request.method, "POST");
     assert.match(request.headers["content-type"], /^application\/x-www-form-urlencoded/);
+    approvalDecisions.push({
+      method: params.get("login_method"),
+      context: params.get("include_context"),
+      requested: params.get("decision"),
+    });
     const target = new URL(registeredParams.redirect_uri);
     if (params.get("decision") === "deny") {
       target.searchParams.set("error", "access_denied");
@@ -127,7 +136,7 @@ const backend = createServer(async (request, response) => {
     return;
   }
   requests.push({ method: request.method, url, headers: request.headers });
-  if (request.method !== "GET" || url.pathname !== "/api/chatgpt/timeline/logs") {
+  if (request.method !== "GET" || url.pathname !== "/api/chatgpt/timeline/v2/logs") {
     response.writeHead(404).end();
     return;
   }
@@ -152,18 +161,31 @@ const backend = createServer(async (request, response) => {
   const type = searchParams.get("titleType");
   const status = searchParams.get("status");
   const ott = searchParams.get("ott");
+  const place = searchParams.get("place");
+  const occasion = searchParams.get("occasion");
+  const context = contextTokens.has(token);
+  if ((place || occasion) && !context && fixtureMode !== "ignores_context_consent") {
+    response.writeHead(403, { "content-type": "application/json" })
+      .end('{"error":"context_consent_required"}');
+    return;
+  }
   const records = summaries.flatMap((log, index) => {
     if ((type && log.title.type !== type) || (status && log.status !== status) || (ott && log.ott !== ott)) {
       return [];
     }
+    const details = index === 0 ? { note: "Synthetic note", place: "THEATER", occasion: "FAMILY" } : {};
+    if (context && ((place && place !== details.place) || (occasion && occasion !== details.occasion))) return [];
     return [{
       ...log,
       ...privateFields,
+      ...(context ? { note: null, place: null, occasion: null, ...details } : {}),
       title: { ...log.title, posterUrl: rawCovers[index], id: "private-title-id" },
     }];
   }).slice(0, Number(searchParams.get("limit")));
+  const items = fixtureMode === "empty" ? [] : records;
+  const emptyReason = items.length ? null : type || status || ott || place || occasion ? "no_matches" : "empty_timeline";
   response.writeHead(200, { "content-type": "application/json" });
-  response.end(JSON.stringify(fixtureMode === "empty" ? [] : records));
+  response.end(JSON.stringify({ items, emptyReason }));
 });
 
 function accessToken(overrides = {}) {
@@ -219,6 +241,7 @@ function assertReconnect(result, error) {
     authRequired: true,
     scopes: ["timeline.read"],
     mode: "signed_out",
+    state: error,
   });
   const challenge = result._meta["mcp/www_authenticate"][0];
   assert.ok(challenge.includes(`resource_metadata="${baseUrl.origin}/.well-known/oauth-protected-resource/chatgpt/mcp"`));
@@ -247,7 +270,7 @@ async function verifyApproval() {
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     const policy = response.headers.get("content-security-policy").split("; ");
-    for (const directive of ["default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) {
+    for (const directive of ["default-src 'none'", "script-src 'self'", "connect-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"]) {
       assert.ok(policy.includes(directive));
     }
     return { html: await response.text(), headers: response.headers };
@@ -256,7 +279,9 @@ async function verifyApproval() {
   assert.match(english, /<html lang="en">/);
   assert.match(english, /<h1>Connect your timeline to ChatGPT\?<\/h1>/);
   assert.match(english, /Record connection code/);
-  assert.match(english, /Notes, places, and occasions stay in ottline/);
+  assert.match(english, /Notes, places, and occasions are shared only if you opt in/);
+  assert.match(english, /id="include-context" type="checkbox" autocomplete="off">/);
+  assert.match(english, /<script type="module" src="\/chatgpt-approval.js"/);
   assert.match(english, /Connected devices in My space/);
   assert.match(english, /<details class="approval-review surface">/);
   assert.match(english, /qa&amp;connect/);
@@ -285,9 +310,9 @@ async function verifyApproval() {
 
   for (const [fields, key, value] of [
     [{ decision: "approve", pairing_code: acceptedPairingCode }, "code", "fixture-code"],
-    [{ decision: "approve", pairing_code: acceptedPairingCode.toLowerCase() }, "code", "fixture-code"],
-    [{ decision: "approve", login_method: "review", review_username: "reviewer-fixture", review_password: "reviewer-only" }, "code", "fixture-code"],
-    [{ decision: "deny" }, "error", "access_denied"],
+    [{ decision: "approve", pairing_code: acceptedPairingCode.toLowerCase(), include_context: "true" }, "code", "fixture-code"],
+    [{ decision: "approve", login_method: "review", review_username: "reviewer-fixture", review_password: "reviewer-only", include_context: "true" }, "code", "fixture-code"],
+    [{ decision: "deny", include_context: "true" }, "error", "access_denied"],
   ]) {
     const { headers: redirect } = await send(fields, { method: "POST", status: 303 });
     const location = new URL(redirect.get("location"));
@@ -295,7 +320,19 @@ async function verifyApproval() {
     assert.equal(location.searchParams.get(key), value);
     assert.equal(location.searchParams.get("state"), oauthParams.state);
     assert.equal(location.searchParams.get("fixture"), "1");
+    assert.equal(approvalDecisions.at(-1).context, fields.decision === "approve" ? fields.include_context ?? null : null);
   }
+
+  const bridge = new URL("/chatgpt/oauth/authorize/bridge", baseUrl);
+  const browserApproval = (origin) => fetch(bridge, {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ operation: "prepare", authorization: oauthParams, identity: { userId, deviceId } }),
+  });
+  assert.equal((await browserApproval("https://client.example")).status, 403);
+  const prepared = await browserApproval(baseUrl.origin);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await prepared.json()).browser, { status: "active", recordCount: 3 });
 
   const { html: invalid, headers: invalidHeaders } = await send({
     redirect_uri: "https://unknown.invalid/callback",
@@ -329,7 +366,8 @@ async function verifyApproval() {
   }
   reviewAvailable = false;
   const { html: codesOnly } = await send({});
-  assert.doesNotMatch(codesOnly, /<details|review_password/);
+  assert.doesNotMatch(codesOnly, /review_password|app review only|앱 심사자 전용 로그인/);
+  assert.match(codesOnly, /id="code-approval"/);
 
   registeredClientName = 'Watch Club <Books> & "Film" $&';
   const escapedName = "Watch Club &lt;Books&gt; &amp; &quot;Film&quot; $&amp;";
@@ -361,10 +399,13 @@ await new Promise((resolve, reject) => {
 });
 try {
   await verifyApproval();
+  const metadata = await (await fetch(new URL("/.well-known/oauth-authorization-server/chatgpt/oauth", baseUrl))).json();
+  assert.deepEqual(metadata.grant_types_supported, ["authorization_code", "refresh_token"]);
   for (const requestedVersion of ["2025-06-18", "2025-11-25"]) {
     protocolVersion = undefined;
     requests.length = 0;
     activeTokens.clear();
+    contextTokens.clear();
     fixtureMode = "normal";
     const initialized = await rpc("initialize", {
       protocolVersion: requestedVersion,
@@ -386,8 +427,9 @@ try {
     ]);
     assert.equal(tool.inputSchema.properties.limit.maximum, 50);
     assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), [
-      "limit", "ott", "sort", "status", "type",
+      "limit", "occasion", "ott", "place", "sort", "status", "type",
     ]);
+    assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool._meta.ui.resourceUri, "ui://ottline/chatgpt.html");
 
     const resources = (await rpc("resources/list", {})).result?.resources;
@@ -478,6 +520,7 @@ try {
     assert.equal(loaded.result.isError, undefined);
     assert.deepEqual(loaded.result.structuredContent, {
       mode: "oauth",
+      state: "loaded",
       recentLogs: summaries,
     });
     assert.deepEqual(loaded.result.content[0].text.split("\n"), [
@@ -509,6 +552,7 @@ try {
       );
       assert.deepEqual(filtered.result.structuredContent, {
         mode: "oauth",
+        state: "loaded",
         recentLogs: [summary],
       });
       assert.match(
@@ -538,11 +582,43 @@ try {
     }
     assert.equal(requests.length, beforePrivateSearch, "Unsupported filters never reach the backend");
     for (const request of requests) {
-      assert.equal(request.url.pathname, "/api/chatgpt/timeline/logs");
+      assert.equal(request.url.pathname, "/api/chatgpt/timeline/v2/logs");
       assert.equal(request.headers["x-user-id"], undefined);
       assert.equal(request.headers["x-device-id"], undefined);
       assert.ok(request.headers.authorization === `Bearer ${token}`, "API receives the original Bearer");
     }
+
+    const locationFilter = { place: "THEATER", occasion: "FAMILY" };
+    for (const locale of ["ko", "en"]) {
+      const refused = (await rpc("tools/call", { name: tool.name, arguments: locationFilter }, token, locale)).result;
+      assert.equal(refused.isError, true);
+      assert.equal(refused.structuredContent.state, "context_consent_required");
+      assert.deepEqual(refused.structuredContent.recentLogs, []);
+      assert.equal(refused.structuredContent.firstRecordUrl, undefined);
+      assert.equal(refused._meta?.["mcp/www_authenticate"], undefined);
+      assert.match(refused.content[0].text, locale === "ko" ? /추가 동의/ : /additional consent/);
+    }
+    fixtureMode = "ignores_context_consent";
+    const ignored = (await rpc("tools/call", { name: tool.name, arguments: locationFilter }, token)).result;
+    assert.equal(ignored.structuredContent.state, "context_consent_required");
+    assert.deepEqual(ignored.structuredContent.recentLogs, []);
+    fixtureMode = "normal";
+
+    const selected = accessToken({ ctx: true });
+    activeTokens.add(selected);
+    contextTokens.add(selected);
+    const filteredContext = (await rpc("tools/call", { name: tool.name, arguments: { ...locationFilter, limit: 1 } }, selected)).result;
+    assert.equal(filteredContext.structuredContent.state, "loaded");
+    assert.deepEqual(filteredContext.structuredContent.recentLogs, [
+      { ...summaries[0], note: "Synthetic note", place: "THEATER", occasion: "FAMILY" },
+    ]);
+    assert.match(filteredContext.content[0].text, /Theater.*Family.*Synthetic note/i);
+    assert.deepEqual(Object.fromEntries(requests.at(-1).url.searchParams), { limit: "1", ...locationFilter });
+    const unfilled = (await rpc("tools/call", { name: tool.name, arguments: { type: "book" } }, selected)).result;
+    assert.deepEqual(unfilled.structuredContent.recentLogs, [summaries[1]]);
+    const noMatches = (await rpc("tools/call", { name: tool.name, arguments: { place: "OFFICE" } }, selected)).result;
+    assert.deepEqual(noMatches.structuredContent, { mode: "oauth", state: "no_matches", recentLogs: [] });
+    assert.match(noMatches.content[0].text, /No records match these filters/);
 
     fixtureMode = "empty";
     const empty = await rpc(
@@ -552,18 +628,21 @@ try {
     );
     assert.deepEqual(empty.result.structuredContent, {
       mode: "oauth",
+      state: "empty_timeline",
       recentLogs: [],
+      firstRecordUrl: `${baseUrl.origin}/en/ai/first-record?utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_first_record`,
     });
-    assert.equal(empty.result.content[0].text, "No recent records found.");
+    assert.match(empty.result.content[0].text, /Leave your first record/);
     const emptyKorean = await rpc("tools/call", {
-      name: tool.name, arguments: {},
+      name: tool.name, arguments: { sort: "history", limit: 1 },
     }, token, "ko");
-    assert.equal(emptyKorean.result.content[0].text, "표시할 최근 기록이 없어요.");
+    assert.match(emptyKorean.result.content[0].text, /첫 기록 남기러 가기/);
+    assert.equal(new URL(emptyKorean.result.structuredContent.firstRecordUrl).pathname, "/ai/first-record");
 
     activeTokens.delete(token);
     const revoked = await rpc("tools/call", { name: tool.name, arguments: {} }, token);
     assertReconnect(revoked.result, "invalid_token");
-    assert.equal(requests.at(-1).url.pathname, "/api/chatgpt/timeline/logs");
+    assert.equal(requests.at(-1).url.pathname, "/api/chatgpt/timeline/v2/logs");
     activeTokens.add(token);
     fixtureMode = "insufficient_scope";
     const forbidden = await rpc("tools/call", { name: tool.name, arguments: {} }, token);
@@ -578,12 +657,13 @@ try {
     assert.equal(unavailable.result.isError, true);
     assert.deepEqual(unavailable.result.structuredContent, {
       mode: "oauth",
+      state: "unavailable",
       recentLogs: [],
     });
     assert.equal(unavailable.result.structuredContent.authRequired, undefined);
     assert.ok(!JSON.stringify(unavailable.result).includes("backend-private-error-marker"));
     console.log(
-      `PASS: MCP ${protocolVersion} read-only tool and resource, KO/EN movie/book/series and empty results, private fields and filter rejection, original Bearer, revoked connection and backend errors`,
+      `PASS: MCP ${protocolVersion} read-only tool and resource, original and new inputs, optional context, localized empty and error states, original Bearer and revoked connection`,
     );
   }
 } finally {
