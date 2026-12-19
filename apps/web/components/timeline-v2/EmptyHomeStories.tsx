@@ -84,7 +84,7 @@ export default function EmptyHomeStories({
       try {
         if ((await readRecordState()) !== "empty" || signal.aborted) return;
         const items = await api<TitleSearchItem[]>(
-          `/titles/popular?limit=${ACTIVATION_LIMIT * 2}`,
+          `/titles/popular?limit=${ACTIVATION_LIMIT * 2}&includeLatestSeason=true`,
           { signal },
         );
         if (!signal.aborted)
