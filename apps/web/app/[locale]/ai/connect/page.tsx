@@ -1,21 +1,87 @@
+import { ExternalLink } from "lucide-react";
+import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { getLocale } from "next-intl/server";
-
+import { getTranslations } from "next-intl/server";
+import { Link } from "@/i18n/routing";
 import { AI_RESOURCE, aiOrigin } from "@/lib/ai/paths";
+import {
+  CHATGPT_DIRECTORY_URL,
+  localizedAlternates,
+  localizedOpenGraph,
+} from "@/lib/seo";
+
+const pathname = "/ai/connect";
+const card = "space-y-4 rounded-lg border border-border bg-card p-4 sm:p-6";
+const action =
+  "inline-flex min-h-12 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-brand-navy hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-foreground";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "AiConnect" });
+  const title = t("title");
+  const description = t("description");
+  return {
+    title,
+    description,
+    alternates: localizedAlternates(locale, pathname),
+    openGraph: localizedOpenGraph(
+      locale,
+      pathname,
+      `${title} | ottline`,
+      description,
+    ),
+  };
+}
 
 export default async function AiConnectPage() {
-  const ko = (await getLocale()) === "ko";
+  const t = await getTranslations("AiConnect");
   const endpoint = aiOrigin(await headers()) + AI_RESOURCE;
   return (
-    <section className="mx-auto grid max-w-xl gap-5 rounded-lg border border-border bg-card p-6">
-      <h1 className="text-2xl font-semibold">{ko ? "AI와 내 타임라인 연결하기" : "Use your timeline with AI"}</h1>
-      <p>{ko
-        ? "사용 중인 AI에서 원격 연결을 추가할 수 있다면 아래 주소를 입력하고, 어떤 기록을 읽을지 골라 주세요."
-        : "If your AI supports remote connections, add the address below and choose what it may read."}</p>
-      <code className="select-all rounded-lg border border-border p-3 [overflow-wrap:anywhere]">{endpoint}</code>
-      <p className="text-muted-foreground">{ko
-        ? "기록은 ottline에서 직접 남길 수 있어요. AI 연결은 내 공간의 기기 목록에서 해제할 수 있어요."
-        : "Open ottline to save a record or disconnect the AI in My space."}</p>
-    </section>
+    <div className="v2-secondary-page space-y-6 py-10 text-foreground">
+      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <section aria-labelledby="chatgpt-connection" className={card}>
+        <h2 id="chatgpt-connection" className="text-lg font-semibold">
+          {t("chatgptTitle")}
+        </h2>
+        <div className="max-w-prose space-y-3 break-keep text-sm leading-relaxed">
+          <p>{t("chatgptIntro")}</p>
+          <p>{t("chatgptConnect")}</p>
+          <p>{t("chatgptAccess")}</p>
+          <p className="text-muted-foreground">{t("chatgptLocale")}</p>
+        </div>
+        <a
+          href={CHATGPT_DIRECTORY_URL}
+          target="_blank"
+          rel="noreferrer"
+          className={action}
+        >
+          {t("chatgptLink")}
+          <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+        </a>
+      </section>
+      <section aria-labelledby="mcp-connection" className={card}>
+        <h2 id="mcp-connection" className="text-lg font-semibold">
+          {t("mcpTitle")}
+        </h2>
+        <p className="max-w-prose break-keep text-sm leading-relaxed">
+          {t("mcpConnect")}
+        </p>
+        <code className="inline-block max-w-full select-all rounded-lg border border-border bg-ott-paper-strong p-3 text-sm [overflow-wrap:anywhere]">
+          {endpoint}
+        </code>
+      </section>
+      <div className="space-y-3 text-sm leading-relaxed">
+        <p className="max-w-prose break-keep text-muted-foreground">
+          {t("manage")}
+        </p>
+        <Link className={action} href="/account">
+          {t("mySpaceLink")}
+        </Link>
+      </div>
+    </div>
   );
 }

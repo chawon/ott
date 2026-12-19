@@ -30,6 +30,15 @@ const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15";
 const LINUX =
   "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36";
+const CHROME_OS = LINUX.replace("Linux aarch64", "CrOS x86_64 14541.0.0");
+const CHATGPT_DIRECTORY =
+  "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec";
+const STORE_HOSTS = new Set([
+  "apps.microsoft.com",
+  "apps.apple.com",
+  "play.google.com",
+  "chatgpt.com",
+]);
 const IOS_CHROME = IOS.replace("Version/18.2", "CriOS/143.0");
 const MAC_CHROME = MAC.replace("Version/18.2", "Chrome/143.0");
 const DISMISSED_KEY = "ottline.windowsStoreCta.dismissedAt";
@@ -64,6 +73,7 @@ async function fixture({
   cooldown = null,
   twa = false,
   storageBlocked = false,
+  colorScheme = "light",
 } = {}) {
   const context = await browser.newContext({
     userAgent,
@@ -72,9 +82,11 @@ async function fixture({
     timezoneId: "Asia/Seoul",
     serviceWorkers: "block",
     reducedMotion: "reduce",
+    colorScheme,
   });
   const events = [];
   const errors = [];
+  const outgoingLinks = [];
   let log = null;
   const canonicalPull = Promise.withResolvers();
   await context.addInitScript(
@@ -140,7 +152,12 @@ async function fixture({
   await context.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin !== base.origin) return route.abort();
+    if (url.origin !== base.origin) {
+      if (request.isNavigationRequest() && STORE_HOSTS.has(url.hostname)) {
+        outgoingLinks.push(url.href);
+      }
+      return route.abort();
+    }
     if (!url.pathname.startsWith("/api/")) return route.continue();
     const path = url.pathname.slice(4);
     const reply = (value) =>
@@ -198,6 +215,7 @@ async function fixture({
     page,
     events,
     errors,
+    outgoingLinks,
     seen,
     locale,
     releaseCanonical: canonicalPull.resolve,
@@ -243,6 +261,30 @@ function checkAppleUrl(href, locale, device) {
   assert.equal(href, `https://apps.apple.com${region}${path}`);
 }
 
+function checkPlayUrl(href, locale) {
+  const url = new URL(href);
+  assert.equal(
+    url.origin + url.pathname,
+    "https://play.google.com/store/apps/details",
+  );
+  assert.equal(url.searchParams.get("id"), "app.ottline");
+  assert.equal(url.searchParams.get("hl"), locale);
+  assert.equal(url.searchParams.get("gl"), locale === "ko" ? "KR" : null);
+  assert.deepEqual(
+    [...url.searchParams.keys()].sort(),
+    locale === "ko" ? ["gl", "hl", "id", "referrer"] : ["hl", "id", "referrer"],
+  );
+  assert.deepEqual(
+    Object.fromEntries(new URLSearchParams(url.searchParams.get("referrer"))),
+    {
+      utm_source: "ottline_web",
+      utm_medium: "owned",
+      utm_campaign: "about_page",
+      utm_content: "platform_card",
+    },
+  );
+}
+
 function checkAppleEvent(event, locale, device) {
   assert.equal(event.platform, "web");
   assert.equal(event.properties.locale, locale);
@@ -255,9 +297,10 @@ function checkAppleEvent(event, locale, device) {
   assert.doesNotMatch(JSON.stringify(event.properties), /PRIVATE/);
 }
 
-async function activateExternalLink(page, locator) {
+async function activateExternalLink(page, locator, keyboard = false) {
   const popupPromise = page.waitForEvent("popup");
-  await locator.click();
+  if (keyboard) await locator.press("Enter");
+  else await locator.click();
   const popup = await popupPromise;
   await popup.close();
 }
@@ -345,79 +388,328 @@ try {
     }
   }
 
-  for (const item of [
-    { name: "windows-standalone", standalone: true, expected: null },
+  const aboutCases = [
+    { name: "windows", expected: "windows-store" },
+    { name: "mac", userAgent: MAC, expected: "macos-appstore" },
+    { name: "iphone", userAgent: IOS, width: 390, expected: "ios-appstore" },
     {
-      name: "windows-toss",
-      userAgent: `${WINDOWS} TossApp/5.0`,
-      expected: null,
-    },
-    {
-      name: "windows-webview",
-      userAgent: `${WINDOWS} WebView2`,
-      expected: null,
-    },
-    {
-      name: "windows-expired",
-      cooldown: String(Date.now() - 15 * 86400000),
-      expected: "windows-store",
-    },
-    { name: "android", userAgent: ANDROID, expected: "android-play" },
-    {
-      name: "android-pwa",
-      userAgent: ANDROID,
-      standalone: true,
-      expected: "android-play",
-    },
-    { name: "twa", userAgent: ANDROID, twa: true, expected: null },
-    { name: "ios-smart-banner", userAgent: IOS, expected: null },
-    {
-      name: "ipad-desktop-smart-banner",
+      name: "ipad-desktop",
       userAgent: MAC,
       maxTouchPoints: 5,
-      expected: null,
+      expected: "ios-appstore",
     },
-    { name: "ios-pwa", userAgent: IOS, standalone: true, expected: null },
-    { name: "mac-pwa", userAgent: MAC, standalone: true, expected: null },
     {
-      name: "mac-webview",
-      userAgent: MAC.replace(/Version.*$/, ""),
-      expected: null,
+      name: "android",
+      userAgent: ANDROID,
+      width: 390,
+      expected: "android-play",
     },
-    { name: "mac", userAgent: MAC, expected: "macos-appstore" },
-    { name: "linux", userAgent: LINUX, expected: "browser-pwa" },
-  ]) {
-    const f = await fixture(item);
-    try {
-      await f.page.goto(`${base.origin}/about`);
-      await f.page.getByTestId("about-windows-store-link").waitFor();
-      await delay(150);
-      if (item.expected === "browser-pwa")
-        assert.equal(
-          await f.page.getByTestId("store-install-banner").count(),
-          0,
-        );
-      await installEvent(f.page);
-      await delay(150);
-      const banner = f.page.getByTestId("store-install-banner");
-      if (item.expected) {
-        assert.equal(
-          await banner.getAttribute("data-store-platform"),
-          item.expected,
-          item.name,
-        );
-        if (item.expected === "browser-pwa") {
-          await banner
-            .getByRole("button", { name: "설치", exact: true })
-            .click();
+    { name: "linux-installable", userAgent: LINUX, expected: "browser-pwa" },
+    {
+      name: "chromeos-installable",
+      userAgent: CHROME_OS,
+      expected: "browser-pwa",
+    },
+    { name: "linux-unsupported", userAgent: LINUX },
+    { name: "unknown", userAgent: "Unknown" },
+    { name: "windows-standalone", standalone: true },
+    { name: "windows-toss", userAgent: `${WINDOWS} TossApp/5.0` },
+    { name: "windows-webview", userAgent: `${WINDOWS} WebView2` },
+    { name: "android-pwa", userAgent: ANDROID, standalone: true },
+    { name: "twa", userAgent: ANDROID, twa: true },
+    { name: "ios-pwa", userAgent: IOS, standalone: true },
+    { name: "mac-pwa", userAgent: MAC, standalone: true },
+    { name: "mac-webview", userAgent: MAC.replace(/Version.*$/, "") },
+  ];
+  const primaryLabels = {
+    ko: {
+      "windows-store": "Microsoft Store에서 Windows 앱 받기",
+      "macos-appstore": "Mac App Store에서 Mac 앱 받기",
+      "ios-appstore": "App Store에서 iPhone·iPad 앱 받기",
+      "android-play": "Google Play에서 Android 앱 받기",
+      "browser-pwa": "웹 앱 설치하기",
+      web: "웹에서 계속하기",
+    },
+    en: {
+      "windows-store": "Get the Windows app from Microsoft Store",
+      "macos-appstore": "Get the Mac app on the Mac App Store",
+      "ios-appstore": "Get the iPhone & iPad app on the App Store",
+      "android-play": "Get the Android app on Google Play",
+      "browser-pwa": "Install web app",
+      web: "Continue on the web",
+    },
+  };
+
+  for (const locale of ["ko", "en"]) {
+    const english = locale === "en";
+    const prefix = english ? "/en" : "";
+    for (const item of aboutCases) {
+      const f = await fixture({ ...item, locale });
+      try {
+        await f.page.goto(`${base.origin}${prefix}/about?userId=PRIVATE-URL`);
+        await f.page.waitForLoadState("networkidle");
+        const options = f.page.getByTestId("about-install-options");
+        const banner = f.page.getByTestId("store-install-banner");
+        const web = options.getByRole("link", {
+          name: primaryLabels[locale].web,
+          exact: true,
+        });
+        assert.equal(await web.getAttribute("href"), prefix || "/");
+        assert.equal(await banner.count(), 0, item.name);
+        assert.deepEqual(f.outgoingLinks, []);
+
+        const expected = item.expected ?? "web";
+        const grid = f.page.locator("#platforms");
+        if (expected === "browser-pwa") {
+          assert.equal(await options.getAttribute("data-install-mode"), "web");
+          const previousTop = (await grid.boundingBox()).y;
+          assert.equal(await installEvent(f.page), true);
+          const install = options.getByRole("button", {
+            name: primaryLabels[locale][expected],
+          });
+          await install.waitFor();
+          assert.equal((await grid.boundingBox()).y, previousTop);
+          assert.equal(await banner.count(), 0);
+          await install.focus();
+          await f.page.keyboard.press("Tab");
+          assert.equal(
+            await web.evaluate((link) => link.matches(":focus-visible")),
+            true,
+          );
+          await f.page.keyboard.press("Shift+Tab");
+          await f.page.keyboard.press("Enter");
+          await install.waitFor({ state: "detached" });
+          await until(
+            () => web.evaluate((link) => document.activeElement === link),
+            "Focus returns to the web link after cancelling the browser prompt",
+          );
           assert.equal(
             await f.page.evaluate(() => window.installPromptCalls),
             1,
           );
-          await banner.waitFor({ state: "detached" });
+        } else if (expected === "web") {
+          if (item.name !== "linux-unsupported") {
+            assert.equal(await installEvent(f.page), true);
+            assert.equal(
+              await f.page.evaluate(() => window.installPromptCalls),
+              0,
+            );
+          }
+          assert.equal(
+            await options.getAttribute("data-install-mode"),
+            "web",
+            item.name,
+          );
+          assert.equal(
+            await options.getByTestId("about-recommended-store-link").count(),
+            0,
+          );
+          assert.equal(await options.getByRole("button").count(), 0);
+          const otherApps = options.getByRole("link", {
+            name: english
+              ? "See apps for other devices"
+              : "다른 기기용 앱 보기",
+          });
+          assert.equal(await otherApps.getAttribute("href"), "#platforms");
+          if (item.name === "unknown") {
+            await otherApps.press("Enter");
+            await f.page.waitForURL((url) => url.hash === "#platforms");
+            assert.equal(
+              await grid.evaluate((node) => node === document.activeElement),
+              true,
+            );
+          }
+        } else {
+          const recommendation = options.getByRole("link", {
+            name: primaryLabels[locale][expected],
+            exact: true,
+          });
+          await recommendation.waitFor();
+          assert.equal(
+            await options.getAttribute("data-install-mode"),
+            expected,
+          );
+          const href = await recommendation.getAttribute("href");
+          const directory = f.page.getByTestId(`about-${expected}-link`);
+          if (expected !== "android-play")
+            assert.equal(await directory.getAttribute("href"), href);
+          if (expected === "windows-store")
+            checkWindowsUrl(href, locale, "about_platform_card");
+          else if (expected === "android-play") checkPlayUrl(href, locale);
+          else
+            checkAppleUrl(
+              href,
+              locale,
+              expected === "macos-appstore"
+                ? "mac"
+                : item.name === "ipad-desktop"
+                  ? "ipad"
+                  : "iphone",
+            );
+          await activateExternalLink(f.page, recommendation, true);
+          await until(
+            () => f.outgoingLinks.length === 1,
+            "One specific store opens after the keyboard action",
+          );
+          assert.deepEqual(f.outgoingLinks, [href]);
+          assert.equal(await banner.count(), 0);
         }
-      } else assert.equal(await banner.count(), 0, item.name);
-      assert.deepEqual(f.errors, [], item.name);
+        assert.equal(
+          f.events.filter(
+            (event) => event.properties?.placement === "global_install_banner",
+          ).length,
+          0,
+        );
+        assert.deepEqual(f.errors, [], `${locale} ${item.name}`);
+        scenarios++;
+      } finally {
+        await f.context.close();
+      }
+    }
+  }
+
+  for (const [locale, width, colorScheme] of [
+    ["ko", 360, "dark"],
+    ["en", 1180, "light"],
+  ]) {
+    const f = await fixture({ locale, width, colorScheme });
+    const prefix = locale === "en" ? "/en" : "";
+    const hydrate = Promise.withResolvers();
+    try {
+      await f.page.route("**/_next/static/chunks/*.js", async (route) => {
+        await hydrate.promise;
+        await route.continue();
+      });
+      await f.page.goto(`${base.origin}${prefix}/about`, {
+        waitUntil: "commit",
+      });
+      const options = f.page.getByTestId("about-install-options");
+      const web = options.getByRole("link", {
+        name: primaryLabels[locale].web,
+      });
+      await web.waitFor();
+      const otherApps = options.getByRole("link", {
+        name:
+          locale === "en"
+            ? "See apps for other devices"
+            : "다른 기기용 앱 보기",
+      });
+      await otherApps.waitFor();
+      await f.page.evaluate(async () => {
+        document.documentElement.style.fontSize = "200%";
+        await document.fonts.ready;
+      });
+      const layout = () =>
+        options.evaluate((node) => {
+          const panel = node.getBoundingClientRect();
+          return {
+            height: panel.height,
+            gridOffset:
+              document.querySelector("#platforms").getBoundingClientRect().top -
+              panel.top,
+            truncated: [...node.querySelectorAll("a, button")].some(
+              (link) => link.scrollWidth > link.clientWidth + 1,
+            ),
+          };
+        });
+      const serverLayout = await layout();
+      assert.equal(serverLayout.truncated, false);
+      hydrate.resolve();
+      await options.getByTestId("about-recommended-store-link").waitFor();
+      assert.deepEqual(await layout(), serverLayout);
+      await f.page.evaluate(() => {
+        document.documentElement.style.fontSize = "";
+      });
+
+      const cards = f.page.locator("#platforms article");
+      assert.equal(await cards.count(), 6);
+      assert.equal(
+        await cards.evaluateAll(
+          (articles) =>
+            new Set(articles.map((article) => article.offsetTop)).size,
+        ),
+        width >= 640 ? 3 : 6,
+      );
+      const last = cards.last();
+      const directory = last.getByRole("link", {
+        name: locale === "en" ? "Open in ChatGPT" : "ChatGPT에서 열기",
+      });
+      assert.equal(await directory.getAttribute("href"), CHATGPT_DIRECTORY);
+      await activateExternalLink(f.page, directory, true);
+      assert.deepEqual(f.outgoingLinks, [CHATGPT_DIRECTORY]);
+      const guide = last.getByRole("link", {
+        name: locale === "en" ? "AI connection guide" : "AI 연결 안내",
+      });
+      await guide.press("Enter");
+      await f.page.waitForURL(`${base.origin}${prefix}/ai/connect`);
+      assert.equal(await f.page.locator("html").getAttribute("lang"), locale);
+      assert.equal(await f.page.getByTestId("store-install-banner").count(), 0);
+      assert.match(
+        await f.page.locator("#chatgpt-connection").textContent(),
+        /1\.0\.3/,
+      );
+      const mcp = f.page.getByRole("region", {
+        name:
+          locale === "en"
+            ? "Connect using the public MCP address"
+            : "공용 MCP 주소로 연결하기",
+      });
+      assert.equal(
+        new URL(await mcp.locator("code").textContent()).pathname,
+        "/mcp",
+      );
+      assert.ok(
+        await f.page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        ),
+      );
+      await f.page.screenshot({
+        path: join(output, `ai-connect-${locale}.png`),
+        fullPage: true,
+      });
+      assert.deepEqual(f.errors, []);
+      scenarios++;
+    } finally {
+      hydrate.resolve();
+      await f.context.close();
+    }
+  }
+
+  for (const locale of ["ko", "en"]) {
+    const f = await fixture({ userAgent: LINUX, locale });
+    const prefix = locale === "en" ? "/en" : "";
+    try {
+      await f.page.goto(`${base.origin}${prefix}/about`);
+      await f.page.waitForLoadState("networkidle");
+      const options = f.page.getByTestId("about-install-options");
+      await installEvent(f.page);
+      await options
+        .getByRole("button", { name: primaryLabels[locale]["browser-pwa"] })
+        .waitFor();
+      assert.equal(await f.page.getByTestId("store-install-banner").count(), 0);
+      await options
+        .getByRole("link", { name: primaryLabels[locale].web })
+        .press("Enter");
+      await f.page.waitForURL(base.origin + (prefix || "/"));
+      const banner = f.page.getByTestId("store-install-banner");
+      await banner.waitFor();
+      assert.equal(
+        await banner.getAttribute("data-store-platform"),
+        "browser-pwa",
+      );
+      assert.match(
+        await banner.textContent(),
+        locale === "en" ? /Install web app/ : /웹 앱으로 설치/,
+      );
+      await banner
+        .getByRole("button", {
+          name: locale === "en" ? "Install" : "설치",
+          exact: true,
+        })
+        .press("Enter");
+      assert.equal(await f.page.evaluate(() => window.installPromptCalls), 1);
+      await banner.waitFor({ state: "detached" });
+      assert.deepEqual(f.errors, []);
       scenarios++;
     } finally {
       await f.context.close();

@@ -67,10 +67,16 @@ test("about page deep-links official stores and each logging guide", () => {
     ko.About.title,
     "영화·드라마·독서 기록 앱 소개 — 가입 없이 비공개로 시작",
   );
-  assert.match(ko.About.platformAndroidLink, /Google Play.*ottline/);
-  assert.match(ko.About.platformIosLink, /App Store.*ottline/);
-  assert.match(en.About.platformAndroidLink, /ottline.*Google Play/);
-  assert.match(en.About.platformIosLink, /ottline.*App Store/);
+  for (const [platform, korean, english] of [
+    ["Windows", "Microsoft Store에서 받기", "Get it from Microsoft Store"],
+    ["Macos", "Mac App Store에서 받기", "Get it on the Mac App Store"],
+    ["Ios", "App Store에서 받기", "Get it on the App Store"],
+    ["Android", "Google Play에서 받기", "Get it on Google Play"],
+    ["Web", "웹에서 열기", "Open on the web"],
+  ]) {
+    assert.equal(ko.About[`platform${platform}Link`], korean);
+    assert.equal(en.About[`platform${platform}Link`], english);
+  }
   assert.match(page, /BrowserExtensionJsonLd/);
   assert.match(page, /localizedBrowserExtensionUrls/);
 });
