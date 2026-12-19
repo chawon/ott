@@ -69,7 +69,7 @@
 
 ### 3-1. 메타데이터 (단일 영문 유지 · `DESIGN.md` sentence case)
 
-- **Display name**: `ottline`
+- **Display name**: `ottline` · **Package name**: `app-69e47fae02948191b2d0187c2d7939ec`
 - **Short description (26자 / 최대 30자)**: `Read your ottline timeline`
 - **About (단일 영문, 한국어 키워드 미병기)**:
   ```text
@@ -83,7 +83,7 @@
   - When your timeline is empty, follow a direct link to leave your first record in ottline and ask ChatGPT again.
   - Stay connected smoothly with token refresh while keeping full control under Connected devices in My space.
   ```
-- **Category**: `Lifestyle` · **Website**: `https://ottline.app` · **Support**: `contact@ottline.app` · **Privacy**: `https://ottline.app/privacy`
+- **Category**: `Entertainment` · **Website**: `https://ottline.app` · **Support**: `https://ottline.app/chatgpt` · **Privacy / Terms**: `https://ottline.app/privacy` (`extensions.com.openai.publication.release_notes` 패키지 내장)
 
 ### 3-2. Reviewer instructions (비공개 `CHATGPT_REVIEW_*` 재사용)
 
@@ -119,9 +119,9 @@ ottline is a read-only personal timeline connector with a single tool (timeline.
 
 - [x] **배정 및 구현 완료** — #223에서 배정한 API와 Web의 CI가 통과했다. 기존 배열 응답과 1.0.3 토큰 호환을 확인했다.
 - [x] **운영 배포 완료** — API를 먼저 배포해 권한별 응답과 기존 연결을 확인한 뒤 같은 커밋으로 Web을 배포했다.
-- [ ] **운영 E2E 검증 (`ChatGPT 앱 담당`)**: ① `1.0.3` 기존 토큰 기본 읽기 호환 ② 3갈래 승인(브라우저·로컬 동기화·신규·코드) ③ `Reviewer sign-in` 선택 동의 `OFF`/`ON` 및 `403 context_consent_required` ④ `refresh_token` 회전·재연결 기기 1개 재사용·기기 해제 즉시 `401` ⑤ `0편` 첫 기록 저장→재조회 및 모바일 귀환 확인
-- [ ] **포털 스캔·실대화 촬영**: `Plugins > ottline > MCPs > Reconnect` → `Scan your latest changes`(7개 입력 파라미터·`readOnlyHint: true`·CSP 6종) 확인 후 한·영 `chatgpt.com` 실대화 캡처(4~6장)·1~3분 시연 영상(`Video walkthrough URL`) 확보
-- [ ] **제출·승인·게시 기록**: OpenAI 포털 `1.1.0` 제출 SHA·시각·심사 상태 기록 후 승인·게시 시 `docs/platforms.md` 갱신 및 `#223`·`#226` 인계
+- [x] **운영 E2E 검증 (`ChatGPT 앱 담당`)** — `2026-12-19` 운영 실서버 `41e8129`에서 기존 `1.0.3` 호환·선택 동의 `OFF`/`ON`·`403 context_consent_required`·`refresh_token` 회전·기기 재사용·해제 즉시 `401`/`invalid_grant`·`0편` 첫 기록 귀환 링크·`/mcp` 토큰 격리 E2E 통과([#244 검증 기록](https://github.com/chawon/ott/issues/244#issuecomment-7864055482)). 휴대폰 ChatGPT 앱 첫 기록 귀환 실기기 확인은 출시 확인 단계에서 병행한다.
+- [x] **포털 스캔·패키지 검증·심사 접수** — `2026-12-19 19:44 KST`에 `1.1.0` OpenAI 심사 제출 완료(`In review`, 디렉터리 공개판은 `1.0.3` 유지).
+- [ ] **승인·게시 확인 및 인계** — OpenAI `1.1.0` 승인 후 디렉터리 게시(`Publish`)·실연결 및 휴대폰 귀환 확인 → `docs/platforms.md` 갱신 및 `#223`·`#226` 인계
 
 ## 12월 19일 운영 인수
 
@@ -134,3 +134,10 @@ ottline is a read-only personal timeline connector with a single tool (timeline.
 - 같은 클라이언트로 다시 연결해 기기 수가 늘지 않는지 확인했다. 갱신 토큰을 교체하고 이전 토큰의 재사용이 거절되는지 검증했다. 테스트 기기 해제 직후 해당 연결은 `401`을 반환했고 기존 연결의 기록은 유지됐다. 검증에 사용한 임시 데이터는 정리했다.
 
 운영 브라우저 검증은 전용 테스트 클라이언트로 진행했다. [ChatGPT 앱 담당 #244](https://github.com/chawon/ott/issues/244)에서 실제 ChatGPT 대화와 심사자 로그인, 휴대폰 귀환, OpenAI 포털 스캔·촬영·제출을 이어간다. 디렉터리에 공개된 버전은 `1.0.3`이다.
+
+### 12월 19일 1.1.0 심사 접수
+
+한국 시각 `2026-12-19 19:44`에 운영 Web·API 동일 커밋 [`41e8129316895a656ac7060d6e6fea1e971fff79`](https://github.com/chawon/ott/commit/41e8129316895a656ac7060d6e6fea1e971fff79)(`41e8129`) 기준으로 OpenAI 개발자 포털에서 **`1.1.0`** 심사를 접수했다(`In review`).
+
+- **패키지·메타데이터 정합 확인**: 기존 공개 플러그인 식별자에 맞춰 Agent Plugins `1.0.0` 매니페스트 `name`을 `app-69e47fae02948191b2d0187c2d7939ec`(`displayName`: `ottline`, `version`: `1.1.0`)로 정렬하고, `category`(`Entertainment`), 4개 HTTPS 목록 URL(`websiteURL`: `https://ottline.app`, `supportURL`: `https://ottline.app/chatgpt`, `privacyPolicyURL`·`termsOfServiceURL`: `https://ottline.app/privacy`), v2 브랜드 아이콘 자산, `extensions.com.openai.publication.release_notes`, `mcp.json` 원격 OAuth DCR 설정(`/chatgpt/mcp`, 시크릿 0건) 검증을 통과했다.
+- **현재 공개 상태와 남은 확인**: 심사 진행 중에도 [ChatGPT 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)에는 기존 승인판 **`1.0.3`**이 그대로 유지된다. 남은 항목은 ① OpenAI `1.1.0` 심사 승인 및 디렉터리 게시(`Publish`) 확인, ② 휴대폰 ChatGPT 앱에서 빈 타임라인 첫 기록 귀환 실기기 확인, ③ 게시 확인 후 `docs/platforms.md` 갱신과 본부([#223](https://github.com/chawon/ott/issues/223))·마케팅([#226](https://github.com/chawon/ott/issues/226), `1.0.3`/`1.1.0` 코호트 분리) 인계다.
