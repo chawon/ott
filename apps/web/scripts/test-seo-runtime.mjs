@@ -4,6 +4,8 @@ const base = new URL(process.env.WEB_RUNTIME_URL ?? "http://127.0.0.1:3000");
 const origin = "https://ottline.app";
 const chatgptDirectory =
   "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec";
+const previousChatgptCopy =
+  /ChatGPT 공식 앱|official ChatGPT app|기록 연결 코드를 연결해|connect your record connection code|next-watch/i;
 assert.ok(
   base.protocol === "http:" &&
     ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname),
@@ -141,7 +143,13 @@ for (const entry of entries) {
         "오티티 라인",
       ]);
       assert.equal(application.description, meta("description"));
-      assert.match(application.description, /ChatGPT/);
+      assert.equal(application.description, meta("og:description"));
+      assert.match(
+        application.description,
+        english
+          ? /connect ottline in ChatGPT for recommendations from your timeline/
+          : /ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천/,
+      );
       assert.doesNotMatch(application.description, /Toss|토스/);
       const extension = structuredData.find(
         (data) => data["@id"] === `${origin}/#browser-extension`,
@@ -161,9 +169,10 @@ for (const entry of entries) {
       assert.match(
         platformCard,
         english
-          ? /record connection code.*Read-only.*notes, places, and occasions are not shared/
-          : /기록 연결 코드.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
+          ? /ottline for ChatGPT.*record connection code on the ottline approval page.*what to watch or read next.*Read-only.*notes, places, and occasions are not shared/
+          : /ChatGPT용 ottline.*ottline 승인 화면에 기록 연결 코드를 입력하면.*다음 볼 작품이나 읽을 책.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
       );
+      assert.doesNotMatch(publicMarkup, previousChatgptCopy);
       assert.doesNotMatch(
         publicMarkup,
         /minion\.toss\.im|Toss in-app|토스 인앱/i,
@@ -343,6 +352,19 @@ for (const locale of ["ko", "en"]) {
   const html = await (await request(path)).text();
   const head = html.split("</head>")[0];
   const links = tags(head, "link");
+  const description = english
+    ? "Connect your ottline timeline in read-only mode using the method that fits your AI app."
+    : "사용하는 AI 환경에 맞는 방법으로 ottline 타임라인을 읽기 전용으로 연결할 수 있어요.";
+  const metadata = tags(head, "meta");
+  assert.equal(
+    metadata.find((tag) => tag.name === "description")?.content,
+    description,
+  );
+  assert.equal(
+    metadata.find((tag) => tag.property === "og:description")?.content,
+    description,
+  );
+  assert.ok(html.includes(`>${description}</p>`));
   assert.match(html, new RegExp(`<html[^>]*lang="${locale}"`));
   assert.equal(
     links.find((tag) => tag.rel === "canonical")?.href,
@@ -371,13 +393,13 @@ for (const locale of ["ko", "en"]) {
     tags(chatgpt, "a").find((tag) => tag.rel === "noreferrer")?.href,
     chatgptDirectory,
   );
-  assert.match(chatgpt, /1\.0\.3/);
   assert.match(
     chatgpt,
     english
-      ? /record connection code.*ottline approval screen.*read-only.*notes, places, and occasions stay in ottline/
-      : /기록 연결 코드.*ottline 승인 화면.*읽기 전용.*메모와 장소·상황은 ottline에 남아요/,
+      ? /ottline for ChatGPT.*what to watch or read next.*record connection code from My space or your saved recovery card on the ottline approval page.*Read-only.*Notes, places, and occasions are not shared/
+      : /ChatGPT용 ottline.*다음 볼 작품이나 읽을 책.*복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력.*읽기 전용.*메모·장소·상황은 전달되지 않아요/,
   );
+  assert.doesNotMatch(chatgpt, previousChatgptCopy);
   assert.doesNotMatch(
     chatgpt,
     /<code\b|Claude|1\.1\.0|new timeline|새 타임라인|첫 기록으로/i,
@@ -385,6 +407,12 @@ for (const locale of ["ko", "en"]) {
   assert.equal(
     new URL(decode(mcp.match(/<code[^>]*>([^<]+)<\/code>/)[1])).pathname,
     "/mcp",
+  );
+  assert.match(
+    mcp,
+    english
+      ? /Connect with a remote MCP URL.*choose which timeline to connect and what it may read/
+      : /원격 MCP 주소로 연결.*연결할 타임라인과 읽기를 허용할 범위를 고를 수 있어요/,
   );
   assert.doesNotMatch(
     mcp,
@@ -452,9 +480,19 @@ const robots = await (await request("/robots.txt")).text();
 assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
 const llms = await (await request("/llms.txt")).text();
 assert.match(llms, /^> ottline\(오티티라인\)은 /m);
-assert.match(llms, /ChatGPT 공식 앱에서 기록 연결 코드로 읽기 전용 조회·추천/);
-assert.match(llms, /\(https:\/\/ottline\.app\/ai\/connect\)/);
-assert.match(llms, /\(https:\/\/ottline\.app\/en\/ai\/connect\)/);
+assert.match(
+  llms,
+  /ChatGPT용 ottline\(ottline 승인 화면에서 기록 연결 코드 입력\)과 원격 MCP 연결로 읽기 전용 조회·추천/,
+);
+assert.match(
+  llms,
+  /\(https:\/\/ottline\.app\/ai\/connect\): ChatGPT용 ottline과 원격 MCP 연결 방법/,
+);
+assert.match(
+  llms,
+  /\(https:\/\/ottline\.app\/en\/ai\/connect\): ottline for ChatGPT and remote MCP setup/,
+);
+assert.doesNotMatch(llms, previousChatgptCopy);
 assert.doesNotMatch(llms, /토스 인앱|Toss in-app|Claude/i);
 console.log(
   `SEO runtime passed: ${entries.length} public URLs, ${privatePages.length} private pages, ${privateRedirects.length} private redirects, ${articles} articles, ${checkedImages.size} images.`,

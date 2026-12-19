@@ -42,7 +42,12 @@ export default async function AiConnectPage() {
   const endpoint = aiOrigin(await headers()) + AI_RESOURCE;
   return (
     <div className="v2-secondary-page space-y-6 py-10 text-foreground">
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold">{t("title")}</h1>
+        <p className="max-w-prose break-keep text-sm leading-relaxed text-muted-foreground">
+          {t("description")}
+        </p>
+      </header>
       <section aria-labelledby="chatgpt-connection" className={card}>
         <h2 id="chatgpt-connection" className="text-lg font-semibold">
           {t("chatgptTitle")}

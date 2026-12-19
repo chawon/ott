@@ -631,6 +631,9 @@ try {
         width >= 640 ? 3 : 6,
       );
       const last = cards.last();
+      const chatgptTitle =
+        locale === "en" ? "ottline for ChatGPT" : "ChatGPT용 ottline";
+      assert.equal(await last.getByRole("heading").textContent(), chatgptTitle);
       const directory = last.getByRole("link", {
         name: locale === "en" ? "Open in ChatGPT" : "ChatGPT에서 열기",
       });
@@ -644,15 +647,21 @@ try {
       await f.page.waitForURL(`${base.origin}${prefix}/ai/connect`);
       assert.equal(await f.page.locator("html").getAttribute("lang"), locale);
       assert.equal(await f.page.getByTestId("store-install-banner").count(), 0);
-      assert.match(
+      assert.equal(
         await f.page.locator("#chatgpt-connection").textContent(),
-        /1\.0\.3/,
+        chatgptTitle,
+      );
+      assert.match(
+        await f.page.getByRole("region", { name: chatgptTitle }).textContent(),
+        locale === "en"
+          ? /record connection code.*on the ottline approval page/
+          : /기록 연결 코드를 ottline 승인 화면에 입력/,
       );
       const mcp = f.page.getByRole("region", {
         name:
           locale === "en"
-            ? "Connect using the public MCP address"
-            : "공용 MCP 주소로 연결하기",
+            ? "Connect with a remote MCP URL"
+            : "원격 MCP 주소로 연결",
       });
       assert.equal(
         new URL(await mcp.locator("code").textContent()).pathname,
