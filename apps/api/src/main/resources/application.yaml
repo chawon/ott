@@ -93,6 +93,7 @@ chatgpt:
   allow-loopback-http-redirects: ${CHATGPT_ALLOW_LOOPBACK_HTTP_REDIRECTS:false}
   authorization-code-ttl-seconds: ${CHATGPT_AUTHORIZATION_CODE_TTL_SECONDS:600}
   access-token-ttl-seconds: ${CHATGPT_ACCESS_TOKEN_TTL_SECONDS:3600}
+  refresh-token-ttl-seconds: ${CHATGPT_REFRESH_TOKEN_TTL_SECONDS:2592000}
   review-username: ${CHATGPT_REVIEW_USERNAME:}
   review-password: ${CHATGPT_REVIEW_PASSWORD:}
   review-pairing-code: ${CHATGPT_REVIEW_PAIRING_CODE:}

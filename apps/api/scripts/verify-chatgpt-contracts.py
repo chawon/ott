@@ -26,6 +26,7 @@ PUBLIC = "/oauth/ai"
 SUBMITTED_RESOURCE = "https://chatgpt-verify.example/mcp"
 RESOURCE = "https://ai-verify.example/mcp"
 SUBMITTED_TIMELINE = "/api/chatgpt/timeline/logs"
+SUBMITTED_V2 = "/api/chatgpt/timeline/v2/logs"
 TIMELINE = "/api/ai/timeline/logs"
 DEVICES = "/api/auth/devices"
 ORPHAN_LOG = "9348e2d0-18f1-4cd8-854e-4e41ec0c0001"
@@ -62,7 +63,8 @@ def request(path, *, method="GET", auth=None, token=None, body=None, form=None, 
     except HTTPError as error:
         response = error
     with response:
-        assert response.status == expect, f"{method} expected {expect}, received {response.status}"
+        expected_statuses = (expect,) if isinstance(expect, int) else expect
+        assert response.status in expected_statuses, (method, urlsplit(path).path, expect, response.status)
         if "application/json" in response.headers.get("Content-Type", ""):
             return response.headers, json.load(response)
         return response.headers, None
@@ -112,17 +114,17 @@ def issue_public(client_id, **options):
     return approve(PUBLIC, client_id, RESOURCE, **options)
 
 
-def first_session(params, key, mode, snapshot=None, expect=200):
+def first_session(params, key, mode, snapshot=None, expect=200, *, endpoint=PUBLIC + "/onboarding"):
     payload = {"authorization": params, "mode": mode}
     if snapshot is not None:
         payload["snapshot"] = snapshot
-    _, response = request(PUBLIC + "/onboarding", method="POST", body=payload,
+    _, response = request(endpoint, method="POST", body=payload,
                           extra={"Idempotency-Key": key}, expect=expect)
     return response
 
 
-def load_logs(token, query="", expect=200):
-    _, result = request(TIMELINE + query, token=token, expect=expect)
+def load_logs(token, query="", expect=200, *, endpoint=TIMELINE):
+    _, result = request(endpoint + query, token=token, expect=expect)
     return result
 
 
@@ -148,20 +150,29 @@ _, reviewer = request("/api/auth/pair", method="POST", body={"code": REVIEW_CODE
 review_log = put_log(reviewer, "Submitted regression series", "series", seasonNumber=2, episodeNumber=3, **CONTEXT)
 submitted = register(SUBMITTED)
 submitted_id = submitted["client_id"]
-assert submitted["grant_types"] == ["authorization_code"]
+_, chatgpt_metadata = request(SUBMITTED + "/.well-known/oauth-authorization-server")
+assert submitted["grant_types"] == chatgpt_metadata["grant_types_supported"] == ["authorization_code", "refresh_token"]
+assert chatgpt_metadata["protected_resources"] == [SUBMITTED_RESOURCE]
+assert chatgpt_metadata["code_challenge_methods_supported"] == ["S256"]
 params, _ = authorization(submitted_id, SUBMITTED_RESOURCE)
 _, approval = request(SUBMITTED + "/authorize/prepare?" + urlencode(params))
 assert approval["reviewAvailable"] is True
+assert approval["browser"] == {"status": "unavailable"}
 _, rejected = request(SUBMITTED + "/authorize/prepare?" + urlencode({**params, "code_challenge_method": "plain"}),
                       expect=400)
 assert rejected == {"error": "invalid_request", "reason": "invalid_pkce", "field": "code_challenge_method"}
-submitted_grant = approve(SUBMITTED, submitted_id, SUBMITTED_RESOURCE, review=True, context=True)
-assert "refresh_token" not in submitted_grant
+submitted_grant = approve(SUBMITTED, submitted_id, SUBMITTED_RESOURCE, review=True)
 _, submitted_body = request(SUBMITTED_TIMELINE, token=submitted_grant["access_token"])
 assert len(submitted_body) == 1 and set(submitted_body[0]) == BASIC_FIELDS
 assert submitted_body[0]["title"]["name"] == "Submitted regression series"
+assert load_logs(submitted_grant["access_token"], endpoint=SUBMITTED_V2) == {
+    "items": submitted_body, "emptyReason": None,
+}
+assert load_logs(submitted_grant["access_token"], "?place=HOME", 403, endpoint=SUBMITTED_V2) == {
+    "error": "context_consent_required"
+}
 assert_invalid_token(submitted_grant["access_token"])
-print("PASS submitted ChatGPT review login, PKCE, basic wire schema and public resource isolation")
+print("PASS ChatGPT review login, existing array schema, basic v2 and public resource isolation")
 
 _, metadata = request(PUBLIC + "/.well-known/oauth-authorization-server")
 assert metadata["issuer"] == "https://ai-verify.example/ai/oauth"
@@ -198,6 +209,7 @@ assert public_devices(empty) == []
 blank_grant = issue_public(client_id, auth=empty)
 blank_token = blank_grant["access_token"]
 assert_invalid_token(blank_token, SUBMITTED_TIMELINE)
+assert_invalid_token(blank_token, SUBMITTED_V2)
 assert load_logs(blank_token) == {"items": [], "emptyReason": "empty_timeline"}
 assert load_logs(blank_token, "?sort=history&limit=1") == {"items": [], "emptyReason": "empty_timeline"}
 assert load_logs(blank_token, "?status=DONE") == {"items": [], "emptyReason": "no_matches"}
@@ -255,7 +267,8 @@ _, denied_cross_account = request("/api/sync/push", method="POST", auth=empty, b
 }]}})
 assert denied_cross_account["accepted"] == [] and len(denied_cross_account["rejected"]) == 1
 
-selected = issue_public(client_id, auth=local_browser, context=True)["access_token"]
+public_local_grant = issue_public(client_id, auth=local_browser, context=True)
+selected = public_local_grant["access_token"]
 filtered = load_logs(selected, "?place=HOME&occasion=ALONE")
 assert filtered["emptyReason"] is None and len(filtered["items"]) == 1
 assert {key: filtered["items"][0][key] for key in CONTEXT} == CONTEXT
@@ -290,3 +303,100 @@ assert public_devices(empty) == []
 assert len(request("/api/logs", auth=empty)[1]) == 1
 assert len(request("/api/logs", auth=local_browser)[1]) == 1
 print("PASS access expiry, refresh rotation, concurrent reconnect and immediate access/refresh revocation")
+
+def chatgpt_logs(token, query="", expect=200):
+    return load_logs(token, query, expect, endpoint=SUBMITTED_V2)
+
+
+def chatgpt_refresh(grant, client=submitted_id, expect=200, **form):
+    return request(SUBMITTED + "/token", method="POST", expect=expect, form={
+        "grant_type": "refresh_token", "client_id": client, "resource": SUBMITTED_RESOURCE,
+        "refresh_token": grant["refresh_token"], **form,
+    })[1]
+
+
+chatgpt_onboarding = SUBMITTED + "/authorize/onboarding"
+chatgpt_client = register(SUBMITTED)["client_id"]
+assert chatgpt_client != submitted_id
+chatgpt_params, _ = authorization(chatgpt_client, SUBMITTED_RESOURCE)
+submitted_params, _ = authorization(submitted_id, SUBMITTED_RESOURCE)
+submitted_prepare = SUBMITTED + "/authorize/prepare?" + urlencode(submitted_params)
+assert request(submitted_prepare, auth={**empty, "deviceId": local_browser["deviceId"]}, expect=401)[1] == {
+    "error": "invalid_device",
+}
+with ThreadPoolExecutor(max_workers=2) as parallel:
+    same_request = [parallel.submit(first_session, submitted_params, empty_key, "empty", endpoint=chatgpt_onboarding)
+                    for _ in range(2)]
+    chatgpt_empty, chatgpt_retry = [future.result() for future in same_request]
+assert chatgpt_empty == chatgpt_retry and chatgpt_empty["userId"] != empty["userId"]
+separate_client = first_session(chatgpt_params, empty_key, "empty", endpoint=chatgpt_onboarding)
+assert separate_client["userId"] != chatgpt_empty["userId"]
+assert request(submitted_prepare, auth=chatgpt_empty)[1]["browser"] == {"status": "active", "recordCount": 0}
+headers, _ = request(SUBMITTED + "/authorize/decision", method="POST", auth=chatgpt_empty,
+                     form={"decision": "deny", **submitted_params}, expect=303)
+assert parse_qs(urlsplit(headers["Location"]).query) == {"state": [STATE], "error": ["access_denied"]}
+assert public_devices(chatgpt_empty) == []
+baseline = approve(SUBMITTED, submitted_id, SUBMITTED_RESOURCE, auth=chatgpt_empty)
+basic_access = baseline["access_token"]
+assert chatgpt_logs(basic_access, "?sort=history&limit=1") == {"items": [], "emptyReason": "empty_timeline"}
+assert chatgpt_logs(basic_access, "?titleType=book") == {"items": [], "emptyReason": "no_matches"}
+assert chatgpt_logs(basic_access, "?occasion=ALONE", 403) == {"error": "context_consent_required"}
+put_log(chatgpt_empty, "ChatGPT first explicit record", **CONTEXT)
+assert [row["title"]["name"] for row in chatgpt_logs(basic_access)["items"]] == ["ChatGPT first explicit record"]
+devices = public_devices(chatgpt_empty)
+assert len(devices) == 1
+selected_grant = approve(SUBMITTED, submitted_id, SUBMITTED_RESOURCE, pairing_code=" " + chatgpt_empty["pairingCode"].lower(),
+                         context=True)
+assert public_devices(chatgpt_empty) == devices
+allowed = chatgpt_logs(selected_grant["access_token"], "?place=HOME&occasion=ALONE")
+assert allowed["emptyReason"] is None and len(allowed["items"]) == 1
+assert {key: allowed["items"][0][key] for key in CONTEXT} == CONTEXT
+assert chatgpt_logs(selected_grant["access_token"], "?place=invalid", 400) == {"error": "invalid_request"}
+assert set(load_logs(selected_grant["access_token"], endpoint=SUBMITTED_TIMELINE)[0]) == BASIC_FIELDS
+assert chatgpt_refresh(baseline, client=chatgpt_client, expect=400)["error"] == "invalid_grant"
+assert chatgpt_refresh(baseline, scope="timeline.write", expect=400)["error"] == "invalid_grant"
+with ThreadPoolExecutor(max_workers=2) as parallel:
+    rotations = list(parallel.map(lambda _: chatgpt_refresh(baseline, expect=(200, 400)), range(2)))
+renewed_basic = [grant for grant in rotations if "access_token" in grant]
+assert len(renewed_basic) == 1
+assert [result["error"] for result in rotations if "error" in result] == ["invalid_grant"]
+assert chatgpt_refresh(baseline, expect=400)["error"] == "invalid_grant"
+assert chatgpt_logs(renewed_basic[0]["access_token"], "?place=HOME", 403) == {"error": "context_consent_required"}
+renewed_selected = chatgpt_refresh(selected_grant)
+assert chatgpt_logs(renewed_selected["access_token"], "?place=HOME&occasion=ALONE") == allowed
+assert chatgpt_refresh(public_local_grant, expect=400)["error"] == "invalid_grant"
+assert request(PUBLIC + "/token", method="POST", expect=400, form={
+    "grant_type": "refresh_token", "client_id": client_id, "refresh_token": renewed_selected["refresh_token"],
+})[1] == {"error": "invalid_grant"}
+assert_invalid_token(renewed_selected["access_token"])
+assert chatgpt_refresh(submitted_grant, expect=400)["error"] == "invalid_grant"
+request(DEVICES + "/" + devices[0], method="DELETE", auth=chatgpt_empty)
+assert_invalid_token(renewed_selected["access_token"], SUBMITTED_V2)
+assert chatgpt_refresh(renewed_selected, expect=400)["error"] == "invalid_grant"
+assert [row["title"]["name"] for row in request("/api/logs", auth=chatgpt_empty)[1]] == ["ChatGPT first explicit record"]
+print("PASS ChatGPT empty onboarding, issuer/client isolation, explicit first record, consent, rotation, expiry and revoke")
+
+local_title, local_log, local_history = [str(uuid4()) for _ in range(3)]
+local_payload = {**payload, "titleId": local_title}
+submitted_snapshot = {
+    "titles": [{**local["titles"][0], "id": local_title}],
+    "logs": [{**local["logs"][0], "id": local_log, "payload": local_payload}],
+    "history": [{**local["history"][0], "id": local_history, "logId": local_log}],
+}
+local_key = secrets.token_urlsafe(32)
+imported = first_session(submitted_params, local_key, "local_sync", submitted_snapshot, endpoint=chatgpt_onboarding)
+assert first_session(submitted_params, local_key, "local_sync", submitted_snapshot, endpoint=chatgpt_onboarding) == imported
+assert first_session(submitted_params, local_key, "empty", expect=409, endpoint=chatgpt_onboarding) == {
+    "error": "onboarding_conflict",
+}
+assert [row["id"] for row in request("/api/logs", auth=imported)[1]] == [local_log]
+replay = {**change, "id": local_log, "payload": local_payload}
+for _ in range(2):
+    assert request("/api/sync/push", method="POST", auth=imported, body={"changes": {"logs": [replay]}})[1] == {
+        "accepted": [local_log], "rejected": [],
+    }
+assert [row["id"] for row in request(f"/api/logs/{local_log}/history", auth=imported)[1]] == [local_history]
+assert request(f"/api/logs/{local_log}/history", auth=chatgpt_empty)[1] == []
+review_selected = approve(SUBMITTED, submitted_id, SUBMITTED_RESOURCE, review=True, context=True)
+assert chatgpt_logs(review_selected["access_token"], "?place=HOME")["items"][0]["note"] == CONTEXT["note"]
+print("PASS ChatGPT local snapshot IDs, idempotent outbox replay, and reviewer opt-in")

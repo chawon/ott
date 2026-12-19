@@ -49,6 +49,7 @@ start_api() {
     --env CHATGPT_OAUTH_ISSUER=https://chatgpt-verify.example/oauth \
     --env CHATGPT_RESOURCE_SERVER_URL=https://chatgpt-verify.example/mcp \
     --env CHATGPT_ACCESS_TOKEN_TTL_SECONDS=6 \
+    --env CHATGPT_REFRESH_TOKEN_TTL_SECONDS=6 \
     --env CHATGPT_REVIEW_USERNAME=api-test-reviewer \
     --env CHATGPT_REVIEW_PASSWORD=api-test-review-password \
     --env CHATGPT_REVIEW_PAIRING_CODE=RTQA24AB \

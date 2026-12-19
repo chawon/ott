@@ -67,27 +67,19 @@ public class LogService {
     public List<ChatGptTimelineLogDto> listForChatGpt(
             UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit
     ) {
-        return listForAi(userId, titleType, status, ott, sortByHistory, limit, false, null, null)
-                .stream().map(log -> ChatGptTimelineLogDto.from(log, false, false)).toList();
+        return listForAiTimeline(userId, titleType, status, ott, sortByHistory, limit, false, null, null, false);
     }
 
     @Transactional(readOnly = true)
-    public List<ChatGptTimelineLogDto> listForPublicAi(
+    public List<ChatGptTimelineLogDto> listForAiTimeline(
             UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit,
-            boolean contextAllowed, Place place, Occasion occasion
-    ) {
-        return listForAi(userId, titleType, status, ott, sortByHistory, limit, contextAllowed, place, occasion)
-                .stream().map(log -> ChatGptTimelineLogDto.from(log, contextAllowed, true)).toList();
-    }
-
-    private List<WatchLogEntity> listForAi(
-            UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit,
-            boolean contextAllowed, Place place, Occasion occasion
+            boolean contextAllowed, Place place, Occasion occasion, boolean includeSeriesPosition
     ) {
         int safeLimit = Math.max(1, Math.min(limit, 50));
         return findFiltered(null, status, null, ott, null,
                 contextAllowed ? place : null, contextAllowed ? occasion : null, userId, sortByHistory,
-                titleType == null ? null : titleType.name(), null, null, safeLimit);
+                titleType == null ? null : titleType.name(), null, null, safeLimit).stream()
+                .map(log -> ChatGptTimelineLogDto.from(log, contextAllowed, includeSeriesPosition)).toList();
     }
 
     @Transactional(readOnly = true)

@@ -4,15 +4,18 @@ import com.watchlog.api.chatgpt.ChatGptProperties;
 import com.watchlog.api.dto.AuthPairResponse;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.repo.ChatGptAuthorizationCodeRepository;
+import com.watchlog.api.service.AccountWriteLock;
 import com.watchlog.api.service.AuthService;
 import com.watchlog.api.service.ChatGptOAuthService;
 import com.watchlog.api.service.ChatGptTokenService;
+import com.watchlog.api.service.PublicAiOnboardingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -59,8 +62,9 @@ class ChatGptAuthorizationControllerTest {
         properties.setReviewUsername("synthetic-reviewer");
         properties.setReviewPassword("synthetic-review-password");
         properties.setReviewPairingCode("TEST224X");
-        oauth = new ChatGptOAuthService(properties, codes, new ChatGptTokenService(properties), auth);
-        mvc = MockMvcBuilders.standaloneSetup(new ChatGptAuthorizationController(oauth)).build();
+        oauth = new ChatGptOAuthService(properties, codes, new ChatGptTokenService(properties), auth,
+                mock(AccountWriteLock.class), mock(JdbcClient.class));
+        mvc = MockMvcBuilders.standaloneSetup(new ChatGptAuthorizationController(oauth, mock(PublicAiOnboardingService.class))).build();
         clientId = register(CALLBACK);
     }
 
@@ -70,7 +74,8 @@ class ChatGptAuthorizationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().json("""
-                        {"clientName":"ChatGPT demo","scopes":["timeline.read"],"reviewAvailable":true}
+                        {"clientName":"ChatGPT demo","scopes":["timeline.read"],"reviewAvailable":true,
+                         "browser":{"status":"unavailable"}}
                         """, JsonCompareMode.STRICT));
         verifyNoInteractions(auth, codes);
     }
@@ -122,7 +127,7 @@ class ChatGptAuthorizationControllerTest {
             params.add("pairing_code", properties.getReviewPairingCode());
         }
 
-        when(auth.pair(properties.getReviewPairingCode(), null, USER_AGENT))
+        when(auth.pairAiWithCode(properties.getReviewPairingCode(), clientId, USER_AGENT, true))
                 .thenReturn(new AuthPairResponse(UUID.randomUUID(), UUID.randomUUID(), properties.getReviewPairingCode()));
         String location = mvc.perform(decision(params)).andExpect(status().isSeeOther())
                 .andExpect(header().string(HttpHeaders.LOCATION, startsWith(CALLBACK + "&code=")))
@@ -136,7 +141,8 @@ class ChatGptAuthorizationControllerTest {
         var params = oauthParams();
         params.add("decision", "approve");
         params.add("pairing_code", "BAD-CODE");
-        when(auth.pair("BAD-CODE", null, USER_AGENT)).thenThrow(new IllegalArgumentException("Invalid pairing code"));
+        when(auth.pairAiWithCode("BAD-CODE", clientId, USER_AGENT, true))
+                .thenThrow(new IllegalArgumentException("Invalid pairing code"));
         mvc.perform(decision(params)).andExpect(status().isBadRequest())
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(content().json("""
