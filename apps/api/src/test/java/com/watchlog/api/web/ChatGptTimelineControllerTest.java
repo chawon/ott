@@ -10,6 +10,7 @@ import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.repo.ChatGptAuthorizationCodeRepository;
 import com.watchlog.api.repo.WatchLogRepository;
+import com.watchlog.api.service.AccountWriteLock;
 import com.watchlog.api.service.AuthService;
 import com.watchlog.api.service.ChatGptOAuthService;
 import com.watchlog.api.service.ChatGptTokenService;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -66,7 +68,8 @@ class ChatGptTimelineControllerTest {
         properties.setOauthIssuer(ISSUER);
         properties.setResourceServerUrl(RESOURCE);
         tokens = new ChatGptTokenService(properties);
-        oauth = new ChatGptOAuthService(properties, mock(ChatGptAuthorizationCodeRepository.class), tokens, auth);
+        oauth = new ChatGptOAuthService(properties, mock(ChatGptAuthorizationCodeRepository.class), tokens, auth,
+                mock(AccountWriteLock.class), mock(JdbcClient.class));
         http = MockMvcBuilders.standaloneSetup(
                 new ChatGptTimelineController(tokens, auth, new LogService(logs, null, null, null)),
                 new ChatGptOAuthController(oauth, properties)
@@ -115,6 +118,20 @@ class ChatGptTimelineControllerTest {
         when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
         http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read"))))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
+
+    @Test
+    void legacyTokenUsesBasicV2ButCannotFilterByPrivateContext() throws Exception {
+        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
+        String authorization = "Bearer " + legacyToken(List.of("timeline.read"));
+        String v2 = "/api/chatgpt/timeline/v2/logs";
+        http.perform(get(v2).header(HttpHeaders.AUTHORIZATION, authorization).queryParam("place", "HOME"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().json("{\"error\":\"context_consent_required\"}", JsonCompareMode.STRICT));
+        verifyNoInteractions(logs);
+        http.perform(get(v2).header(HttpHeaders.AUTHORIZATION, authorization).queryParam("sort", "history"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"items\":[],\"emptyReason\":\"empty_timeline\"}", JsonCompareMode.STRICT));
     }
 
     @ParameterizedTest

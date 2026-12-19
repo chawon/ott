@@ -64,6 +64,17 @@ public class PublicAiOnboardingService {
 
     @Transactional
     public AuthRegisterResponse start(String key, String mode, Snapshot snapshot, String userAgent, String language) {
+        return start(key, "", mode, snapshot, userAgent, language);
+    }
+
+    @Transactional
+    public AuthRegisterResponse startForChatGpt(String clientId, String key, String mode, Snapshot snapshot,
+                                               String userAgent, String language) {
+        return start(key, "chatgpt:" + clientId + ":", mode, snapshot, userAgent, language);
+    }
+
+    private AuthRegisterResponse start(String key, String keyNamespace, String mode, Snapshot snapshot,
+                                       String userAgent, String language) {
         if (key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
             throw new IllegalArgumentException("Invalid onboarding key");
         }
@@ -71,7 +82,7 @@ public class PublicAiOnboardingService {
             throw new IllegalArgumentException("Invalid onboarding mode or snapshot");
         }
 
-        byte[] keyDigest = ChatGptOAuthService.sha256(key);
+        byte[] keyDigest = ChatGptOAuthService.sha256(keyNamespace + key);
         String keyHash = HexFormat.of().formatHex(keyDigest);
         String requestHash = HexFormat.of().formatHex(ChatGptOAuthService.sha256(json.writeValueAsString(
                 new SnapshotRequest(mode, snapshot))));

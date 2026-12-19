@@ -3,7 +3,6 @@ package com.watchlog.api.web;
 import com.watchlog.api.chatgpt.ChatGptProperties;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.dto.ChatGptClientRegistrationResponse;
-import com.watchlog.api.dto.ChatGptTokenResponse;
 import com.watchlog.api.service.ChatGptOAuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
@@ -43,7 +42,7 @@ public class ChatGptOAuthController {
         metadata.put("token_endpoint", properties.getOauthIssuer() + "/token");
         metadata.put("registration_endpoint", properties.getOauthIssuer() + "/register");
         metadata.put("response_types_supported", List.of("code"));
-        metadata.put("grant_types_supported", List.of("authorization_code"));
+        metadata.put("grant_types_supported", ChatGptOAuthService.GRANT_TYPES);
         metadata.put("token_endpoint_auth_methods_supported", List.of("none"));
         metadata.put("code_challenge_methods_supported", List.of("S256"));
         metadata.put("scopes_supported", oauthService.supportedScopes());
@@ -133,7 +132,8 @@ public class ChatGptOAuthController {
                     pairingCode,
                     reviewUsername,
                     reviewPassword,
-                    request.getHeader(HttpHeaders.USER_AGENT)
+                    request.getHeader(HttpHeaders.USER_AGENT),
+                    false
             );
 
             String redirectLocation = UriComponentsBuilder.fromUriString(redirectUri)
@@ -156,24 +156,16 @@ public class ChatGptOAuthController {
     public ResponseEntity<?> token(@RequestParam MultiValueMap<String, String> form) {
         try {
             String grantType = form.getFirst("grant_type");
-            if (!"authorization_code".equals(grantType)) {
-                return oauthError("unsupported_grant_type", "Only authorization_code is supported");
+            if (grantType == null || !ChatGptOAuthService.GRANT_TYPES.contains(grantType)) {
+                return oauthError("unsupported_grant_type", "Supported grants are authorization_code and refresh_token");
             }
 
             String clientId = form.getFirst("client_id");
-            String code = form.getFirst("code");
-            String codeVerifier = form.getFirst("code_verifier");
-            String redirectUri = form.getFirst("redirect_uri");
             String resource = form.getFirst("resource");
-
-            oauthService.verifyClient(clientId, redirectUri);
-            ChatGptTokenResponse response = oauthService.exchangeAuthorizationCode(
-                    clientId,
-                    code,
-                    codeVerifier,
-                    redirectUri,
-                    resource
-            );
+            var response = "authorization_code".equals(grantType)
+                    ? oauthService.exchangeAuthorizationCode(clientId, form.getFirst("code"),
+                            form.getFirst("code_verifier"), form.getFirst("redirect_uri"), resource)
+                    : oauthService.refreshAccessToken(clientId, form.getFirst("refresh_token"), resource, form.getFirst("scope"));
 
             return ResponseEntity.ok()
                     .header(HttpHeaders.CACHE_CONTROL, "no-store")

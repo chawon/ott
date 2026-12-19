@@ -218,7 +218,7 @@
 
 ### ChatGPT App
 
-현재 상태(`2026-10-10` 사용자 확인): 심사 탈락 후 서비스하지 않는다. 아래 연결 코드와 API 계약은 유지보수 대상으로 남아 있으며, 재제출 준비 범위는 [후속 채널 개편 방향](changes/v2-channel-strategy.md#chatgpt-앱)을 따른다.
+12월 19일 ChatGPT 앱 1.0.3의 공식 게시를 확인했다. API 다음 버전은 [#244의 기능·심사 계획](changes/chatgpt-next-version-244-2026-12-19.md)을 따른다.
 
 1. Public MCP endpoint
    1. `GET|POST|DELETE /chatgpt/mcp`
@@ -232,11 +232,16 @@
    1. `POST /chatgpt/oauth/register`
    2. `GET|POST /chatgpt/oauth/authorize`
    3. `POST /chatgpt/oauth/token`
-5. v1 범위
-   1. 읽기 전용만 지원한다.
-   2. 개인 도구는 `timeline.list_recent_logs` 하나만 제공한다.
-   3. 사용자는 OAuth 승인 화면에서 `Settings / Account`의 pairing code 또는 recovery code로 연결한다.
-   4. 쓰기(create/update/delete)는 지원하지 않는다.
+5. 타임라인 조회
+   1. `GET /api/chatgpt/timeline/logs`는 1.0.3의 배열이다. 작품, 상태, 느낌, 감상처, KST 감상일만 반환한다.
+   2. 새 Web은 `GET /api/chatgpt/timeline/v2/logs`를 호출한다. 성공의 `emptyReason`은 결과가 있으면 `null`, 제약 조건 없이 비어 있으면 `empty_timeline`, 필터로 0건이면 `no_matches`다. `sort`와 `limit`은 빈 상태 판단의 제약 조건에 포함하지 않는다.
+   3. `timeline.read` 토큰 중 해당 승인에서 선택 동의한 경우에만 메모·장소·상황을 포함한다. 선택 동의 없이 `place` 또는 `occasion`을 요청하면 `403 context_consent_required`다. 만료·해제된 토큰과 다른 커넥터의 토큰은 `401 invalid_token`이다.
+6. 승인과 세션
+   1. API `GET /oauth/chatgpt/authorize/prepare`는 OAuth 입력을 검증한다. 활성 일반 기기의 `X-User-Id`와 `X-Device-Id`를 함께 전달하면 계정의 기록 건수를 반환한다.
+   2. API `POST /oauth/chatgpt/authorize/onboarding`은 43자 base64url `Idempotency-Key`와 `authorization`, `mode=empty|local_sync`, 로컬 복사의 `snapshot`을 받는다. 브라우저는 응답 세션을 설치하고 승인 결정을 이어간다. 동일한 ChatGPT 클라이언트·키·요청의 재시도는 같은 세션을 반환한다. 새 빈 계정은 소유자가 없는 기존 기록과 격리된다. 스냅샷의 기록·이력 ID는 보존하며 충돌은 `409 onboarding_conflict`다.
+   3. API `POST /oauth/chatgpt/authorize/decision`은 `browser`, `code`, `review` 방식과 선택 `include_context=true`를 받는다. 승인·거부는 등록된 반환 경로에 `state`를 돌려준다. 코드 교환과 회전 갱신에서 같은 승인 범위를 유지한다.
+   4. ChatGPT는 기존 발행자·대상·서명 키를 사용한다. 공용 AI와 연결을 구분한다. 같은 계정·클라이언트로 재연결하면 기기를 재사용하며, 사용자가 기기를 해제하면 해당 접근·갱신이 즉시 중단된다.
+7. 개인 도구는 읽기 전용 `timeline.list_recent_logs`다. 첫 기록은 사용자가 ottline에서 저장한다.
 
 ---
 

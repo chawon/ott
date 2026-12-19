@@ -1,15 +1,19 @@
 package com.watchlog.api.web;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.watchlog.api.service.ChatGptOAuthService;
+import com.watchlog.api.service.PublicAiOnboardingService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 record OAuthApproval(
@@ -68,6 +72,39 @@ record OAuthApproval(
         return ResponseEntity.status(HttpStatus.SEE_OTHER).cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.LOCATION, location).build();
     }
+
+    static Browser browser(String userId, String deviceId, PublicAiOnboardingService onboarding) {
+        if (userId == null && deviceId == null) return new Browser("unavailable", null);
+        var session = BrowserSession.parse(userId, deviceId);
+        return new Browser("active", onboarding.browserRecordCount(session.userId(), session.deviceId()));
+    }
+
+    static void requireOnboardingKey(String key) {
+        if (key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
+            throw new InvalidApproval("invalid_onboarding_key", "Idempotency-Key");
+        }
+    }
+
+    static ResponseEntity<Map<String, String>> noStoreError(HttpStatus status, String code) {
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("error", code));
+    }
+
+    record Browser(String status, @JsonInclude(JsonInclude.Include.NON_NULL) Long recordCount) {}
+
+    record BrowserSession(UUID userId, UUID deviceId) {
+        static BrowserSession parse(String userId, String deviceId) {
+            try {
+                if (userId != null && deviceId != null) {
+                    return new BrowserSession(UUID.fromString(userId), UUID.fromString(deviceId));
+                }
+            } catch (IllegalArgumentException invalid) {
+                // Missing and malformed browser credentials share the unauthorized response.
+            }
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Active device is required");
+        }
+    }
+
+    record OnboardingRequest(Map<String, String> authorization, String mode, PublicAiOnboardingService.Snapshot snapshot) {}
 
     static final class InvalidApproval extends RuntimeException {
         final String reason;

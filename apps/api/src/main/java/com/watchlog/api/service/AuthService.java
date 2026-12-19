@@ -124,30 +124,32 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthPairResponse pairAiWithCode(String code, String clientId, String userAgent) {
+    public AuthPairResponse pairAiWithCode(String code, String clientId, String userAgent, boolean retainExistingDevices) {
         UUID userId = findPairingUser(code).getId();
         writeLock.acquire(userId);
         var user = findPairingUser(code);
         if (!userId.equals(user.getId())) {
             throw new IllegalArgumentException("Invalid pairing code");
         }
-        return connectAiDevice(user, clientId, userAgent);
+        return connectAiDevice(user, clientId, userAgent, retainExistingDevices);
     }
 
     @Transactional
-    public AuthPairResponse connectAiFromBrowser(UUID userId, UUID deviceId, String clientId, String userAgent) {
+    public AuthPairResponse connectAiFromBrowser(UUID userId, UUID deviceId, String clientId, String userAgent,
+                                                 boolean retainExistingDevices) {
         requireActiveDevice(userId, deviceId);
         writeLock.acquire(userId);
         requireActiveDevice(userId, deviceId);
         var user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Active device is required"));
-        return connectAiDevice(user, clientId, userAgent);
+        return connectAiDevice(user, clientId, userAgent, retainExistingDevices);
     }
 
-    private AuthPairResponse connectAiDevice(UserEntity user, String clientId, String userAgent) {
+    private AuthPairResponse connectAiDevice(UserEntity user, String clientId, String userAgent,
+                                             boolean retainExistingDevices) {
         var active = userDeviceRepository.findChatGptDevices(user.getId(), clientId);
         var device = active.stream().findFirst().orElseGet(() -> new UserDeviceEntity(UUID.randomUUID(), user));
-        active.stream().skip(1).forEach(this::unlinkDevice);
+        if (!retainExistingDevices) active.stream().skip(1).forEach(this::unlinkDevice);
         device.setUserAgent(userAgent);
         device.setOs("AI");
         device.setBrowser("AI chat");

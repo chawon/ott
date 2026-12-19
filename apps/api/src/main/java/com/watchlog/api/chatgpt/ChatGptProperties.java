@@ -11,6 +11,7 @@ public class ChatGptProperties {
     private String resourceDocumentationUrl = "http://localhost:3000/chatgpt";
     private long authorizationCodeTtlSeconds = 600;
     private long accessTokenTtlSeconds = 3600;
+    private long refreshTokenTtlSeconds = 2592000;
     private String reviewUsername = "";
     private String reviewPassword = "";
     private String reviewPairingCode = "";
@@ -62,6 +63,14 @@ public class ChatGptProperties {
 
     public void setAccessTokenTtlSeconds(long accessTokenTtlSeconds) {
         this.accessTokenTtlSeconds = accessTokenTtlSeconds;
+    }
+
+    public long getRefreshTokenTtlSeconds() {
+        return refreshTokenTtlSeconds;
+    }
+
+    public void setRefreshTokenTtlSeconds(long refreshTokenTtlSeconds) {
+        this.refreshTokenTtlSeconds = refreshTokenTtlSeconds;
     }
 
     public String getReviewUsername() {

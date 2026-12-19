@@ -1,9 +1,9 @@
 package com.watchlog.api.web;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.watchlog.api.chatgpt.PublicAiProperties;
 import com.watchlog.api.dto.AuthRegisterResponse;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
+import com.watchlog.api.service.ChatGptOAuthService;
 import com.watchlog.api.service.PublicAiOAuthService;
 import com.watchlog.api.service.PublicAiOnboardingService;
 import org.hibernate.exception.ConstraintViolationException;
@@ -26,12 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
-import static com.watchlog.api.web.OAuthApproval.InvalidApproval;
-import static com.watchlog.api.web.OAuthApproval.checked;
-import static com.watchlog.api.web.OAuthApproval.redirect;
-import static com.watchlog.api.web.OAuthApproval.required;
+import static com.watchlog.api.web.OAuthApproval.*;
 
 @RestController
 @RequestMapping("/oauth/ai")
@@ -58,7 +54,7 @@ public class PublicAiOAuthController {
                 "token_endpoint", issuer + "/token",
                 "registration_endpoint", issuer + "/register",
                 "response_types_supported", List.of("code"),
-                "grant_types_supported", PublicAiOAuthService.GRANT_TYPES,
+                "grant_types_supported", ChatGptOAuthService.GRANT_TYPES,
                 "token_endpoint_auth_methods_supported", List.of("none"),
                 "code_challenge_methods_supported", List.of("S256"),
                 "scopes_supported", oauth.authorization().supportedScopes(),
@@ -72,7 +68,7 @@ public class PublicAiOAuthController {
             return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                     .body(oauth.register(registration));
         } catch (IllegalArgumentException invalid) {
-            return error(HttpStatus.BAD_REQUEST, "invalid_client_metadata");
+            return noStoreError(HttpStatus.BAD_REQUEST, "invalid_client_metadata");
         }
     }
 
@@ -83,13 +79,9 @@ public class PublicAiOAuthController {
             @RequestHeader(value = DEVICE_ID, required = false) String deviceId
     ) {
         var request = OAuthApproval.read(parameters, oauth.authorization());
-        Browser browser = new Browser("unavailable", null);
-        if (userId != null || deviceId != null) {
-            var session = BrowserSession.parse(userId, deviceId);
-            browser = new Browser("active", onboarding.browserRecordCount(session.userId(), session.deviceId()));
-        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new ApprovalContext(request.client().clientName(), request.scopes(), browser));
+                .body(new ApprovalContext(request.client().clientName(), request.scopes(),
+                        browser(userId, deviceId, onboarding)));
     }
 
     @PostMapping(value = "/authorize/decision", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
@@ -127,9 +119,7 @@ public class PublicAiOAuthController {
             @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language
     ) {
         OAuthApproval.read(input.authorization() == null ? Map.of() : input.authorization(), oauth.authorization());
-        if (key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
-            throw new InvalidApproval("invalid_onboarding_key", "Idempotency-Key");
-        }
+        requireOnboardingKey(key);
         var registration = checked("invalid_snapshot", "snapshot", () ->
                 onboarding.start(key, input.mode(), input.snapshot(), userAgent, language));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(registration);
@@ -138,8 +128,8 @@ public class PublicAiOAuthController {
     @PostMapping(value = "/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public ResponseEntity<?> token(@RequestParam MultiValueMap<String, String> form) {
         String grant = form.getFirst("grant_type");
-        if (grant == null || !PublicAiOAuthService.GRANT_TYPES.contains(grant)) {
-            return error(HttpStatus.BAD_REQUEST, "unsupported_grant_type");
+        if (grant == null || !ChatGptOAuthService.GRANT_TYPES.contains(grant)) {
+            return noStoreError(HttpStatus.BAD_REQUEST, "unsupported_grant_type");
         }
         try {
             String client = form.getFirst("client_id");
@@ -150,7 +140,7 @@ public class PublicAiOAuthController {
                     : oauth.refresh(client, form.getFirst("refresh_token"), resource, form.getFirst("scope"));
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(token);
         } catch (IllegalArgumentException invalid) {
-            return error(HttpStatus.BAD_REQUEST, "invalid_grant");
+            return noStoreError(HttpStatus.BAD_REQUEST, "invalid_grant");
         }
     }
 
@@ -163,33 +153,14 @@ public class PublicAiOAuthController {
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, String>> invalidDevice(ResponseStatusException error) {
         if (error.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) throw error;
-        return error(HttpStatus.UNAUTHORIZED, "invalid_device");
+        return noStoreError(HttpStatus.UNAUTHORIZED, "invalid_device");
     }
 
     @ExceptionHandler({PublicAiOnboardingService.OnboardingConflict.class, DataIntegrityViolationException.class,
             ConstraintViolationException.class})
     ResponseEntity<Map<String, String>> onboardingConflict() {
-        return error(HttpStatus.CONFLICT, "onboarding_conflict");
+        return noStoreError(HttpStatus.CONFLICT, "onboarding_conflict");
     }
 
-    private static ResponseEntity<Map<String, String>> error(HttpStatus status, String code) {
-        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(Map.of("error", code));
-    }
-
-    private record BrowserSession(UUID userId, UUID deviceId) {
-        static BrowserSession parse(String userId, String deviceId) {
-            try {
-                if (userId != null && deviceId != null) {
-                    return new BrowserSession(UUID.fromString(userId), UUID.fromString(deviceId));
-                }
-            } catch (IllegalArgumentException invalid) {
-                // Treat malformed and missing browser credentials the same way.
-            }
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Active device is required");
-        }
-    }
-
-    public record Browser(String status, @JsonInclude(JsonInclude.Include.NON_NULL) Long recordCount) {}
     public record ApprovalContext(String clientName, List<String> scopes, Browser browser) {}
-    public record OnboardingRequest(Map<String, String> authorization, String mode, PublicAiOnboardingService.Snapshot snapshot) {}
 }
