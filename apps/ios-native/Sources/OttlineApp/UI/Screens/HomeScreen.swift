@@ -59,6 +59,17 @@ public struct HomeScreen: View {
         self.onStartBrowserHandoff = onStartBrowserHandoff
     }
 
+    /// One-time recovery card reminder for people with a single linked device (#237).
+    private var singleDeviceRecoveryReminder: some View {
+        SingleDeviceRecoveryCardBanner(
+            onOpen: {
+                repository.dismissSingleDeviceRecoveryReminder()
+                onOpenMySpacePairing()
+            },
+            onDismiss: { repository.dismissSingleDeviceRecoveryReminder() }
+        )
+    }
+
     private func yearEndRecapNoticeBanner(recap: SeasonalRecap) -> some View {
         let props: [String: String] = [
             "recapKey": YearEndRecapBuilder.recapKey,
@@ -198,6 +209,10 @@ public struct HomeScreen: View {
                             yearEndRecapNoticeBanner(recap: recap)
                         }
 
+                        if repository.shouldShowSingleDeviceRecoveryReminder {
+                            singleDeviceRecoveryReminder
+                        }
+
                         if !availableMonths.isEmpty {
                             horizontalMonthSelector(availableMonths: availableMonths, selectedMonth: selectedMonth)
                         }
@@ -231,6 +246,10 @@ public struct HomeScreen: View {
 
                     if showYearEndNotice, let recap = homeYearEndRecap {
                         yearEndRecapNoticeBanner(recap: recap)
+                    }
+
+                    if repository.shouldShowSingleDeviceRecoveryReminder {
+                        singleDeviceRecoveryReminder
                     }
                 }
 

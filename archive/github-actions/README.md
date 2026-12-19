@@ -8,6 +8,6 @@
 | [native-ios-ci.yml](native-ios-ci.yml) | 이전 Expo React Native 검증. iOS·iPadOS 공개 앱은 SwiftUI v2로 전환됐다. | 정리 전 main `4db7be6`에서 내용 변경 없이 이동했다. |
 | [native-ios-testflight.yml](native-ios-testflight.yml) | 이전 Expo/EAS 제출. 현재 SwiftUI v2의 TestFlight 워크플로가 별도로 있다. | 정리 전 main `4db7be6`에서 내용 변경 없이 이동했다. |
 
-원본에는 당시의 소스 경로·트리거·도구 버전이 그대로 남아 있다. `apps/native`는 기존 설치판의 데이터 이전과 회귀 검증에 필요한 참고 소스로 유지한다. 이 파일들을 현행 워크플로 디렉터리에 복사하거나 이전 바이너리를 배포하려면 현재 스토어 버전·서명·데이터 이전 정책부터 다시 검토한다.
+원본에는 당시의 소스 경로·트리거·도구 버전이 그대로 남아 있다. 당시 `apps/native`에 있던 [Expo iOS 소스](../ios-expo/)는 기존 설치판의 데이터 이전과 회귀 검증에 필요한 참고 소스로 유지한다. 이 파일들을 현행 워크플로 디렉터리에 복사하거나 이전 바이너리를 배포하려면 현재 스토어 버전·서명·데이터 이전 정책부터 다시 검토한다.
 
 이전 Android TWA의 워크플로 3개는 별도 [TWA 보관함](../android-twa/workflows/)에 있다. 기존 run과 배포 증거를 삭제하는 정리가 아니다.

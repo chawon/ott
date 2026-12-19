@@ -139,7 +139,7 @@ public struct OttlineMacApp: App {
         .defaultSize(width: 1220, height: 820)
         .commands {
             CommandGroup(after: .newItem) {
-                Button(OttlineStrings.tr("새 기록 남기기", "New Record", locale: locale)) {
+                Button(OttlineStrings.tr("새 기록 남기기", "New record", locale: locale)) {
                     appState.quickRecordRequest = QuickRecordRequest(autoFocusSearch: true)
                 }
                 .keyboardShortcut("n", modifiers: .command)
@@ -163,7 +163,7 @@ public struct OttlineMacApp: App {
                 }
                 .keyboardShortcut("3", modifiers: .command)
 
-                Button(OttlineStrings.tr("내 공간", "My Space", locale: locale)) {
+                Button(OttlineStrings.tr("내 공간", "My space", locale: locale)) {
                     appState.overlayStack.removeAll()
                     appState.activeTab = .mySpace
                 }
@@ -171,7 +171,7 @@ public struct OttlineMacApp: App {
 
                 Divider()
 
-                Button(OttlineStrings.tr("지금 동기화", "Sync Now", locale: locale)) {
+                Button(OttlineStrings.tr("지금 동기화", "Sync now", locale: locale)) {
                     repository?.triggerSyncAsync()
                 }
                 .keyboardShortcut("r", modifiers: .command)

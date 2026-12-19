@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import GoogleBooksAttribution from "@/components/GoogleBooksAttribution";
 import { api } from "@/lib/api";
 import { googleBooksUrl } from "@/lib/googleBooks";
-import { selectPopularTitleFillers } from "@/lib/titleFallback";
+import { latestPopularSeason, selectPopularTitleFillers } from "@/lib/titleFallback";
 import type {
   DiscussionListItem,
   TitleSearchItem,
@@ -46,7 +46,7 @@ export default function TitleSearchBox({
   dialogLayout = false,
   onContentTypeChange,
 }: {
-  onSelect: (item: TitleSearchItem) => void;
+  onSelect: (item: TitleSearchItem, source: TitleSelectSource) => void;
   onSearchComplete?: (result: {
     contentType: "video" | "book";
     queryLength: number;
@@ -69,6 +69,7 @@ export default function TitleSearchBox({
   dialogLayout?: boolean;
   onContentTypeChange?: (type: "video" | "book") => void;
 }) {
+  const tQuick = useTranslations("QuickLogCard");
   const tTitleSearch = useTranslations("TitleSearchBox");
   const locale = useLocale();
   const [q, setQ] = useState("");
@@ -242,7 +243,7 @@ export default function TitleSearchBox({
 
         try {
           const trends = await api<TitleSearchItem[]>(
-            `/titles/popular?limit=${TITLE_SUGGESTION_LIMIT * 2}`,
+            `/titles/popular?limit=${TITLE_SUGGESTION_LIMIT * 2}&includeLatestSeason=true`,
           );
           if (!cancelled) {
             setPopularSuggestions(
@@ -299,7 +300,7 @@ export default function TitleSearchBox({
       resultRank,
     });
     inputRef.current?.blur();
-    onSelect(item);
+    onSelect(item, source);
     setQ("");
     setOpen(false);
     setItems([]);
@@ -637,13 +638,17 @@ export default function TitleSearchBox({
                     )
                     .map((t) => {
                       const key = `popular:${t.provider}:${t.providerId}`;
+                      const season = latestPopularSeason(t);
+                      const posterUrl = season?.posterUrl || t.posterUrl;
                       const typeLabel =
                         t.type === "movie"
                           ? tTitleSearch("typeMovie")
                           : t.type === "series"
                             ? tTitleSearch("typeSeries")
                             : tTitleSearch("typeBook");
-                      const meta = `${typeLabel}${t.year ? ` · ${t.year}` : ""}`;
+                      const meta = season
+                        ? `${tQuick("seasonValue", { number: season.seasonNumber })} · ${season.year}`
+                        : `${typeLabel}${t.year ? ` · ${t.year}` : ""}`;
 
                       return (
                         <button
@@ -661,12 +666,10 @@ export default function TitleSearchBox({
                               "rounded-lg border border-border shadow-sm",
                             )}
                           >
-                            {t.posterUrl ? (
+                            {posterUrl ? (
                               <Image
-                                src={
-                                  tmdbResize(t.posterUrl, "w185") ?? t.posterUrl
-                                }
-                                alt={t.name}
+                                src={tmdbResize(posterUrl, "w185") ?? posterUrl}
+                                alt=""
                                 width={56}
                                 height={80}
                                 className={cn(

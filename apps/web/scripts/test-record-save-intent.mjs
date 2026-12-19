@@ -76,6 +76,22 @@ const cases = [
     width: 1440,
     height: 1000,
   },
+  {
+    name: "ticket-ko-local-film",
+    locale: "ko",
+    type: "movie",
+    width: 390,
+    height: 844,
+    ticket: "local",
+  },
+  {
+    name: "ticket-en-public-film",
+    locale: "en",
+    type: "movie",
+    width: 390,
+    height: 844,
+    ticket: "public",
+  },
 ].filter(
   (item) =>
     !process.env.RECORD_SAVE_QA_CASE ||
@@ -84,6 +100,7 @@ const cases = [
 
 try {
   for (const item of cases) {
+    const ticketCode = "A".repeat(43);
     const titleId = "10000000-0000-4000-8000-000000000031";
     const title = {
       id: titleId,
@@ -96,7 +113,7 @@ try {
       genres: [],
       isbn13: item.type === "book" ? "9788936433598" : undefined,
     };
-    const state = { log: null, pushes: [], errors: [] };
+    const state = { log: null, pushedTitle: null, pushes: [], errors: [] };
     const context = await browser.newContext({
       viewport: { width: item.width, height: item.height },
       locale: item.locale === "ko" ? "ko-KR" : "en-US",
@@ -127,15 +144,36 @@ try {
         });
       if (path === "/titles/search") return reply([title]);
       if (path === "/titles/popular") return reply([]);
+      if (item.ticket && path === `/story-tickets/${ticketCode}`) {
+        const { name, type, year, provider, providerId } = title;
+        return reply({
+          title: {
+            name,
+            type,
+            year,
+            ...(item.ticket === "public" ? { provider, providerId } : {}),
+          },
+          status: "DONE",
+          watchedOn: "2025-06-14",
+        });
+      }
       if (path === "/sync/push") {
         const body = request.postDataJSON();
         state.pushes.push(body);
+        if (item.ticket) {
+          const pushed = body.changes.titles[0];
+          state.pushedTitle = {
+            ...pushed.payload,
+            id: pushed.id,
+            updatedAt: pushed.updatedAt,
+          };
+        }
         for (const log of body.changes.logs)
           state.log = {
             ...state.log,
             ...log.payload,
             id: log.id,
-            titleId,
+            titleId: item.ticket ? log.payload.titleId : titleId,
             createdAt: log.updatedAt,
             updatedAt: log.updatedAt,
           };
@@ -148,7 +186,7 @@ try {
         return reply({
           serverTime: new Date().toISOString(),
           changes: {
-            titles: state.log ? [title] : [],
+            titles: state.log ? [state.pushedTitle ?? title] : [],
             logs: state.log ? [state.log] : [],
           },
         });
@@ -178,6 +216,60 @@ try {
     const page = await context.newPage();
     page.on("pageerror", (error) => state.errors.push(error.message));
     try {
+      if (item.ticket) {
+        const ko = item.locale === "ko";
+        await page.goto(`${base.origin}${ko ? "" : "/en"}/t/${ticketCode}`);
+        await page.getByRole("heading", { name: title.name }).waitFor();
+        await page
+          .getByRole("button", {
+            name: ko ? "나도 봤어요 남기기" : "Log as watched",
+          })
+          .click();
+        const save = page.getByTestId("record-save-initial");
+        await save.waitFor();
+        assert.equal(state.pushes.length, 0);
+        await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === "/api/sync/push" &&
+              response.ok(),
+          ),
+          save.click(),
+        ]);
+        await page.getByTestId("record-done").waitFor();
+        assert.equal((await readRows(page, "logs")).length, 1);
+        const cardName = ko ? "공유 카드 만들기" : "Create a share card";
+        await page.getByRole("button", { name: cardName, exact: true }).click();
+        const sheet = page.getByRole("dialog", { name: cardName });
+        await sheet
+          .getByRole("img", {
+            name: ko ? "공유 카드 미리보기" : "Share card preview",
+          })
+          .waitFor();
+        assert.equal(state.pushes.length, 1);
+        if (item.ticket === "local") {
+          assert.equal(state.pushedTitle.provider, "LOCAL");
+          assert.match(
+            state.pushedTitle.providerId,
+            /^story-[A-Za-z0-9_-]{43}$/,
+          );
+        } else {
+          assert.equal(state.pushedTitle.provider, title.provider);
+          assert.equal(state.pushedTitle.providerId, title.providerId);
+        }
+        assert.deepEqual(state.errors, []);
+        console.log(
+          JSON.stringify({
+            name: item.name,
+            result: "PASS",
+            records: 1,
+            pushes: 1,
+            shareCard: true,
+          }),
+        );
+        continue;
+      }
+
       await page.goto(`${base.origin}/${item.locale}?quick=1`);
       const dialog = page.getByRole("dialog");
       const input = page.getByTestId("title-search");

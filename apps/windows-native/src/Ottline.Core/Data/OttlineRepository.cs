@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Ottline.Core.Domain;
+using Ottline.Core.I18n;
 using Ottline.Core.Local;
 using Ottline.Core.Models;
 using Ottline.Core.Remote;
@@ -9,9 +11,18 @@ namespace Ottline.Core.Data;
 
 public sealed class OttlineRepository : IDisposable
 {
+    public const string LocalResetSuppressedKey = "local_reset_suppressed";
+    public const string AuthRevokedReconnectPendingKey = "auth_revoked_reconnect_pending";
+    public const string VaultReadDeferredKey = "vault_read_deferred";
+
+    public bool IsVaultReadDeferred =>
+        string.Equals(_db.GetAppSetting(VaultReadDeferredKey), "1", StringComparison.Ordinal);
+
     private readonly OttlineDatabase _db;
     private readonly OttlineApiClient _api;
+    private readonly IDeviceVaultStore _vault;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly object _settingsLock = new();
     private readonly object _recFlightLock = new();
     private readonly Dictionary<string, Task<RecommendationLoadResult>> _inFlightRecommendationTasks = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RecommendationStateSnapshot> _recommendationStateCache = new(StringComparer.OrdinalIgnoreCase);
@@ -22,25 +33,34 @@ public sealed class OttlineRepository : IDisposable
     public int RecommendationMaxConsecutivePollFailures { get; set; } = 5;
     public bool EnableRecommendationPosterEnrichment { get; set; } = true;
 
-    public OttlineRepository(OttlineDatabase? db = null, OttlineApiClient? api = null)
+    public OttlineRepository(
+        OttlineDatabase? db = null,
+        OttlineApiClient? api = null,
+        IDeviceVaultStore? vaultStore = null)
     {
         _db = db ?? new OttlineDatabase();
         _api = api ?? new OttlineApiClient();
+        _vault = vaultStore ?? (db == null ? new WindowsCredentialVaultStore() : NullDeviceVaultStore.Instance);
+        InitializeOrRestoreDeviceSession();
         RefreshApiConfiguration();
     }
 
     public OttlineDatabase Database => _db;
     public OttlineApiClient Api => _api;
+    public IDeviceVaultStore Vault => _vault;
 
     public LocalSettings GetSettings() => _db.LoadSettings();
 
     public LocalSettings UpdateSettings(Func<LocalSettings, LocalSettings> mutator)
     {
-        var current = _db.LoadSettings();
-        var updated = mutator(current);
-        _db.SaveSettings(updated);
-        RefreshApiConfiguration(updated);
-        return updated;
+        lock (_settingsLock)
+        {
+            var current = _db.LoadSettings();
+            var updated = mutator(current);
+            _db.SaveSettings(updated);
+            RefreshApiConfiguration(updated);
+            return updated;
+        }
     }
 
     private void RefreshApiConfiguration(LocalSettings? settings = null)
@@ -54,16 +74,930 @@ public sealed class OttlineRepository : IDisposable
 
     public void RefreshApi() => RefreshApiConfiguration();
 
+    private static string? ResolveEffectiveDeviceId(LocalSettings settings)
+    {
+        if (Guid.TryParse(settings.DeviceId, out _)) return settings.DeviceId.Trim();
+        if (Guid.TryParse(settings.AuthToken, out _)) return settings.AuthToken!.Trim();
+        return null;
+    }
+
+    private static string ConnectedDeviceCountKey(string userId) =>
+        $"connected_device_count:{userId.Trim().ToLowerInvariant()}";
+
+    private static string SingleDeviceRecoveryHintDismissedKey(string userId) =>
+        $"single_device_recovery_hint_dismissed:{userId.Trim().ToLowerInvariant()}";
+
+    private static string ReconnectSyncPendingKey(string userId) =>
+        $"reconnect_sync_pending:{userId.Trim().ToLowerInvariant()}";
+
+    public bool IsReconnectSyncPending
+    {
+        get
+        {
+            if (IsRevokedReconnectPending) return false;
+            var s = _db.LoadSettings();
+            if (!Guid.TryParse(s.UserId, out _)) return false;
+            return string.Equals(_db.GetAppSetting(ReconnectSyncPendingKey(s.UserId!)), "1", StringComparison.Ordinal);
+        }
+    }
+
+    public bool HasPendingDeviceRecovery => IsRevokedReconnectPending || IsReconnectSyncPending;
+
+    public RevokedReconnectState? GetRevokedReconnectState()
+    {
+        var raw = _db.GetAppSetting(AuthRevokedReconnectPendingKey);
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<RevokedReconnectState>(raw);
+            if (parsed != null && Guid.TryParse(parsed.UserId, out _) && Guid.TryParse(parsed.RevokedDeviceId, out _))
+            {
+                return parsed;
+            }
+        }
+        catch
+        {
+            // Ignore corrupt state
+        }
+        return null;
+    }
+
+    public bool IsRevokedReconnectPending => GetRevokedReconnectState() != null;
+
+    private void MarkDeviceRevoked(string userId, string deviceId, bool codeRejected = false)
+    {
+        if (!Guid.TryParse(userId, out _) || !Guid.TryParse(deviceId, out _)) return;
+        var existing = GetRevokedReconnectState();
+        var state = new RevokedReconnectState(
+            UserId: userId.Trim(),
+            RevokedDeviceId: deviceId.Trim(),
+            DetectedAt: existing?.DetectedAt ?? DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            CodeRejected: codeRejected || (existing?.CodeRejected ?? false)
+        );
+        _db.SetAppSetting(AuthRevokedReconnectPendingKey, JsonSerializer.Serialize(state));
+    }
+
+    private void ClearRevokedReconnectState()
+    {
+        var existing = GetRevokedReconnectState();
+        if (existing != null && Guid.TryParse(existing.UserId, out _))
+        {
+            _db.SetAppSetting(ReconnectSyncPendingKey(existing.UserId), null);
+        }
+        var current = _db.LoadSettings();
+        if (Guid.TryParse(current.UserId, out _))
+        {
+            _db.SetAppSetting(ReconnectSyncPendingKey(current.UserId!), null);
+        }
+        _db.SetAppSetting(AuthRevokedReconnectPendingKey, null);
+    }
+
+    private void PersistVaultFromSettings(LocalSettings settings)
+    {
+        if (IsRevokedReconnectPending) return;
+        var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
+        if (!Guid.TryParse(settings.UserId, out _) || string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            return;
+        }
+
+        _vault.WriteLocalDeviceCredential(
+            settings.UserId.Trim(),
+            effectiveDeviceId,
+            string.IsNullOrWhiteSpace(settings.RecoveryCode) ? null : settings.RecoveryCode.Trim()
+        );
+    }
+
+    public void SyncVaultFromCurrentSettings()
+    {
+        PersistVaultFromSettings(_db.LoadSettings());
+    }
+
+    private DeviceVaultReadOutcome TryResolveVaultBeforeAuth()
+    {
+        var settings = _db.LoadSettings();
+        var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
+        if (Guid.TryParse(settings.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            return DeviceVaultReadOutcome.Found;
+        }
+
+        if (string.Equals(_db.GetAppSetting(LocalResetSuppressedKey), "1", StringComparison.Ordinal))
+        {
+            if (_db.GetAllLogs().Count == 0 && _db.GetPendingOutbox().Count == 0)
+            {
+                return DeviceVaultReadOutcome.NotFound;
+            }
+
+            // User intentionally created new local records after an explicit local reset.
+            // Ensure any stale vault entry is deleted before clearing suppression and registering anew.
+            if (!_vault.DeleteLocalDeviceCredential())
+            {
+                _db.SetAppSetting(VaultReadDeferredKey, "1");
+                return DeviceVaultReadOutcome.ReadFailed;
+            }
+            _db.SetAppSetting(LocalResetSuppressedKey, null);
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            return DeviceVaultReadOutcome.NotFound;
+        }
+
+        var probe = _vault.ProbeLocalDeviceCredential();
+        if (probe.Outcome == DeviceVaultReadOutcome.ReadFailed)
+        {
+            _db.SetAppSetting(VaultReadDeferredKey, "1");
+            return DeviceVaultReadOutcome.ReadFailed;
+        }
+
+        if (probe.Outcome == DeviceVaultReadOutcome.Found && probe.Record != null)
+        {
+            var restoredUserId = probe.Record.UserId.Trim();
+            var restoredDeviceId = probe.Record.DeviceId.Trim();
+            var restoredCode = string.IsNullOrWhiteSpace(probe.Record.PairingCode) ? null : probe.Record.PairingCode.Trim();
+
+            var restored = settings with
+            {
+                UserId = restoredUserId,
+                DeviceId = restoredDeviceId,
+                AuthToken = null,
+                RecoveryCode = restoredCode,
+                LastSyncCursor = null,
+                LastSyncedAt = null,
+                HasCompletedBrowserHandoff = true,
+                HasDismissedMigrationBanner = true
+            };
+            _db.SaveSettings(restored);
+            _db.SetAppSetting(SyncForceFullPullKey(restoredUserId), "1");
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            RefreshApiConfiguration(restored);
+            return DeviceVaultReadOutcome.Found;
+        }
+
+        _db.SetAppSetting(VaultReadDeferredKey, null);
+        return DeviceVaultReadOutcome.NotFound;
+    }
+
+    private void InitializeOrRestoreDeviceSession()
+    {
+        var settings = _db.LoadSettings();
+        var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
+
+        // Case A: Existing active installation with valid (UserId, DeviceId) — preserve all local data and backfill vault.
+        if (Guid.TryParse(settings.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            _db.SetAppSetting(LocalResetSuppressedKey, null);
+            _db.SetAppSetting(VaultReadDeferredKey, null);
+            var normalized = string.Equals(settings.DeviceId, effectiveDeviceId, StringComparison.Ordinal)
+                ? settings
+                : settings with { DeviceId = effectiveDeviceId };
+            if (!ReferenceEquals(normalized, settings))
+            {
+                _db.SaveSettings(normalized);
+            }
+            if (!IsRevokedReconnectPending)
+            {
+                PersistVaultFromSettings(normalized);
+            }
+            return;
+        }
+
+        // Respect explicit local device reset so restarting never resurrects a cleared timeline.
+        if (string.Equals(_db.GetAppSetting(LocalResetSuppressedKey), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // Case B: Unlinked local DB on same PC & same Windows user.
+        // Always probe when DB is empty OR when a prior vault read failed and buffered local edits.
+        if (IsVaultReadDeferred || (_db.GetAllLogs().Count == 0 && _db.GetPendingOutbox().Count == 0))
+        {
+            TryResolveVaultBeforeAuth();
+        }
+    }
+
+    public string? GetSavedReconnectPairingCode()
+    {
+        var settings = _db.LoadSettings();
+        if (!string.IsNullOrWhiteSpace(settings.RecoveryCode))
+        {
+            return settings.RecoveryCode.Trim();
+        }
+        var vaultRec = _vault.ReadLocalDeviceCredential();
+        return string.IsNullOrWhiteSpace(vaultRec?.PairingCode) ? null : vaultRec!.PairingCode!.Trim();
+    }
+
+    public async Task<PairReconnectResult> ConfirmRevokedDeviceReconnectAsync(
+        string? manualCodeOverride = null,
+        CancellationToken ct = default)
+    {
+        var currentSettings = _db.LoadSettings();
+        var revokedState = GetRevokedReconnectState();
+
+        // If POST /api/auth/pair already succeeded on an earlier attempt and issued a new deviceId,
+        // retry only the remaining outbox push + full pull (since=null, valid serverTime) using
+        // that SAME newly issued deviceId rather than calling /api/auth/pair again.
+        if (revokedState == null && IsReconnectSyncPending)
+        {
+            var existingDeviceId = ResolveEffectiveDeviceId(currentSettings);
+            await SyncAllAsync(ct).ConfigureAwait(false);
+            var afterRetry = _db.LoadSettings();
+            var completed = !IsReconnectSyncPending && !IsRevokedReconnectPending;
+            return new PairReconnectResult(
+                Outcome: completed ? PairReconnectOutcome.Paired : PairReconnectOutcome.PairedSyncPending,
+                UserId: afterRetry.UserId,
+                DeviceId: existingDeviceId ?? afterRetry.DeviceId,
+                PairingCode: afterRetry.RecoveryCode,
+                StatusCode: 200
+            );
+        }
+
+        var expectedUserId = revokedState?.UserId
+                             ?? (Guid.TryParse(currentSettings.UserId, out _) ? currentSettings.UserId!.Trim() : null);
+
+        var codeToUse = !string.IsNullOrWhiteSpace(manualCodeOverride)
+            ? manualCodeOverride.Trim()
+            : GetSavedReconnectPairingCode();
+
+        if (string.IsNullOrWhiteSpace(codeToUse))
+        {
+            if (revokedState != null)
+            {
+                MarkDeviceRevoked(revokedState.UserId, revokedState.RevokedDeviceId, codeRejected: true);
+            }
+            return new PairReconnectResult(PairReconnectOutcome.InvalidOrExpiredCode, StatusCode: 400);
+        }
+
+        RefreshApiConfiguration(currentSettings);
+        var pairRes = await _api.PairForReconnectAsync(codeToUse, ct).ConfigureAwait(false);
+        if (pairRes.Outcome == PairReconnectOutcome.InvalidOrExpiredCode)
+        {
+            if (revokedState != null)
+            {
+                MarkDeviceRevoked(revokedState.UserId, revokedState.RevokedDeviceId, codeRejected: true);
+            }
+            return pairRes;
+        }
+
+        if (!pairRes.IsSuccess || string.IsNullOrWhiteSpace(pairRes.UserId) || string.IsNullOrWhiteSpace(pairRes.DeviceId))
+        {
+            return pairRes;
+        }
+
+        var hasLocalData = _db.GetAllLogs().Count > 0 || _db.GetPendingOutbox().Count > 0;
+        if (hasLocalData
+            && !string.IsNullOrWhiteSpace(expectedUserId)
+            && !string.Equals(expectedUserId, pairRes.UserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return new PairReconnectResult(
+                PairReconnectOutcome.AccountMismatch,
+                UserId: pairRes.UserId,
+                StatusCode: pairRes.StatusCode
+            );
+        }
+
+        ClearRevokedReconnectState();
+        _db.SetAppSetting(LocalResetSuppressedKey, null);
+        _db.SetAppSetting(SyncForceFullPullKey(pairRes.UserId), "1");
+        _db.SetAppSetting(ReconnectSyncPendingKey(pairRes.UserId), "1");
+
+        var updated = UpdateSettings(s => s with
+        {
+            UserId = pairRes.UserId,
+            DeviceId = pairRes.DeviceId,
+            AuthToken = null,
+            RecoveryCode = !string.IsNullOrWhiteSpace(pairRes.PairingCode) ? pairRes.PairingCode : codeToUse,
+            LastSyncCursor = null,
+            HasCompletedBrowserHandoff = true,
+            HasDismissedMigrationBanner = true
+        });
+        PersistVaultFromSettings(updated);
+
+        await SyncAllAsync(ct).ConfigureAwait(false);
+        if (IsReconnectSyncPending || IsRevokedReconnectPending)
+        {
+            return pairRes with { Outcome = PairReconnectOutcome.PairedSyncPending };
+        }
+        return pairRes;
+    }
+
+    public void CommitManualPairSession(string userId, string deviceId, string? recoveryCode)
+    {
+        lock (_settingsLock)
+        {
+            ClearRevokedReconnectState();
+            _db.SetAppSetting(LocalResetSuppressedKey, null);
+            if (Guid.TryParse(userId, out _))
+            {
+                _db.SetAppSetting(SyncForceFullPullKey(userId), "1");
+                _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
+            }
+            var normalizedCode = RecoveryCodeValidator.NormalizeUsableCode(recoveryCode);
+            var updated = UpdateSettings(s =>
+            {
+                var nextUserId = string.IsNullOrWhiteSpace(userId) ? s.UserId : userId.Trim();
+                var isSameUser = Guid.TryParse(s.UserId, out _)
+                                 && Guid.TryParse(nextUserId, out _)
+                                 && string.Equals(s.UserId!.Trim(), nextUserId!.Trim(), StringComparison.OrdinalIgnoreCase);
+                return s with
+                {
+                    UserId = nextUserId,
+                    DeviceId = string.IsNullOrWhiteSpace(deviceId) ? s.DeviceId : deviceId.Trim(),
+                    AuthToken = null,
+                    RecoveryCode = normalizedCode ?? (isSameUser ? s.RecoveryCode : null),
+                    RecoveryCodeIssuedAt = isSameUser ? s.RecoveryCodeIssuedAt : null,
+                    LastSyncCursor = null,
+                    HasCompletedBrowserHandoff = true,
+                    HasDismissedMigrationBanner = true
+                };
+            });
+            PersistVaultFromSettings(updated);
+        }
+    }
+
+    public void StartFreshOnThisDevice() => ResetLocalDeviceSession();
+
+    public void ResetLocalDeviceSession()
+    {
+        lock (_settingsLock)
+        {
+            var currentSettings = _db.LoadSettings();
+            _db.ResetLocalData(preserveSettings: false);
+            var resetSettings = new LocalSettings(
+                BaseUrl: currentSettings.BaseUrl,
+                AuthToken: null,
+                UserId: null,
+                DeviceId: Guid.NewGuid().ToString("D"),
+                DeviceName: currentSettings.DeviceName,
+                Locale: currentSettings.Locale,
+                ThemeMode: currentSettings.ThemeMode,
+                DisplayName: "나의 기록실",
+                Handle: "",
+                AvatarPreset: "cinema_keeper",
+                Bio: "",
+                RecoveryCode: null,
+                RecoveryCodeIssuedAt: null,
+                LastSyncCursor: null,
+                LastSyncedAt: null,
+                WatchReminderEnabled: currentSettings.WatchReminderEnabled,
+                RevisitReminderEnabled: currentSettings.RevisitReminderEnabled,
+                MinimizeToTray: currentSettings.MinimizeToTray,
+                GlobalHotkeyEnabled: currentSettings.GlobalHotkeyEnabled,
+                HasCompletedBrowserHandoff: false,
+                HasDismissedMigrationBanner: true,
+                HasSeenIntroThisSession: currentSettings.HasSeenIntroThisSession,
+                HasAutoAttemptedUpgradeHandoff: true,
+                ClientId: Guid.NewGuid().ToString("D")
+            );
+            _db.SaveSettings(resetSettings);
+            _db.SetAppSetting(LocalResetSuppressedKey, "1");
+            _vault.DeleteLocalDeviceCredential();
+            RefreshApiConfiguration(resetSettings);
+            ClearCachedRecommendations();
+        }
+    }
+
+    public bool ShouldShowSingleDeviceRecoveryHint()
+    {
+        if (IsRevokedReconnectPending) return false;
+        var s = _db.LoadSettings();
+        var effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        if (!Guid.TryParse(s.UserId, out _)
+            || string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            return false;
+        }
+
+        var userId = s.UserId!.Trim();
+        var dismissedKey = SingleDeviceRecoveryHintDismissedKey(userId);
+        if (string.Equals(_db.GetAppSetting(dismissedKey), "1", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var rawCount = _db.GetAppSetting(ConnectedDeviceCountKey(userId));
+        if (!int.TryParse(rawCount, NumberStyles.Integer, CultureInfo.InvariantCulture, out var deviceCount))
+        {
+            return false;
+        }
+
+        if (deviceCount >= 2)
+        {
+            _db.SetAppSetting(dismissedKey, "1");
+            return false;
+        }
+
+        if (deviceCount != 1)
+        {
+            return false;
+        }
+
+        return _db.GetAllLogs().Any(l => string.Equals(l.SyncState, "synced", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed record VerifiedSessionCodeResult(
+        RecoveryCodeActionResult ActionResult,
+        string? SessionUserId,
+        string? SessionDeviceId
+    );
+
+    private static bool MatchesSessionIdentity(LocalSettings settings, string? expectedUserId, string? expectedDeviceId)
+    {
+        if (!Guid.TryParse(expectedUserId, out _) || string.IsNullOrWhiteSpace(expectedDeviceId))
+        {
+            return false;
+        }
+
+        var currentDeviceId = ResolveEffectiveDeviceId(settings);
+        return Guid.TryParse(settings.UserId, out _)
+               && !string.IsNullOrWhiteSpace(currentDeviceId)
+               && string.Equals(settings.UserId!.Trim(), expectedUserId!.Trim(), StringComparison.OrdinalIgnoreCase)
+               && string.Equals(currentDeviceId.Trim(), expectedDeviceId!.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsSameActiveSession(string? expectedUserId, string? expectedDeviceId)
+    {
+        lock (_settingsLock)
+        {
+            if (IsRevokedReconnectPending)
+            {
+                return false;
+            }
+            return MatchesSessionIdentity(_db.LoadSettings(), expectedUserId, expectedDeviceId);
+        }
+    }
+
+    private bool TryMarkDeviceRevokedForSession(string expectedUserId, string expectedDeviceId)
+    {
+        lock (_settingsLock)
+        {
+            var current = _db.LoadSettings();
+            if (!MatchesSessionIdentity(current, expectedUserId, expectedDeviceId))
+            {
+                return false;
+            }
+
+            if (!IsRevokedReconnectPending)
+            {
+                MarkDeviceRevoked(expectedUserId.Trim(), expectedDeviceId.Trim());
+            }
+            return true;
+        }
+    }
+
+    private bool TryPersistRecoveryCodeForSession(
+        string expectedUserId,
+        string expectedDeviceId,
+        string verifiedCode,
+        string? issuedAt,
+        out LocalSettings updatedSettings)
+    {
+        lock (_settingsLock)
+        {
+            var current = _db.LoadSettings();
+            if (IsRevokedReconnectPending || !MatchesSessionIdentity(current, expectedUserId, expectedDeviceId))
+            {
+                updatedSettings = current;
+                return false;
+            }
+
+            var nextIssuedAt = !string.IsNullOrWhiteSpace(issuedAt) ? issuedAt : current.RecoveryCodeIssuedAt;
+            if (!string.Equals(current.RecoveryCode, verifiedCode, StringComparison.Ordinal)
+                || !string.Equals(current.RecoveryCodeIssuedAt, nextIssuedAt, StringComparison.Ordinal))
+            {
+                updatedSettings = current with
+                {
+                    RecoveryCode = verifiedCode,
+                    RecoveryCodeIssuedAt = nextIssuedAt
+                };
+                _db.SaveSettings(updatedSettings);
+                RefreshApiConfiguration(updatedSettings);
+            }
+            else
+            {
+                updatedSettings = current;
+            }
+
+            PersistVaultFromSettings(updatedSettings);
+            return true;
+        }
+    }
+
+    private bool TryMarkSingleDeviceRecoveryHintHandledForSession(string expectedUserId, string expectedDeviceId)
+    {
+        lock (_settingsLock)
+        {
+            var current = _db.LoadSettings();
+            if (IsRevokedReconnectPending || !MatchesSessionIdentity(current, expectedUserId, expectedDeviceId))
+            {
+                return false;
+            }
+
+            _db.SetAppSetting(SingleDeviceRecoveryHintDismissedKey(expectedUserId.Trim()), "1");
+            return true;
+        }
+    }
+
+    private bool TrySnapshotSettingsForSession(
+        string? expectedUserId,
+        string? expectedDeviceId,
+        string verifiedCode,
+        out LocalSettings snapshot)
+    {
+        lock (_settingsLock)
+        {
+            var current = _db.LoadSettings();
+            if (IsRevokedReconnectPending || !MatchesSessionIdentity(current, expectedUserId, expectedDeviceId))
+            {
+                snapshot = current;
+                return false;
+            }
+
+            snapshot = current with { RecoveryCode = verifiedCode };
+            return true;
+        }
+    }
+
+    public void MarkSingleDeviceRecoveryHintHandled()
+    {
+        lock (_settingsLock)
+        {
+            var s = _db.LoadSettings();
+            if (!Guid.TryParse(s.UserId, out _)) return;
+            _db.SetAppSetting(SingleDeviceRecoveryHintDismissedKey(s.UserId!.Trim()), "1");
+        }
+    }
+
+    public async Task<RecoveryCodeActionResult> EnsureRecoveryCodeAsync(CancellationToken ct = default)
+    {
+        var verified = await EnsureRecoveryCodeCoreAsync(ct).ConfigureAwait(false);
+        return verified.ActionResult;
+    }
+
+    private async Task<VerifiedSessionCodeResult> EnsureRecoveryCodeCoreAsync(CancellationToken ct = default)
+    {
+        var s = _db.LoadSettings();
+        var strings = OttlineStrings.ForLocale(s.Locale);
+
+        if (IsRevokedReconnectPending)
+        {
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(false, null, strings.ToastReconnectBeforeRecoveryCode),
+                null,
+                null);
+        }
+
+        var effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        var isConnected = Guid.TryParse(s.UserId, out _) && !string.IsNullOrWhiteSpace(effectiveDeviceId);
+
+        if (isConnected)
+        {
+            var requestedUserId = s.UserId!.Trim();
+            var requestedDeviceId = effectiveDeviceId!.Trim();
+
+            var cachedCode = RecoveryCodeValidator.NormalizeUsableCode(s.RecoveryCode);
+            if (cachedCode != null)
+            {
+                if (!TryPersistRecoveryCodeForSession(requestedUserId, requestedDeviceId, cachedCode, null, out _))
+                {
+                    var latestStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+                    return new VerifiedSessionCodeResult(
+                        new RecoveryCodeActionResult(false, null, latestStrings.ToastConnectionCodeLoadFailed),
+                        null,
+                        null);
+                }
+
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(true, cachedCode, strings.ToastConnectionCodeReady),
+                    requestedUserId,
+                    requestedDeviceId);
+            }
+
+            RefreshApiConfiguration(s);
+            var (profile, statusCode, _) = await _api.FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+            var currentStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            if (statusCode == HttpStatusCode.Unauthorized)
+            {
+                if (TryMarkDeviceRevokedForSession(requestedUserId, requestedDeviceId))
+                {
+                    return new VerifiedSessionCodeResult(
+                        new RecoveryCodeActionResult(false, null, currentStrings.ToastReconnectBeforeRecoveryCode),
+                        null,
+                        null);
+                }
+
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            if (!string.IsNullOrWhiteSpace(profile?.UserId)
+                && !string.Equals(profile.UserId.Trim(), requestedUserId, StringComparison.OrdinalIgnoreCase))
+            {
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            var fetchedCode = RecoveryCodeValidator.NormalizeUsableCode(profile?.RecoveryCode);
+            if (fetchedCode == null)
+            {
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            if (!TryPersistRecoveryCodeForSession(
+                    requestedUserId,
+                    requestedDeviceId,
+                    fetchedCode,
+                    profile!.RecoveryCodeIssuedAt,
+                    out _))
+            {
+                var latestStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, latestStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(true, fetchedCode, currentStrings.ToastConnectionCodeReady),
+                requestedUserId,
+                requestedDeviceId);
+        }
+
+        await EnsureRegisteredAsync(ct).ConfigureAwait(false);
+        if (IsVaultReadDeferred)
+        {
+            var deferredStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(false, null, deferredStrings.ToastVaultVerifying),
+                null,
+                null);
+        }
+
+        s = _db.LoadSettings();
+        strings = OttlineStrings.ForLocale(s.Locale);
+        effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        if (IsRevokedReconnectPending
+            || !Guid.TryParse(s.UserId, out _)
+            || string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(false, null, strings.ToastConnectionCodeLoadFailed),
+                null,
+                null);
+        }
+
+        var regUserId = s.UserId!.Trim();
+        var regDeviceId = effectiveDeviceId!.Trim();
+        var registeredCode = RecoveryCodeValidator.NormalizeUsableCode(s.RecoveryCode);
+        if (registeredCode == null)
+        {
+            RefreshApiConfiguration(s);
+            var (profile, statusCode, _) = await _api.FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+            var currentStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            if (statusCode == HttpStatusCode.Unauthorized)
+            {
+                if (TryMarkDeviceRevokedForSession(regUserId, regDeviceId))
+                {
+                    return new VerifiedSessionCodeResult(
+                        new RecoveryCodeActionResult(false, null, currentStrings.ToastReconnectBeforeRecoveryCode),
+                        null,
+                        null);
+                }
+
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            if (!string.IsNullOrWhiteSpace(profile?.UserId)
+                && !string.Equals(profile.UserId.Trim(), regUserId, StringComparison.OrdinalIgnoreCase))
+            {
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            registeredCode = RecoveryCodeValidator.NormalizeUsableCode(profile?.RecoveryCode);
+            if (registeredCode == null)
+            {
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, currentStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            if (!TryPersistRecoveryCodeForSession(
+                    regUserId,
+                    regDeviceId,
+                    registeredCode,
+                    profile!.RecoveryCodeIssuedAt,
+                    out _))
+            {
+                var latestStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+                return new VerifiedSessionCodeResult(
+                    new RecoveryCodeActionResult(false, null, latestStrings.ToastConnectionCodeLoadFailed),
+                    null,
+                    null);
+            }
+
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(true, registeredCode, currentStrings.ToastConnectionCodeReady),
+                regUserId,
+                regDeviceId);
+        }
+
+        if (!TryPersistRecoveryCodeForSession(regUserId, regDeviceId, registeredCode, null, out _))
+        {
+            var latestStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            return new VerifiedSessionCodeResult(
+                new RecoveryCodeActionResult(false, null, latestStrings.ToastConnectionCodeLoadFailed),
+                null,
+                null);
+        }
+
+        return new VerifiedSessionCodeResult(
+            new RecoveryCodeActionResult(true, registeredCode, strings.ToastConnectionCodeReady),
+            regUserId,
+            regDeviceId);
+    }
+
+    public Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(
+        Action<string> setClipboardText,
+        CancellationToken ct = default) =>
+        CopyRecoveryCodeAsync(
+            text =>
+            {
+                setClipboardText(text);
+                return Task.CompletedTask;
+            },
+            ct);
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(
+        Func<string, Task> setClipboardTextAsync,
+        CancellationToken ct = default)
+    {
+        var verified = await EnsureRecoveryCodeCoreAsync(ct);
+        if (!verified.ActionResult.Success
+            || string.IsNullOrWhiteSpace(verified.ActionResult.Code)
+            || string.IsNullOrWhiteSpace(verified.SessionUserId)
+            || string.IsNullOrWhiteSpace(verified.SessionDeviceId))
+        {
+            return verified.ActionResult;
+        }
+
+        if (!IsSameActiveSession(verified.SessionUserId, verified.SessionDeviceId))
+        {
+            var staleStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            return new RecoveryCodeActionResult(false, null, staleStrings.ToastConnectionCodeLoadFailed);
+        }
+
+        var locale = _db.LoadSettings().Locale;
+        var (copied, copyToast) = await OttlineActionFeedback.TryCopyConnectionCodeAsync(
+            verified.ActionResult.Code!,
+            setClipboardTextAsync,
+            locale);
+        if (copied)
+        {
+            if (!TryMarkSingleDeviceRecoveryHintHandledForSession(verified.SessionUserId, verified.SessionDeviceId))
+            {
+                var staleStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+                return new RecoveryCodeActionResult(false, null, staleStrings.ToastConnectionCodeLoadFailed);
+            }
+        }
+        return new RecoveryCodeActionResult(copied, copied ? verified.ActionResult.Code : null, copyToast);
+    }
+
+    public Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng,
+        CancellationToken ct = default) =>
+        ExportRecoveryCardAsync(
+            () => Task.FromResult(promptOutputPath()),
+            (settings, path) =>
+            {
+                exportPng(settings, path);
+                return Task.CompletedTask;
+            },
+            ct);
+
+    public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<Task<string?>> promptOutputPathAsync,
+        Func<LocalSettings, string, Task> exportPngAsync,
+        CancellationToken ct = default)
+    {
+        var verified = await EnsureRecoveryCodeCoreAsync(ct);
+        if (!verified.ActionResult.Success
+            || string.IsNullOrWhiteSpace(verified.ActionResult.Code)
+            || string.IsNullOrWhiteSpace(verified.SessionUserId)
+            || string.IsNullOrWhiteSpace(verified.SessionDeviceId))
+        {
+            return verified.ActionResult;
+        }
+
+        if (!IsSameActiveSession(verified.SessionUserId, verified.SessionDeviceId))
+        {
+            var staleStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            return new RecoveryCodeActionResult(false, null, staleStrings.ToastConnectionCodeLoadFailed);
+        }
+
+        var targetPath = await promptOutputPathAsync();
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            return new RecoveryCodeActionResult(false, verified.ActionResult.Code, null, DialogCancelled: true);
+        }
+
+        if (!TrySnapshotSettingsForSession(
+                verified.SessionUserId,
+                verified.SessionDeviceId,
+                verified.ActionResult.Code!,
+                out var verifiedSettings))
+        {
+            var staleStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+            return new RecoveryCodeActionResult(false, null, staleStrings.ToastConnectionCodeLoadFailed);
+        }
+
+        var (saved, saveToast) = await OttlineActionFeedback.TrySaveRecoveryCardAsync(
+            targetPath,
+            path => exportPngAsync(verifiedSettings, path),
+            verifiedSettings.Locale
+        );
+        if (saved)
+        {
+            if (!TryMarkSingleDeviceRecoveryHintHandledForSession(verified.SessionUserId, verified.SessionDeviceId))
+            {
+                var staleStrings = OttlineStrings.ForLocale(_db.LoadSettings().Locale);
+                return new RecoveryCodeActionResult(false, null, staleStrings.ToastConnectionCodeLoadFailed);
+            }
+        }
+        return new RecoveryCodeActionResult(saved, saved ? verified.ActionResult.Code : null, saveToast);
+    }
+
+    public async Task<IReadOnlyList<LinkedDevice>> RefreshLinkedDevicesAsync(CancellationToken ct = default)
+    {
+        var s = _db.LoadSettings();
+        var effectiveDeviceId = ResolveEffectiveDeviceId(s);
+        if (IsRevokedReconnectPending
+            || !Guid.TryParse(s.UserId, out _)
+            || string.IsNullOrWhiteSpace(effectiveDeviceId))
+        {
+            return Array.Empty<LinkedDevice>();
+        }
+
+        var requestedUserId = s.UserId!.Trim();
+        var requestedDeviceId = effectiveDeviceId.Trim();
+        RefreshApiConfiguration(s);
+        var (devices, statusCode, _) = await _api.FetchLinkedDevicesWithStatusAsync(ct).ConfigureAwait(false);
+        if (statusCode == HttpStatusCode.Unauthorized)
+        {
+            TryMarkDeviceRevokedForSession(requestedUserId, requestedDeviceId);
+            return Array.Empty<LinkedDevice>();
+        }
+
+        if (statusCode == HttpStatusCode.OK
+            && devices.Count > 0
+            && IsSameActiveSession(requestedUserId, requestedDeviceId))
+        {
+            RecordConnectedDeviceCount(requestedUserId, devices.Count);
+        }
+
+        return devices;
+    }
+
+    private void RecordConnectedDeviceCount(string userId, int count)
+    {
+        if (!Guid.TryParse(userId, out _) || count <= 0) return;
+        _db.SetAppSetting(ConnectedDeviceCountKey(userId), count.ToString(CultureInfo.InvariantCulture));
+        if (count >= 2)
+        {
+            _db.SetAppSetting(SingleDeviceRecoveryHintDismissedKey(userId), "1");
+        }
+    }
+
     public async Task<ServerAccountDeleteResult> DeleteServerAccountAsync(CancellationToken ct = default)
     {
+        if (IsRevokedReconnectPending)
+        {
+            return new ServerAccountDeleteResult(
+                ServerAccountDeleteOutcome.HttpError,
+                401,
+                "Device reconnection required before deleting server account"
+            );
+        }
+
         var currentSettings = _db.LoadSettings();
         RefreshApiConfiguration(currentSettings);
 
-        var effectiveDeviceId = Guid.TryParse(currentSettings.DeviceId, out _)
-            ? currentSettings.DeviceId
-            : (Guid.TryParse(currentSettings.AuthToken, out _) ? currentSettings.AuthToken : null);
+        var effectiveDeviceId = ResolveEffectiveDeviceId(currentSettings);
 
-        if (!Guid.TryParse(currentSettings.UserId, out _) || !Guid.TryParse(effectiveDeviceId, out _))
+        if (!Guid.TryParse(currentSettings.UserId, out _) || string.IsNullOrWhiteSpace(effectiveDeviceId))
         {
             return new ServerAccountDeleteResult(ServerAccountDeleteOutcome.NotConnected);
         }
@@ -71,39 +1005,51 @@ public sealed class OttlineRepository : IDisposable
         var result = await _api.DeleteServerAccountAsync(ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
+            // Preserve both local SQLite and device-local vault on any server/network failure.
             return result;
         }
 
-        _db.ResetLocalData(preserveSettings: false);
-        var resetSettings = new LocalSettings(
-            BaseUrl: currentSettings.BaseUrl,
-            AuthToken: null,
-            UserId: null,
-            DeviceId: Guid.NewGuid().ToString("D"),
-            DeviceName: currentSettings.DeviceName,
-            Locale: currentSettings.Locale,
-            ThemeMode: currentSettings.ThemeMode,
-            DisplayName: "나의 기록실",
-            Handle: "",
-            AvatarPreset: "cinema_keeper",
-            Bio: "",
-            RecoveryCode: null,
-            RecoveryCodeIssuedAt: null,
-            LastSyncCursor: null,
-            LastSyncedAt: null,
-            WatchReminderEnabled: currentSettings.WatchReminderEnabled,
-            RevisitReminderEnabled: currentSettings.RevisitReminderEnabled,
-            MinimizeToTray: currentSettings.MinimizeToTray,
-            GlobalHotkeyEnabled: currentSettings.GlobalHotkeyEnabled,
-            HasCompletedBrowserHandoff: false,
-            HasDismissedMigrationBanner: false,
-            HasSeenIntroThisSession: currentSettings.HasSeenIntroThisSession,
-            HasAutoAttemptedUpgradeHandoff: currentSettings.HasAutoAttemptedUpgradeHandoff,
-            ClientId: Guid.NewGuid().ToString("D")
-        );
-        _db.SaveSettings(resetSettings);
-        RefreshApiConfiguration(resetSettings);
-        ClearCachedRecommendations();
+        lock (_settingsLock)
+        {
+            var vaultRec = _vault.ReadLocalDeviceCredential();
+            if (vaultRec == null
+                || string.Equals(vaultRec.UserId, currentSettings.UserId, StringComparison.OrdinalIgnoreCase))
+            {
+                _vault.DeleteLocalDeviceCredential();
+            }
+
+            _db.ResetLocalData(preserveSettings: false);
+            var resetSettings = new LocalSettings(
+                BaseUrl: currentSettings.BaseUrl,
+                AuthToken: null,
+                UserId: null,
+                DeviceId: Guid.NewGuid().ToString("D"),
+                DeviceName: currentSettings.DeviceName,
+                Locale: currentSettings.Locale,
+                ThemeMode: currentSettings.ThemeMode,
+                DisplayName: "나의 기록실",
+                Handle: "",
+                AvatarPreset: "cinema_keeper",
+                Bio: "",
+                RecoveryCode: null,
+                RecoveryCodeIssuedAt: null,
+                LastSyncCursor: null,
+                LastSyncedAt: null,
+                WatchReminderEnabled: currentSettings.WatchReminderEnabled,
+                RevisitReminderEnabled: currentSettings.RevisitReminderEnabled,
+                MinimizeToTray: currentSettings.MinimizeToTray,
+                GlobalHotkeyEnabled: currentSettings.GlobalHotkeyEnabled,
+                HasCompletedBrowserHandoff: false,
+                HasDismissedMigrationBanner: false,
+                HasSeenIntroThisSession: currentSettings.HasSeenIntroThisSession,
+                HasAutoAttemptedUpgradeHandoff: currentSettings.HasAutoAttemptedUpgradeHandoff,
+                ClientId: Guid.NewGuid().ToString("D")
+            );
+            _db.SaveSettings(resetSettings);
+            _db.SetAppSetting(LocalResetSuppressedKey, "1");
+            RefreshApiConfiguration(resetSettings);
+            ClearCachedRecommendations();
+        }
         return result;
     }
 
@@ -731,31 +1677,92 @@ public sealed class OttlineRepository : IDisposable
 
     public async Task EnsureRegisteredAsync(CancellationToken ct = default)
     {
+        if (IsRevokedReconnectPending)
+        {
+            return;
+        }
+
+        var vaultOutcome = TryResolveVaultBeforeAuth();
         var s = _db.LoadSettings();
         RefreshApiConfiguration(s);
-        if (!string.IsNullOrWhiteSpace(s.UserId) && Guid.TryParse(s.DeviceId, out _)) return;
 
+        if (vaultOutcome == DeviceVaultReadOutcome.ReadFailed)
+        {
+            // Never register a new anonymous account or overwrite an existing vault credential
+            // when Windows Credential Manager is temporarily unreadable.
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(s.UserId) && Guid.TryParse(s.DeviceId, out _))
+        {
+            PersistVaultFromSettings(s);
+            return;
+        }
+
+        var initialDeviceId = s.DeviceId;
         var registered = await _api.RegisterDeviceAsync(ct).ConfigureAwait(false);
         if (registered.HasValue)
         {
-            UpdateSettings(cur => cur with
+            var regUserId = registered.Value.UserId.Trim();
+            var regDeviceId = registered.Value.DeviceId.Trim();
+            var regCode = RecoveryCodeValidator.NormalizeUsableCode(registered.Value.Code);
+            LocalSettings updated;
+            lock (_settingsLock)
             {
-                UserId = registered.Value.UserId,
-                DeviceId = registered.Value.DeviceId,
-                AuthToken = null,
-                RecoveryCode = registered.Value.Code,
-                RecoveryCodeIssuedAt = registered.Value.IssuedAt
-            });
+                var current = _db.LoadSettings();
+                if (IsRevokedReconnectPending
+                    || Guid.TryParse(current.UserId, out _)
+                    || !string.Equals(current.DeviceId, initialDeviceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                _db.SetAppSetting(LocalResetSuppressedKey, null);
+                _db.SetAppSetting(VaultReadDeferredKey, null);
+                updated = current with
+                {
+                    UserId = regUserId,
+                    DeviceId = regDeviceId,
+                    AuthToken = null,
+                    RecoveryCode = regCode,
+                    RecoveryCodeIssuedAt = registered.Value.IssuedAt
+                };
+                _db.SaveSettings(updated);
+                RefreshApiConfiguration(updated);
+            }
 
             var profile = await _api.FetchProfileAsync(ct).ConfigureAwait(false);
-            if (profile != null)
+            lock (_settingsLock)
             {
-                UpdateSettings(cur => cur with
+                var current = _db.LoadSettings();
+                if (IsRevokedReconnectPending || !MatchesSessionIdentity(current, regUserId, regDeviceId))
                 {
-                    DisplayName = !string.IsNullOrWhiteSpace(profile.DisplayName) ? profile.DisplayName : cur.DisplayName,
-                    AvatarPreset = !string.IsNullOrWhiteSpace(profile.AvatarPreset) ? profile.AvatarPreset : cur.AvatarPreset,
-                    RecoveryCode = !string.IsNullOrWhiteSpace(profile.RecoveryCode) ? profile.RecoveryCode : cur.RecoveryCode
-                });
+                    return;
+                }
+
+                if (profile != null
+                    && (string.IsNullOrWhiteSpace(profile.UserId)
+                        || string.Equals(profile.UserId.Trim(), regUserId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var profileCode = RecoveryCodeValidator.NormalizeUsableCode(profile.RecoveryCode);
+                    updated = current with
+                    {
+                        DisplayName = !string.IsNullOrWhiteSpace(profile.DisplayName) ? profile.DisplayName : current.DisplayName,
+                        AvatarPreset = !string.IsNullOrWhiteSpace(profile.AvatarPreset) ? profile.AvatarPreset : current.AvatarPreset,
+                        RecoveryCode = profileCode ?? current.RecoveryCode,
+                        RecoveryCodeIssuedAt = !string.IsNullOrWhiteSpace(profile.RecoveryCodeIssuedAt)
+                            ? profile.RecoveryCodeIssuedAt
+                            : current.RecoveryCodeIssuedAt
+                    };
+                    _db.SaveSettings(updated);
+                    RefreshApiConfiguration(updated);
+                }
+                else
+                {
+                    updated = current;
+                }
+
+                PersistVaultFromSettings(updated);
             }
         }
     }
@@ -763,6 +1770,12 @@ public sealed class OttlineRepository : IDisposable
     public IReadOnlyList<WatchLog> GetAllLogs() => _db.GetAllLogs();
 
     public WatchLog? GetLogByTitleId(string titleId) => _db.GetLogByTitleId(titleId);
+
+    public WatchLog? FindExistingLogForTitle(TitleSummary title)
+    {
+        var resolvedTitle = ResolveCanonicalLocalTitle(title);
+        return _db.GetLogByTitleId(resolvedTitle.Id);
+    }
 
     public IReadOnlyList<WatchLogHistoryEntry> GetHistoryForTitle(string titleId) =>
         _db.GetHistoryForTitle(titleId);
@@ -866,7 +1879,7 @@ public sealed class OttlineRepository : IDisposable
         return MergeTitleMetadata(preferred, incoming);
     }
 
-    private static string SerializeLogOutboxPayload(WatchLog saved) =>
+    private static string SerializeLogOutboxPayload(WatchLog saved, SyncLogFeelingIntent intent) =>
         JsonSerializer.Serialize(new
         {
             logId = saved.Id,
@@ -875,6 +1888,13 @@ public sealed class OttlineRepository : IDisposable
             status = saved.Status.ToWire(),
             rating = saved.Rating,
             reaction = saved.Reaction,
+            feelingIntent = intent.Kind switch
+            {
+                SyncFeelingIntentKind.Clear => "clear",
+                SyncFeelingIntentKind.Set => "set",
+                _ => "unchanged"
+            },
+            clearRating = intent.Kind == SyncFeelingIntentKind.Clear,
             ott = saved.Ott,
             place = saved.Place,
             occasion = saved.Occasion,
@@ -889,6 +1909,13 @@ public sealed class OttlineRepository : IDisposable
             origin = saved.Origin.ToWire()
         });
 
+    private static string SerializeRecoveryUpsertOutboxPayload(WatchLog saved) =>
+        SerializeLogOutboxPayload(
+            saved,
+            RecordFeelings.IsValidRating(saved.Rating)
+                ? SyncLogFeelingIntent.Set(saved.Rating!.Value)
+                : SyncLogFeelingIntent.Unchanged);
+
     public WatchLog SaveLogLocalFirst(
         TitleSummary title,
         LogStatus status,
@@ -902,7 +1929,8 @@ public sealed class OttlineRepository : IDisposable
         string? note = null,
         bool? spoiler = false,
         bool shareToTogether = false,
-        LogOrigin origin = LogOrigin.LOG)
+        LogOrigin origin = LogOrigin.LOG,
+        FeelingUpdateMode feelingUpdateMode = FeelingUpdateMode.Auto)
     {
         var hadActiveLogsBefore = _db.GetAllLogs().Count > 0;
         var resolvedTitle = ResolveCanonicalLocalTitle(title);
@@ -955,6 +1983,8 @@ public sealed class OttlineRepository : IDisposable
             draft,
             recordHistory: true,
             outboxType: outboxType,
+            requestedFeeling: feeling,
+            feelingUpdateMode: feelingUpdateMode,
             payloadSerializer: SerializeLogOutboxPayload,
             extraOutbox: discussionOutbox,
             preserveExistingSpoiler: !spoiler.HasValue
@@ -1013,7 +2043,8 @@ public sealed class OttlineRepository : IDisposable
             note: existing?.Note,
             spoiler: existing?.Spoiler ?? false,
             shareToTogether: false,
-            origin: LogOrigin.REACTION
+            origin: existing?.Origin ?? LogOrigin.REACTION,
+            feelingUpdateMode: FeelingUpdateMode.PreserveExisting
         );
 
         if (enqueueRemoteReaction)
@@ -1146,7 +2177,7 @@ public sealed class OttlineRepository : IDisposable
             _db.CommitRecoveryCandidateAtomic(
                 local: log,
                 outboxType: "UPSERT_LOG",
-                payloadSerializer: SerializeLogOutboxPayload,
+                payloadSerializer: SerializeRecoveryUpsertOutboxPayload,
                 targetTitleId: targetTitleId,
                 targetLogId: targetLogId
             );
@@ -1184,6 +2215,11 @@ public sealed class OttlineRepository : IDisposable
             ct: ct,
             localTitleResolver: id => _db.GetTitle(id)
         ).ConfigureAwait(false);
+
+        if (!fullPull.HasServerTime)
+        {
+            return (null, false);
+        }
 
         var enqueuedAny = false;
         foreach (var snapshotLocal in recoveryCandidates)
@@ -1248,7 +2284,7 @@ public sealed class OttlineRepository : IDisposable
                 _db.CommitRecoveryCandidateAtomic(
                     local: local,
                     outboxType: "UPSERT_LOG",
-                    payloadSerializer: SerializeLogOutboxPayload,
+                    payloadSerializer: SerializeRecoveryUpsertOutboxPayload,
                     targetTitleId: targetTitleId,
                     canonicalTitle: canonicalTitle,
                     targetLogId: targetLogId
@@ -1290,10 +2326,19 @@ public sealed class OttlineRepository : IDisposable
                     ? BuildTieConflictAuditJson(userId, matchedServer.Id, local.UpdatedAt, local.Note, matchedServer.Note)
                     : null;
 
+                // Explicit clears already have an outbox entry and skip recovery.
+                // A missing legacy rating alone cannot authorize clearing the server rating.
+                var recoveryIntent = SyncLogFeelingIntent.Unchanged;
+                if (local.Rating is double rating && RecordFeelings.IsValidRating(rating) &&
+                    (matchedServer.Rating is not double current || Math.Abs(rating - current) > 1e-6))
+                {
+                    recoveryIntent = SyncLogFeelingIntent.Set(rating);
+                }
+
                 _db.CommitRecoveryCandidateAtomic(
                     local: local,
                     outboxType: "UPDATE_LOG",
-                    payloadSerializer: SerializeLogOutboxPayload,
+                    payloadSerializer: savedLog => SerializeLogOutboxPayload(savedLog, recoveryIntent),
                     targetTitleId: targetTitleId,
                     canonicalTitle: canonicalTitle,
                     targetLogId: targetLogId,
@@ -1513,40 +2558,76 @@ public sealed class OttlineRepository : IDisposable
         try
         {
             RefreshApiConfiguration();
-            var initialPending = _db.GetPendingOutbox();
             var settings = GetSettings();
+            var isEn = string.Equals(settings.Locale, "en", StringComparison.OrdinalIgnoreCase);
 
-            if (initialPending.Count > 0 &&
-                (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(settings.DeviceId, out _)))
+            if (IsRevokedReconnectPending)
             {
-                await EnsureRegisteredAsync(ct).ConfigureAwait(false);
-                RefreshApiConfiguration();
-                settings = GetSettings();
+                return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
             }
 
-            var effectiveDeviceId = Guid.TryParse(settings.DeviceId, out _)
-                ? settings.DeviceId
-                : (Guid.TryParse(settings.AuthToken, out _) ? settings.AuthToken : null);
+            var initialPending = _db.GetPendingOutbox();
 
-            if (!Guid.TryParse(settings.UserId, out _) || !Guid.TryParse(effectiveDeviceId, out _))
+            if (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(ResolveEffectiveDeviceId(settings), out _))
+            {
+                var vaultOutcome = TryResolveVaultBeforeAuth();
+                RefreshApiConfiguration();
+                settings = GetSettings();
+
+                if (vaultOutcome == DeviceVaultReadOutcome.ReadFailed)
+                {
+                    return (false, isEn
+                        ? $"Kept on this device (waiting to verify credentials, {initialPending.Count} pending)"
+                        : $"오프라인 보관 중 (자격 증명 확인 대기 {initialPending.Count}건)");
+                }
+
+                if (vaultOutcome == DeviceVaultReadOutcome.NotFound
+                    && initialPending.Count > 0
+                    && (string.IsNullOrWhiteSpace(settings.UserId) || !Guid.TryParse(settings.DeviceId, out _)))
+                {
+                    await EnsureRegisteredAsync(ct).ConfigureAwait(false);
+                    RefreshApiConfiguration();
+                    settings = GetSettings();
+                }
+            }
+
+            var effectiveDeviceId = ResolveEffectiveDeviceId(settings);
+
+            if (!Guid.TryParse(settings.UserId, out _) || string.IsNullOrWhiteSpace(effectiveDeviceId))
             {
                 if (initialPending.Count > 0)
                 {
-                    return (false, $"오프라인 보관 중 (대기 {initialPending.Count}건)");
+                    return (false, isEn
+                        ? $"Kept on this device ({initialPending.Count} pending)"
+                        : $"오프라인 보관 중 (대기 {initialPending.Count}건)");
                 }
-                return (true, "로컬 우선 모드");
+                return (true, isEn ? "Kept on this device" : "이 기기에 보관 중");
             }
 
-            var userId = settings.UserId!;
+            var userId = settings.UserId!.Trim();
+            var forceFullPullKey = SyncForceFullPullKey(userId);
+            var reconnectSyncKey = ReconnectSyncPendingKey(userId);
+            var persistedForceFullPull = !string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
+            var isReconnectPendingSync = string.Equals(_db.GetAppSetting(reconnectSyncKey), "1", StringComparison.Ordinal);
+            var wasEmptyDbAtSyncStart = _db.GetAllLogs().Count == 0;
+
             SyncPullResult? initialRecoveryPull = null;
             var recoveryEnqueuedAny = false;
-            try
+            if (!persistedForceFullPull && !isReconnectPendingSync)
             {
-                (initialRecoveryPull, recoveryEnqueuedAny) = await RunOneTimeSyncPushV2RecoveryIfNeededAsync(userId, ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                try
+                {
+                    (initialRecoveryPull, recoveryEnqueuedAny) = await RunOneTimeSyncPushV2RecoveryIfNeededAsync(userId, ct).ConfigureAwait(false);
+                }
+                catch (OttlineUnauthorizedException)
+                {
+                    MarkDeviceRevoked(userId, effectiveDeviceId);
+                    return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                }
+                catch
+                {
+                    return (false, isEn ? "Kept on this device (offline)" : "이 기기에 보관 중 (오프라인)");
+                }
             }
 
             // Self-heal any active pending/failed rows left without an outbox entry (e.g. crash before fix).
@@ -1562,9 +2643,6 @@ public sealed class OttlineRepository : IDisposable
                 .ToList();
             var discussionEvents = pending.Where(e => e.Type == "CREATE_DISCUSSION").ToList();
             var reactionEvents = pending.Where(e => e.Type == "TOGGLE_REACTION").ToList();
-
-            var forceFullPullKey = SyncForceFullPullKey(userId);
-            var persistedForceFullPull = !string.IsNullOrWhiteSpace(_db.GetAppSetting(forceFullPullKey));
 
             var pushedCount = 0;
             var hadPushFailure = false;
@@ -1583,7 +2661,7 @@ public sealed class OttlineRepository : IDisposable
 
             if (activePushEvents.Count > 0)
             {
-                var pushPairs = new List<(OutboxEvent Event, WatchLog Log)>();
+                var pushPairs = new List<(OutboxEvent Event, WatchLog Log, SyncLogFeelingIntent Intent)>();
                 var titlesToPush = new List<TitleSummary>();
                 var seenLogIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1596,6 +2674,7 @@ public sealed class OttlineRepository : IDisposable
                         continue;
                     }
 
+                    var intent = OttlineDatabase.ParseOutboxFeelingIntent(evt.PayloadJson, localLog);
                     var normalizedLog = EnsureValidSyncUuidsForLog(localLog);
                     if (!seenLogIds.Add(normalizedLog.Id))
                     {
@@ -1604,7 +2683,7 @@ public sealed class OttlineRepository : IDisposable
                         continue;
                     }
 
-                    pushPairs.Add((evt, normalizedLog));
+                    pushPairs.Add((evt, normalizedLog, intent));
                     titlesToPush.Add(normalizedLog.Title);
                 }
 
@@ -1614,7 +2693,7 @@ public sealed class OttlineRepository : IDisposable
                     {
                         var pushRes = await _api.PushSyncAsync(
                             titlesToPush,
-                            pushPairs.Select(p => p.Log).ToList(),
+                            pushPairs.Select(p => new SyncPushLogChange(p.Log, p.Intent)).ToList(),
                             ct
                         ).ConfigureAwait(false);
 
@@ -1625,7 +2704,7 @@ public sealed class OttlineRepository : IDisposable
                             rejectedMap[rej.Id] = rej.Reason;
                         }
 
-                        foreach (var (evt, normalizedLog) in pushPairs)
+                        foreach (var (evt, normalizedLog, _) in pushPairs)
                         {
                             if (acceptedSet.Contains(normalizedLog.Id))
                             {
@@ -1661,14 +2740,21 @@ public sealed class OttlineRepository : IDisposable
                             }
                         }
                     }
+                    catch (OttlineUnauthorizedException)
+                    {
+                        MarkDeviceRevoked(userId, effectiveDeviceId);
+                        return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                    }
                     catch (Exception ex)
                     {
-                        foreach (var (evt, normalizedLog) in pushPairs)
+                        foreach (var (evt, normalizedLog, _) in pushPairs)
                         {
                             _db.IncrementOutboxRetry(evt.Id, ex.Message);
                             _db.UpdateLogSyncState(normalizedLog.Id, "failed");
                         }
-                        return (false, $"오프라인 보관 중 (대기 {pushPairs.Count}건)");
+                        return (false, isEn
+                            ? $"Kept on this device ({pushPairs.Count} pending)"
+                            : $"오프라인 보관 중 (대기 {pushPairs.Count}건)");
                     }
                 }
             }
@@ -1677,12 +2763,18 @@ public sealed class OttlineRepository : IDisposable
             {
                 settings = GetSettings();
                 var requireFullPull = persistedForceFullPull
+                                      || isReconnectPendingSync
                                       || stalePendingPullPairs.Count > 0
                                       || (initialRecoveryPull != null && (activePushEvents.Count > 0 || recoveryEnqueuedAny))
+                                      || wasEmptyDbAtSyncStart
                                       || _db.GetAllLogs().Count == 0;
 
                 SyncPullResult pullRes;
-                if (initialRecoveryPull != null && activePushEvents.Count == 0 && !recoveryEnqueuedAny && !requireFullPull)
+                if (initialRecoveryPull != null
+                    && initialRecoveryPull.HasServerTime
+                    && activePushEvents.Count == 0
+                    && !recoveryEnqueuedAny
+                    && !requireFullPull)
                 {
                     pullRes = initialRecoveryPull;
                 }
@@ -1722,12 +2814,9 @@ public sealed class OttlineRepository : IDisposable
                 if (hadUnresolvedStale)
                 {
                     var unresolvedCount = _db.GetPendingOutbox().Count;
-                    return (false, $"충돌 기록 서버 확인 대기 중 (대기 {unresolvedCount}건)");
-                }
-
-                if (persistedForceFullPull || stalePendingPullPairs.Count > 0)
-                {
-                    _db.SetAppSetting(forceFullPullKey, null);
+                    return (false, isEn
+                        ? $"Waiting to confirm updated records ({unresolvedCount} pending)"
+                        : $"충돌 기록 서버 확인 대기 중 (대기 {unresolvedCount}건)");
                 }
 
                 var nonLogOk = await ReplayNonLogOutboxEventsAsync(discussionEvents, reactionEvents, ct).ConfigureAwait(false);
@@ -1737,30 +2826,144 @@ public sealed class OttlineRepository : IDisposable
                 }
 
                 AccountProfile? remoteProfile = null;
-                try
+                var (fetchedProfile, profileStatus, _) = await _api.FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+                if (profileStatus == HttpStatusCode.Unauthorized)
                 {
-                    remoteProfile = await _api.FetchProfileAsync(ct).ConfigureAwait(false);
+                    if (TryMarkDeviceRevokedForSession(userId, effectiveDeviceId))
+                    {
+                        return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                    }
+                    return (false, isEn ? "Session changed" : "세션이 변경되었어요");
                 }
-                catch
+                if (fetchedProfile != null
+                    && (string.IsNullOrWhiteSpace(fetchedProfile.UserId)
+                        || string.Equals(fetchedProfile.UserId.Trim(), userId, StringComparison.OrdinalIgnoreCase)))
                 {
-                    // Profile sync is non-fatal during background log sync
+                    remoteProfile = fetchedProfile;
                 }
 
-                var nowIso = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-                UpdateSettings(s => s with
+                var (linkedDevices, devicesStatus, _) = await _api.FetchLinkedDevicesWithStatusAsync(ct).ConfigureAwait(false);
+                if (devicesStatus == HttpStatusCode.Unauthorized)
                 {
-                    LastSyncCursor = pullRes.ServerCursor,
-                    LastSyncedAt = nowIso,
-                    DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
-                        ? remoteProfile.DisplayName
-                        : s.DisplayName,
-                    AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
-                        ? remoteProfile.AvatarPreset
-                        : s.AvatarPreset,
-                    RecoveryCode = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.RecoveryCode)
-                        ? remoteProfile.RecoveryCode
-                        : s.RecoveryCode
-                });
+                    if (TryMarkDeviceRevokedForSession(userId, effectiveDeviceId))
+                    {
+                        return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                    }
+                    return (false, isEn ? "Session changed" : "세션이 변경되었어요");
+                }
+                if (devicesStatus == HttpStatusCode.OK
+                    && linkedDevices.Count > 0
+                    && IsSameActiveSession(userId, effectiveDeviceId))
+                {
+                    RecordConnectedDeviceCount(userId, linkedDevices.Count);
+                }
+
+                if (!IsSameActiveSession(userId, effectiveDeviceId))
+                {
+                    return (false, isEn ? "Session changed" : "세션이 변경되었어요");
+                }
+
+                var remainingCount = _db.GetPendingOutbox().Count;
+                var allEditsSynced = !hadPushFailure && remainingCount == 0;
+                var hasValidServerTime = pullRes.HasServerTime
+                                         && SyncIdNormalizer.IsValidServerTimestamp(pullRes.ServerCursor);
+                var inFullPullRecovery = persistedForceFullPull || isReconnectPendingSync || wasEmptyDbAtSyncStart;
+                var nowIso = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+
+                if (inFullPullRecovery)
+                {
+                    var recoveryCompleted = requireFullPull && allEditsSynced && hasValidServerTime;
+                    if (recoveryCompleted)
+                    {
+                        _db.SetAppSetting(forceFullPullKey, null);
+                        _db.SetAppSetting(reconnectSyncKey, null);
+                    }
+                    else
+                    {
+                        // Keep full-pull requirement active until ALL pending/rejected edits are accepted
+                        // AND a subsequent since=null full pull returns a valid ISO-8601 serverTime.
+                        _db.SetAppSetting(forceFullPullKey, "1");
+                        if (isReconnectPendingSync)
+                        {
+                            _db.SetAppSetting(reconnectSyncKey, "1");
+                        }
+                    }
+
+                    var normalizedProfileCode = RecoveryCodeValidator.NormalizeUsableCode(remoteProfile?.RecoveryCode);
+                    lock (_settingsLock)
+                    {
+                        if (!IsSameActiveSession(userId, effectiveDeviceId))
+                        {
+                            return (false, isEn ? "Session changed" : "세션이 변경되었어요");
+                        }
+                        var syncedSettings = UpdateSettings(s => s with
+                        {
+                            LastSyncCursor = recoveryCompleted ? pullRes.ServerCursor : s.LastSyncCursor,
+                            LastSyncedAt = recoveryCompleted ? nowIso : s.LastSyncedAt,
+                            DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
+                                ? remoteProfile.DisplayName
+                                : s.DisplayName,
+                            AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
+                                ? remoteProfile.AvatarPreset
+                                : s.AvatarPreset,
+                            RecoveryCode = normalizedProfileCode ?? s.RecoveryCode
+                        });
+                        PersistVaultFromSettings(syncedSettings);
+                    }
+
+                    if (!recoveryCompleted)
+                    {
+                        if (!allEditsSynced)
+                        {
+                            return (false, isEn
+                                ? $"Some records are waiting to retry ({remainingCount} pending)"
+                                : $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+                        }
+                        return (false, isEn ? "Waiting to confirm sync timestamp" : "동기화 기준 시각 확인 대기 중");
+                    }
+
+                    var recoveryKey = SyncPushV2RecoveryKey(userId);
+                    if (string.IsNullOrWhiteSpace(_db.GetAppSetting(recoveryKey)))
+                    {
+                        _db.SetAppSetting(recoveryKey, nowIso);
+                    }
+                    var totalApplied = pushedCount + pullRes.UpsertedLogs.Count;
+                    return (true, isEn
+                        ? $"Synced ({totalApplied} updated)"
+                        : $"동기화 완료 (반영 {totalApplied}건)");
+                }
+
+                if (hasValidServerTime && stalePendingPullPairs.Count > 0)
+                {
+                    _db.SetAppSetting(forceFullPullKey, null);
+                }
+
+                var incrementalProfileCode = RecoveryCodeValidator.NormalizeUsableCode(remoteProfile?.RecoveryCode);
+                lock (_settingsLock)
+                {
+                    if (!IsSameActiveSession(userId, effectiveDeviceId))
+                    {
+                        return (false, isEn ? "Session changed" : "세션이 변경되었어요");
+                    }
+                    var incrementalSettings = UpdateSettings(s => s with
+                    {
+                        LastSyncCursor = hasValidServerTime ? pullRes.ServerCursor : s.LastSyncCursor,
+                        LastSyncedAt = hasValidServerTime ? nowIso : s.LastSyncedAt,
+                        DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
+                            ? remoteProfile.DisplayName
+                            : s.DisplayName,
+                        AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
+                            ? remoteProfile.AvatarPreset
+                            : s.AvatarPreset,
+                        RecoveryCode = incrementalProfileCode ?? s.RecoveryCode
+                    });
+                    PersistVaultFromSettings(incrementalSettings);
+                }
+
+                if (!hasValidServerTime)
+                {
+                    return (false, isEn ? "Waiting to confirm sync timestamp" : "동기화 기준 시각 확인 대기 중");
+                }
 
                 if (!hadPushFailure)
                 {
@@ -1769,23 +2972,40 @@ public sealed class OttlineRepository : IDisposable
                     {
                         _db.SetAppSetting(recoveryKey, nowIso);
                     }
-                    return (true, $"동기화 완료 (반영 {pushedCount + pullRes.UpsertedLogs.Count}건)");
+                    var totalApplied = pushedCount + pullRes.UpsertedLogs.Count;
+                    return (true, isEn
+                        ? $"Synced ({totalApplied} updated)"
+                        : $"동기화 완료 (반영 {totalApplied}건)");
                 }
 
-                var remainingCount = _db.GetPendingOutbox().Count;
-                return (false, $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+                return (false, isEn
+                    ? $"Some records are waiting to retry ({remainingCount} pending)"
+                    : $"일부 기록 재시도 대기 중 (대기 {remainingCount}건)");
+            }
+            catch (OttlineUnauthorizedException)
+            {
+                if (TryMarkDeviceRevokedForSession(userId, effectiveDeviceId))
+                {
+                    return (false, isEn ? "Device reconnection needed" : "기기 다시 연결 확인 필요");
+                }
+                return (false, isEn ? "Session changed" : "세션이 변경되었어요");
             }
             catch
             {
-                if (stalePendingPullPairs.Count > 0 || persistedForceFullPull)
+                if (stalePendingPullPairs.Count > 0 || persistedForceFullPull || isReconnectPendingSync)
                 {
-                    return (false, $"충돌 해소 재시도 대기 중 (대기 {_db.GetPendingOutbox().Count}건)");
+                    var pendingNow = _db.GetPendingOutbox().Count;
+                    return (false, isEn
+                        ? $"Waiting to retry conflicted records ({pendingNow} pending)"
+                        : $"충돌 해소 재시도 대기 중 (대기 {pendingNow}건)");
                 }
                 if (pushedCount > 0 && !hadPushFailure)
                 {
-                    return (true, $"업로드 완료 ({pushedCount}건)");
+                    return (true, isEn
+                        ? $"Uploaded ({pushedCount})"
+                        : $"업로드 완료 ({pushedCount}건)");
                 }
-                return (false, "로컬 우선 모드 (네트워크 오프라인)");
+                return (false, isEn ? "Kept on this device (offline)" : "이 기기에 보관 중 (오프라인)");
             }
         }
         finally
@@ -1834,7 +3054,9 @@ public sealed class OttlineRepository : IDisposable
                     var merged = await _api.CommitPairAsync(cleanCode!, ct).ConfigureAwait(false);
                     if (merged != null)
                     {
-                        UpdateSettings(s => s with
+                        ClearRevokedReconnectState();
+                        _db.SetAppSetting(LocalResetSuppressedKey, null);
+                        var mergedSettings = UpdateSettings(s => s with
                         {
                             UserId = string.IsNullOrWhiteSpace(merged.UserId) ? s.UserId : merged.UserId,
                             DeviceId = string.IsNullOrWhiteSpace(merged.SessionToken) ? s.DeviceId : merged.SessionToken,
@@ -1846,6 +3068,11 @@ public sealed class OttlineRepository : IDisposable
                             HasCompletedBrowserHandoff = true,
                             HasDismissedMigrationBanner = true
                         });
+                        if (Guid.TryParse(mergedSettings.UserId, out _))
+                        {
+                            _db.SetAppSetting(SyncForceFullPullKey(mergedSettings.UserId!), "1");
+                        }
+                        PersistVaultFromSettings(mergedSettings);
 
                         var (mergedSyncOk, mergedSyncMsg) = await SyncAllAsync(ct).ConfigureAwait(false);
                         await _api.TrackAnalyticsEventAsync("windows_store_pwa_handoff_completed", new Dictionary<string, object?>
@@ -1857,7 +3084,7 @@ public sealed class OttlineRepository : IDisposable
 
                         return (true, mergedSyncOk
                             ? (isEn ? "Connected and merged your previous records." : "기존 기록과 현재 기기 기록을 연결했어요.")
-                            : (isEn ? $"Account connected ({mergedSyncMsg})" : $"연동 정보가 저장되었습니다 ({mergedSyncMsg})"));
+                            : (isEn ? $"Connection saved ({mergedSyncMsg})" : $"연결 정보를 저장했어요 ({mergedSyncMsg})"));
                     }
                 }
                 catch
@@ -1873,7 +3100,9 @@ public sealed class OttlineRepository : IDisposable
                 _db.ResetLocalData(preserveSettings: true);
             }
 
-            UpdateSettings(s => s with
+            ClearRevokedReconnectState();
+            _db.SetAppSetting(LocalResetSuppressedKey, null);
+            var handoffSettings = UpdateSettings(s => s with
             {
                 UserId = cleanUserId,
                 DeviceId = cleanDeviceId,
@@ -1885,6 +3114,11 @@ public sealed class OttlineRepository : IDisposable
                 HasCompletedBrowserHandoff = true,
                 HasDismissedMigrationBanner = true
             });
+            if (Guid.TryParse(handoffSettings.UserId, out _))
+            {
+                _db.SetAppSetting(SyncForceFullPullKey(handoffSettings.UserId!), "1");
+            }
+            PersistVaultFromSettings(handoffSettings);
 
             var (directSyncOk, directSyncMsg) = await SyncAllAsync(ct).ConfigureAwait(false);
             await _api.TrackAnalyticsEventAsync("windows_store_pwa_handoff_completed", new Dictionary<string, object?>
@@ -1896,7 +3130,7 @@ public sealed class OttlineRepository : IDisposable
 
             return (true, directSyncOk
                 ? (isEn ? "Connected your previous records to Windows." : "기존 기록이 Windows 앱으로 자동 연결되었어요.")
-                : (isEn ? $"Account connected ({directSyncMsg})" : $"기존 계정이 연결되었습니다 ({directSyncMsg})"));
+                : (isEn ? $"Account connected ({directSyncMsg})" : $"기존 계정을 연결했어요 ({directSyncMsg})"));
         }
 
         if (!string.IsNullOrWhiteSpace(handoff.HandoffToken))
@@ -1921,7 +3155,9 @@ public sealed class OttlineRepository : IDisposable
                 var commit = await _api.CommitPairAsync(handoff.HandoffRecoveryCode!, ct).ConfigureAwait(false);
                 if (commit != null)
                 {
-                    UpdateSettings(s => s with
+                    ClearRevokedReconnectState();
+                    _db.SetAppSetting(LocalResetSuppressedKey, null);
+                    var legacyPaired = UpdateSettings(s => s with
                     {
                         UserId = string.IsNullOrWhiteSpace(commit.UserId) ? s.UserId : commit.UserId,
                         DeviceId = string.IsNullOrWhiteSpace(commit.SessionToken) ? s.DeviceId : commit.SessionToken,
@@ -1931,6 +3167,11 @@ public sealed class OttlineRepository : IDisposable
                         HasCompletedBrowserHandoff = true,
                         HasDismissedMigrationBanner = true
                     });
+                    if (Guid.TryParse(legacyPaired.UserId, out _))
+                    {
+                        _db.SetAppSetting(SyncForceFullPullKey(legacyPaired.UserId!), "1");
+                    }
+                    PersistVaultFromSettings(legacyPaired);
                 }
             }
             catch
@@ -1950,8 +3191,8 @@ public sealed class OttlineRepository : IDisposable
         }, ct).ConfigureAwait(false);
 
         return (true, syncOk
-            ? (isEn ? "Connected your existing web/PWA account to Windows." : "기존 웹/PWA 계정이 Windows 네이티브 앱에 연동되었습니다.")
-            : (isEn ? $"Connection saved ({syncMsg})" : $"연동 정보가 저장되었습니다 ({syncMsg})"));
+            ? (isEn ? "Connected your existing web/PWA account to Windows." : "기존 웹/PWA 계정을 Windows 앱에 연결했어요.")
+            : (isEn ? $"Connection saved ({syncMsg})" : $"연결 정보를 저장했어요 ({syncMsg})"));
     }
 
     public int ImportNetflixCsv(string csvContent)
@@ -1972,7 +3213,8 @@ public sealed class OttlineRepository : IDisposable
                 occasion: null,
                 seasonNumber: item.SeasonNumber,
                 episodeNumber: null,
-                note: item.RawTitle != item.SeriesOrMovieTitle ? $"Netflix 시청: {item.RawTitle}" : null
+                note: item.RawTitle != item.SeriesOrMovieTitle ? $"Netflix 시청: {item.RawTitle}" : null,
+                feelingUpdateMode: FeelingUpdateMode.PreserveExisting
             );
             importedCount++;
         }

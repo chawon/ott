@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
@@ -7,6 +8,17 @@ using Ottline.Core.Domain;
 using Ottline.Core.Models;
 
 namespace Ottline.Core.Remote;
+
+public sealed class OttlineUnauthorizedException : HttpRequestException
+{
+    public string Endpoint { get; }
+
+    public OttlineUnauthorizedException(string endpoint)
+        : base($"Unauthorized (401) from {endpoint}.", null, HttpStatusCode.Unauthorized)
+    {
+        Endpoint = endpoint;
+    }
+}
 
 public sealed class OttlineApiClient : IDisposable
 {
@@ -131,7 +143,11 @@ public sealed class OttlineApiClient : IDisposable
             ? "en"
             : "ko";
 
-    private HttpRequestMessage CreateRequest(HttpMethod method, string relativePath, object? jsonBody = null)
+    private HttpRequestMessage CreateRequest(
+        HttpMethod method,
+        string relativePath,
+        object? jsonBody = null,
+        bool includeAuthIdentity = true)
     {
         var url = relativePath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
             ? relativePath
@@ -142,19 +158,22 @@ public sealed class OttlineApiClient : IDisposable
         req.Headers.TryAddWithoutValidation("X-Client-Platform", "windows_native");
         req.Headers.TryAddWithoutValidation("Accept-Language", _locale);
         req.Headers.TryAddWithoutValidation("X-Client-Id", ResolveEffectiveClientId());
-        if (Guid.TryParse(_deviceId, out _))
+        if (includeAuthIdentity)
         {
-            req.Headers.TryAddWithoutValidation("X-Device-Id", _deviceId);
-            req.Headers.TryAddWithoutValidation("X-Ottline-Device-Id", _deviceId);
-        }
-        if (Guid.TryParse(_userId, out _))
-        {
-            req.Headers.TryAddWithoutValidation("X-User-Id", _userId);
+            if (Guid.TryParse(_deviceId, out _))
+            {
+                req.Headers.TryAddWithoutValidation("X-Device-Id", _deviceId);
+                req.Headers.TryAddWithoutValidation("X-Ottline-Device-Id", _deviceId);
+            }
+            if (Guid.TryParse(_userId, out _))
+            {
+                req.Headers.TryAddWithoutValidation("X-User-Id", _userId);
+            }
         }
         var version = string.IsNullOrWhiteSpace(AppVersion) ? ResolveDefaultAppVersion() : AppVersion.Trim();
         req.Headers.TryAddWithoutValidation("User-Agent", $"OttlineWindowsNative/{version}");
 
-        if (!string.IsNullOrWhiteSpace(_authToken))
+        if (includeAuthIdentity && !string.IsNullOrWhiteSpace(_authToken))
         {
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _authToken);
         }
@@ -382,15 +401,29 @@ public sealed class OttlineApiClient : IDisposable
         }
     }
 
-    public async Task<SyncPushResult> PushSyncAsync(
+    public Task<SyncPushResult> PushSyncAsync(
         IReadOnlyList<TitleSummary> titles,
         IReadOnlyList<WatchLog> logs,
         CancellationToken ct = default)
     {
+        var logChanges = logs.Select(l => new SyncPushLogChange(
+            l,
+            RecordFeelings.IsValidRating(l.Rating)
+                ? SyncLogFeelingIntent.Set(l.Rating!.Value)
+                : SyncLogFeelingIntent.Unchanged)).ToList();
+        return PushSyncAsync(titles, logChanges, ct);
+    }
+
+    public async Task<SyncPushResult> PushSyncAsync(
+        IReadOnlyList<TitleSummary> titles,
+        IReadOnlyList<SyncPushLogChange> logChangesInput,
+        CancellationToken ct = default)
+    {
         var userUuid = Guid.TryParse(_userId, out var parsedUser) ? parsedUser.ToString("D") : null;
         var titleUpdatedAtMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var log in logs)
+        foreach (var item in logChangesInput)
         {
+            var log = item.Log;
             var tUuid = SyncIdNormalizer.EnsureUuid(log.TitleId);
             var logUpdatedAt = SyncIdNormalizer.NormalizeUtcIso(log.UpdatedAt, log.CreatedAt);
             if (!titleUpdatedAtMap.TryGetValue(tUuid, out var existingTs) ||
@@ -445,12 +478,28 @@ public sealed class OttlineApiClient : IDisposable
             })
             .ToList();
 
-        var logChanges = logs.Select(l =>
+        var logChanges = logChangesInput.Select(item =>
         {
+            var l = item.Log;
             var logUuid = SyncIdNormalizer.EnsureUuid(l.Id);
             var titleUuid = SyncIdNormalizer.EnsureUuid(l.TitleId);
             var updatedAt = SyncIdNormalizer.NormalizeUtcIso(l.UpdatedAt, l.CreatedAt);
             var watchedAt = SyncIdNormalizer.NormalizeUtcIso(l.OccurredAt, RecordDate.ToNoonUtcIso(l.WatchedOn));
+            double? wireRating = null;
+            var clearRating = false;
+            if (item.FeelingIntent.Kind == SyncFeelingIntentKind.Clear)
+            {
+                clearRating = true;
+            }
+            else if (item.FeelingIntent.Kind == SyncFeelingIntentKind.Set)
+            {
+                var candidateRating = item.FeelingIntent.Rating ?? l.Rating;
+                if (RecordFeelings.IsValidRating(candidateRating))
+                {
+                    wireRating = candidateRating;
+                }
+            }
+
             return new
             {
                 id = logUuid,
@@ -460,7 +509,8 @@ public sealed class OttlineApiClient : IDisposable
                 {
                     titleId = titleUuid,
                     status = l.Status.ToWire(),
-                    rating = l.Rating,
+                    rating = wireRating,
+                    clearRating,
                     note = l.Note,
                     spoiler = l.Spoiler,
                     ott = l.Ott,
@@ -468,7 +518,7 @@ public sealed class OttlineApiClient : IDisposable
                     episodeNumber = l.EpisodeNumber,
                     seasonPosterUrl = (string?)null,
                     seasonYear = (int?)null,
-                    origin = l.Origin.ToWire(),
+                    origin = l.Origin.ToServerWire(),
                     watchedAt,
                     place = OttlinePresets.ToServerPlaceWire(l.Place),
                     occasion = OttlinePresets.ToServerOccasionWire(l.Occasion)
@@ -490,6 +540,10 @@ public sealed class OttlineApiClient : IDisposable
 
         using var req = CreateRequest(HttpMethod.Post, "/api/sync/push", payload);
         using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+        if (res.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new OttlineUnauthorizedException("/api/sync/push");
+        }
         res.EnsureSuccessStatusCode();
 
         var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -542,6 +596,10 @@ public sealed class OttlineApiClient : IDisposable
         var sinceParam = string.IsNullOrWhiteSpace(sinceCursor) ? "" : $"?since={Uri.EscapeDataString(sinceCursor)}";
         using var req = CreateRequest(HttpMethod.Get, $"/api/sync/pull{sinceParam}");
         using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+        if (res.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new OttlineUnauthorizedException("/api/sync/pull");
+        }
         res.EnsureSuccessStatusCode();
 
         var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -635,12 +693,15 @@ public sealed class OttlineApiClient : IDisposable
             }
         }
 
-        var cursor = GetNullableString(root, "serverTime")
-                     ?? GetNullableString(root, "cursor")
-                     ?? DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var explicitCursor = GetNullableString(root, "serverTime")
+                             ?? GetNullableString(root, "cursor");
+        var hasServerTime = SyncIdNormalizer.IsValidServerTimestamp(explicitCursor);
+        var cursor = hasServerTime
+            ? explicitCursor!.Trim()
+            : string.Empty;
         var hasMore = root.TryGetProperty("hasMore", out var hm) && hm.ValueKind == JsonValueKind.True;
 
-        return new SyncPullResult(logs, cursor, hasMore, pulledTitles, deletedLogs);
+        return new SyncPullResult(logs, cursor, hasMore, pulledTitles, deletedLogs, HasServerTime: hasServerTime);
     }
 
     public async Task<IReadOnlyList<DiscussionPost>> FetchDiscussionsAsync(
@@ -1211,22 +1272,35 @@ public sealed class OttlineApiClient : IDisposable
         }
     }
 
-    public async Task<AccountProfile?> FetchProfileAsync(CancellationToken ct = default)
+    public async Task<(AccountProfile? Profile, HttpStatusCode? StatusCode, bool IsNetworkError)> FetchProfileWithStatusAsync(CancellationToken ct = default)
     {
         try
         {
             using var req = CreateRequest(HttpMethod.Get, "/api/auth/profile");
             using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return null;
+            if (!res.IsSuccessStatusCode)
+            {
+                return (null, res.StatusCode, false);
+            }
 
             var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body);
-            return ParseProfileElement(doc.RootElement);
+            return (ParseProfileElement(doc.RootElement), res.StatusCode, false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
-            return null;
+            return (null, null, true);
         }
+    }
+
+    public async Task<AccountProfile?> FetchProfileAsync(CancellationToken ct = default)
+    {
+        var (profile, _, _) = await FetchProfileWithStatusAsync(ct).ConfigureAwait(false);
+        return profile;
     }
 
     public static AccountProfile ParseProfileElement(JsonElement root)
@@ -1292,10 +1366,10 @@ public sealed class OttlineApiClient : IDisposable
             {
                 return null;
             }
-            _userId = userId.Trim();
-            _deviceId = deviceId.Trim();
+            var trimmedUserId = userId.Trim();
+            var trimmedDeviceId = deviceId.Trim();
             var issuedAt = GetStringOrDefault(root, "issuedAt", DateTimeOffset.UtcNow.ToString("O"));
-            return (_userId, _deviceId, code.Trim(), issuedAt);
+            return (trimmedUserId, trimmedDeviceId, code.Trim(), issuedAt);
         }
         catch
         {
@@ -1355,13 +1429,91 @@ public sealed class OttlineApiClient : IDisposable
         }
     }
 
-    public async Task<IReadOnlyList<LinkedDevice>> FetchLinkedDevicesAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Reconnects a revoked device by pairing with ONLY { code } (omitting oldUserId and any
+    /// revoked X-User-Id / X-Device-Id headers) so two existing accounts are never auto-merged.
+    /// Does not mutate client credentials until the repository validates and commits the result.
+    /// </summary>
+    public async Task<PairReconnectResult> PairForReconnectAsync(string recoveryCode, CancellationToken ct = default)
+    {
+        var cleanCode = recoveryCode?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(cleanCode))
+        {
+            return new PairReconnectResult(PairReconnectOutcome.InvalidOrExpiredCode, StatusCode: 400);
+        }
+
+        try
+        {
+            var payload = new { code = cleanCode };
+            using var req = CreateRequest(HttpMethod.Post, "/api/auth/pair", payload, includeAuthIdentity: false);
+            using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+            if (res.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            {
+                return new PairReconnectResult(
+                    PairReconnectOutcome.InvalidOrExpiredCode,
+                    StatusCode: (int)res.StatusCode,
+                    ErrorMessage: res.ReasonPhrase
+                );
+            }
+
+            if (!res.IsSuccessStatusCode)
+            {
+                return new PairReconnectResult(
+                    PairReconnectOutcome.HttpError,
+                    StatusCode: (int)res.StatusCode,
+                    ErrorMessage: res.ReasonPhrase
+                );
+            }
+
+            var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var userId = GetNullableString(root, "userId")?.Trim();
+            var deviceId = GetNullableString(root, "deviceId")?.Trim();
+            var pairingCode = GetNullableString(root, "pairingCode")?.Trim()
+                              ?? GetNullableString(root, "recoveryCode")?.Trim()
+                              ?? cleanCode;
+
+            if (!Guid.TryParse(userId, out _) || !Guid.TryParse(deviceId, out _))
+            {
+                return new PairReconnectResult(
+                    PairReconnectOutcome.HttpError,
+                    StatusCode: (int)res.StatusCode,
+                    ErrorMessage: "Invalid pair response payload"
+                );
+            }
+
+            return new PairReconnectResult(
+                PairReconnectOutcome.Paired,
+                UserId: userId,
+                DeviceId: deviceId,
+                PairingCode: pairingCode,
+                StatusCode: (int)res.StatusCode
+            );
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new PairReconnectResult(
+                PairReconnectOutcome.NetworkError,
+                ErrorMessage: ex.Message
+            );
+        }
+    }
+
+    public async Task<(IReadOnlyList<LinkedDevice> Devices, HttpStatusCode? StatusCode, bool IsNetworkError)> FetchLinkedDevicesWithStatusAsync(CancellationToken ct = default)
     {
         try
         {
             using var req = CreateRequest(HttpMethod.Get, "/api/auth/devices");
             using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return Array.Empty<LinkedDevice>();
+            if (!res.IsSuccessStatusCode)
+            {
+                return (Array.Empty<LinkedDevice>(), res.StatusCode, false);
+            }
 
             var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body);
@@ -1370,7 +1522,11 @@ public sealed class OttlineApiClient : IDisposable
                 ? root
                 : (root.TryGetProperty("devices", out var dEl) && dEl.ValueKind == JsonValueKind.Array ? dEl : default);
 
-            if (arr.ValueKind != JsonValueKind.Array) return Array.Empty<LinkedDevice>();
+            if (arr.ValueKind != JsonValueKind.Array)
+            {
+                return (Array.Empty<LinkedDevice>(), res.StatusCode, false);
+            }
+
             var list = new List<LinkedDevice>();
             foreach (var el in arr.EnumerateArray())
             {
@@ -1388,12 +1544,22 @@ public sealed class OttlineApiClient : IDisposable
                     IsCurrent: GetNullableBool(el, "isCurrent") ?? (id == _deviceId)
                 ));
             }
-            return list;
+            return (list, res.StatusCode, false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
-            return Array.Empty<LinkedDevice>();
+            return (Array.Empty<LinkedDevice>(), null, true);
         }
+    }
+
+    public async Task<IReadOnlyList<LinkedDevice>> FetchLinkedDevicesAsync(CancellationToken ct = default)
+    {
+        var (devices, _, _) = await FetchLinkedDevicesWithStatusAsync(ct).ConfigureAwait(false);
+        return devices;
     }
 
     public async Task<bool> UnlinkDeviceAsync(string targetDeviceId, CancellationToken ct = default)
@@ -1777,14 +1943,29 @@ public sealed class OttlineApiClient : IDisposable
                          ?? GetNullableString(el, "occurredAt")
                          ?? GetStringOrDefault(el, "createdAt", RecordDate.ToNoonUtcIso(RecordDate.TodayDate()));
         var watchedOn = RecordDate.OccurredAtToWatchedOnDate(occurredAt, GetNullableString(el, "watchedOn"));
+        var rating = GetNullableDouble(el, "rating");
+        var rawReaction = GetNullableString(el, "reaction");
+        string? resolvedReaction;
+        if (rating.HasValue)
+        {
+            resolvedReaction = RecordFeelings.ResolveFromRating(rating)?.ToWire();
+        }
+        else if (el.TryGetProperty("rating", out var ratingProp) && ratingProp.ValueKind == JsonValueKind.Null)
+        {
+            resolvedReaction = null;
+        }
+        else
+        {
+            resolvedReaction = RecordFeelingExtensions.FromWire(rawReaction)?.ToWire();
+        }
 
         return new WatchLog(
             Id: id,
             TitleId: titleId ?? title.Id,
             Title: title,
             Status: LogStatusExtensions.FromWire(GetNullableString(el, "status")),
-            Rating: GetNullableDouble(el, "rating"),
-            Reaction: GetNullableString(el, "reaction"),
+            Rating: rating,
+            Reaction: resolvedReaction,
             Ott: GetNullableString(el, "ott"),
             Place: GetNullableString(el, "place"),
             Occasion: GetNullableString(el, "occasion"),

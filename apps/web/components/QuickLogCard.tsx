@@ -20,7 +20,7 @@ import SavedDiscussionLink from "@/components/SavedDiscussionLink";
 import SavedNativeStoreCta from "@/components/SavedNativeStoreCta";
 import TitleSearchBox from "@/components/TitleSearchBox";
 import { Link as IntlLink } from "@/i18n/routing";
-import { trackEvent } from "@/lib/analytics";
+import { trackEvent, trackStoryTicketEvent, type TicketViewerRole } from "@/lib/analytics";
 import { api, apiWithAuth } from "@/lib/api";
 import { isKdcBookshelfLocale, type KdcMajor } from "@/lib/bookshelf";
 import { resolveTitleClassification } from "@/lib/bookshelfStore";
@@ -29,6 +29,8 @@ import {
   countLogsLocal,
   enqueueCreateLog,
   findTitleByProvider,
+  getUserId,
+  listLogsByTitleLocal,
   listOutbox,
   resolveLogLocal,
   saveLogEdit,
@@ -36,13 +38,17 @@ import {
 import { recordDateInputKst } from "@/lib/kstDate.mjs";
 import { editedRecordDate, recordDateInput } from "@/lib/recordDate";
 import { recordDisplayYear } from "@/lib/recordMetadata";
+import type { TicketLocale } from "@/lib/story-ticket/model";
 import { syncOutbox } from "@/lib/sync";
+import { latestPopularSeason } from "@/lib/titleFallback";
 import type {
+  ActivationTitleSelection,
   Comment,
   CreateCommentRequest,
   Discussion,
   Occasion,
   Place,
+  SeasonItem,
   Status,
   Title,
   TitleSearchItem,
@@ -51,6 +57,7 @@ import type {
 } from "@/lib/types";
 import { yearEndRecordIssue, type YearEndRecapPeriod } from "@/lib/yearEndRecap";
 import {
+  type FeelingScore,
   OCCASION_LABELS,
   placeOptionsForType,
   safeUUID,
@@ -61,26 +68,78 @@ import { EN_BOOK_PLATFORM_GROUPS } from "../../../shared/bookPlatforms";
 import RecordFeelings from "./RecordFeelings";
 import styles from "./recording.module.css";
 
-type SeasonOption = {
-  seasonNumber: number;
-  name: string;
-  episodeCount?: number | null;
-  posterUrl?: string | null;
-  year?: number | null;
-};
+function recordSeason(log: WatchLog): SeasonItem | null {
+  return log.seasonNumber == null
+    ? null
+    : {
+        seasonNumber: log.seasonNumber,
+        name: "",
+        posterUrl: log.seasonPosterUrl,
+        year: log.seasonYear,
+      };
+}
+
+function popularSeasonDraft(item: TitleSearchItem, source?: TitleSelectSource) {
+  return source === "activation_popular_title" || source === "popular_title"
+    ? latestPopularSeason(item)
+    : null;
+}
+
+async function seriesProgress(item: TitleSearchItem) {
+  const title = await findTitleByProvider(item.provider, item.providerId);
+  if (!title || title.deletedAt || title.type !== "series") return;
+  const [log] = await listLogsByTitleLocal(title.id, 1);
+  return log;
+}
+
+// A second quick record for a series updates its active log. Keep its ID,
+// catalog metadata, private fields and history, including while offline.
+async function continueSeries(
+  previous: WatchLog,
+  draft: WatchLog,
+  changed: boolean,
+  now: string,
+) {
+  const season = changed || previous.seasonNumber == null ? draft : previous;
+  const fields = {
+    status: draft.status,
+    watchedAt: draft.watchedAt,
+    ott: draft.ott || previous.ott,
+    place: draft.place || previous.place,
+    occasion: draft.occasion || previous.occasion,
+    seasonNumber: season.seasonNumber,
+    episodeNumber: season.episodeNumber,
+    seasonYear: season.seasonYear,
+    seasonPosterUrl: season.seasonPosterUrl,
+  };
+  return saveLogEdit(
+    { ...previous, ...fields, updatedAt: now, syncStatus: "pending" },
+    {
+      id: previous.id,
+      op: "upsert",
+      updatedAt: now,
+      payload: {
+        titleId: previous.title.id,
+        ...fields,
+        ...(changed && { replaceSeason: true }),
+      },
+    },
+    {
+      id: safeUUID(),
+      logId: previous.id,
+      recordedAt: now,
+      rating: previous.rating,
+      note: previous.note,
+      spoiler: previous.spoiler,
+      origin: previous.origin,
+      ...fields,
+    },
+  );
+}
 
 type EpisodeOption = {
   episodeNumber: number;
   name: string;
-};
-
-type ActivationTitleSelection = {
-  item: TitleSearchItem;
-  source: Extract<
-    TitleSelectSource,
-    "activation_recent_discussion" | "activation_popular_title"
-  >;
-  nonce: number;
 };
 
 const OTT_CUSTOM_VALUE = "__custom__";
@@ -162,6 +221,7 @@ export default function QuickLogCard({
   activationTitleSelection,
   initialCatalogTitle,
   highlightedStatus,
+  storyTicket,
   yearEndPeriod,
   dialogLayout = false,
   onStageChange,
@@ -179,6 +239,7 @@ export default function QuickLogCard({
   activationTitleSelection?: ActivationTitleSelection | null;
   initialCatalogTitle?: TitleSearchItem | null;
   highlightedStatus?: Status | null;
+  storyTicket?: { locale: TicketLocale; viewerRole: TicketViewerRole };
   yearEndPeriod?: YearEndRecapPeriod;
   dialogLayout?: boolean;
   onStageChange?: (stage: "search" | "status" | "saved" | "edit") => void;
@@ -197,12 +258,14 @@ export default function QuickLogCard({
   );
   const contentTypeRef = useRef(contentType);
   contentTypeRef.current = contentType;
-  const [selected, setSelected] = useState<TitleSearchItem | null>(null);
+  const [selected, setSelected] = useState<
+    (TitleSearchItem & { selectionSource?: TitleSelectSource }) | null
+  >(null);
   const [status, setStatus] = useState<Status>("IN_PROGRESS");
   const [pendingStatus, setPendingStatus] = useState<Status | null>(
     highlightedStatus ?? null,
   );
-  const [rating, setRating] = useState<number | "">("");
+  const [ratingDraft, setRatingDraft] = useState<FeelingScore | null>();
   const [note, setNote] = useState("");
   const [ott, setOtt] = useState("");
   const [ottSelect, setOttSelect] = useState<string>("");
@@ -213,6 +276,7 @@ export default function QuickLogCard({
     dateInput(new Date().toISOString()),
   );
   const storeImpressionRecord = useRef<string | null>(null);
+  const initialSaveInFlight = useRef(false);
   const [storeSave, setStoreSave] = useState<{
     id: string;
     first: boolean;
@@ -220,12 +284,15 @@ export default function QuickLogCard({
   const [savedRecord, setSavedRecord] = useState<WatchLog | null>(null);
   const [editing, setEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [seasons, setSeasons] = useState<SeasonOption[]>([]);
+  const [seasons, setSeasons] = useState<SeasonItem[]>([]);
   const [episodes, setEpisodes] = useState<EpisodeOption[]>([]);
-  const [selectedSeason, setSelectedSeason] = useState<number | "">("");
+  const draftRequest = useRef(0);
+  const [seasonChanged, setSeasonChanged] = useState(false);
+  const [seasonChoice, setSeasonChoice] = useState<SeasonItem | null>(null);
   const [selectedEpisode, setSelectedEpisode] = useState<number | "">("");
-  const [seasonPosterUrl, setSeasonPosterUrl] = useState<string | null>(null);
-  const [seasonYear, setSeasonYear] = useState<number | null>(null);
+  const selectedSeason = seasonChoice?.seasonNumber ?? "";
+  const seasonPosterUrl = seasonChoice?.posterUrl ?? null;
+  const seasonYear = seasonChoice?.year ?? null;
   const [shareToDiscussion, setShareToDiscussion] = useState(false);
   const [shareCard, setShareCard] = useState(false);
   const [pendingShare, setPendingShare] = useState<WatchLog | null>(null);
@@ -367,12 +434,17 @@ export default function QuickLogCard({
 
   const platformGroups = isBookMode ? bookPlatformGroups : videoPlatformGroups;
   const platformCustomKey = isBookMode ? BOOK_CUSTOM_KEY : VIDEO_CUSTOM_KEY;
+  const popularSeason =
+    selected && popularSeasonDraft(selected, selected.selectionSource);
   const selectedProvider = selected?.provider;
   const selectedProviderId = selected?.providerId;
   const selectedType = selected?.type;
   const selectedHasGenres = Boolean(selected?.genres);
   const selectedLocalTitleId =
-    selected?.provider === "LOCAL" ? selected.titleId : null;
+    selected?.provider === "LOCAL" ||
+    selected?.selectionSource === "activation_recent_book_discussion"
+      ? selected?.titleId
+      : null;
   const handleTitleSearchComplete = useCallback(
     (result: {
       contentType: "video" | "book";
@@ -410,22 +482,44 @@ export default function QuickLogCard({
   );
 
   const clearSelectedTitleState = useCallback(() => {
+    draftRequest.current++;
     setSelected(null);
     setPendingStatus(null);
     setSavedRecord(null);
     setStoreSave(null);
     setEditing(false);
+    setRatingDraft(undefined);
     setSaveError(null);
     setPendingShare(null);
     setLocalLogId(null);
     setLocalTitleId(null);
     setSeasons([]);
     setEpisodes([]);
-    setSelectedSeason("");
+    setSeasonChoice(null);
     setSelectedEpisode("");
-    setSeasonPosterUrl(null);
-    setSeasonYear(null);
   }, []);
+
+  const selectDraftTitle = useCallback(
+    async (item: TitleSearchItem, selectionSource?: TitleSelectSource) => {
+      // Pick once from local progress and the popular card. Saving must not
+      // depend on either TMDB response or undo a manual change or clear.
+      const request = ++draftRequest.current;
+      const owner = getUserId();
+      const latest = popularSeasonDraft(item, selectionSource);
+      const previous = latest
+        ? await seriesProgress(item).catch(() => null)
+        : null;
+      if (request !== draftRequest.current || (previous && owner !== getUserId()))
+        return;
+      const progress = previous && recordSeason(previous);
+      setSelected({ ...item, selectionSource });
+      setSeasonChanged(false);
+      setSeasonChoice(progress ?? latest);
+      setSeasons([]);
+      setSelectedEpisode(progress ? previous?.episodeNumber ?? "" : "");
+    },
+    [],
+  );
 
   useEffect(() => {
     const item = activationTitleSelection?.item ?? initialCatalogTitle;
@@ -434,7 +528,7 @@ export default function QuickLogCard({
 
     clearSelectedTitleState();
     setContentType(nextContentType);
-    setSelected(item);
+    void selectDraftTitle(item, activationTitleSelection?.source);
     setPendingStatus(highlightedStatus ?? null);
     if (activationTitleSelection) {
       handleTitleSelectAnalytics({
@@ -457,6 +551,7 @@ export default function QuickLogCard({
     initialCatalogTitle,
     highlightedStatus,
     clearSelectedTitleState,
+    selectDraftTitle,
     handleTitleSelectAnalytics,
   ]);
 
@@ -534,22 +629,8 @@ export default function QuickLogCard({
     // Parent echoes this type after selection; that must not clear the chosen title.
     if (contentTypeRef.current === initialContentType) return;
     setContentType(initialContentType);
-    setSelected(null);
-    setPendingStatus(null);
-    setSavedRecord(null);
-    setStoreSave(null);
-    setEditing(false);
-    setSaveError(null);
-    setPendingShare(null);
-    setLocalLogId(null);
-    setLocalTitleId(null);
-    setSeasons([]);
-    setEpisodes([]);
-    setSelectedSeason("");
-    setSelectedEpisode("");
-    setSeasonPosterUrl(null);
-    setSeasonYear(null);
-  }, [initialContentType]);
+    clearSelectedTitleState();
+  }, [initialContentType, clearSelectedTitleState]);
 
   useEffect(() => {
     if (onContentTypeChange) onContentTypeChange(contentType);
@@ -582,7 +663,7 @@ export default function QuickLogCard({
       setSeasonLoading(true);
       setSeasonError(null);
       try {
-        const res = await api<SeasonOption[]>(
+        const res = await api<SeasonItem[]>(
           `/tmdb/tv/${selectedProviderId}/seasons`,
         );
         if (!cancelled) {
@@ -590,7 +671,6 @@ export default function QuickLogCard({
         }
       } catch (e: unknown) {
         if (!cancelled) {
-          setSeasons([]);
           setSeasonError(errorMessage(e, "Failed to load seasons"));
         }
       } finally {
@@ -598,13 +678,8 @@ export default function QuickLogCard({
       }
     }
 
-    setSeasons([]);
-    setEpisodes([]);
-    setSelectedSeason("");
-    setSelectedEpisode("");
-    setSeasonPosterUrl(null);
-    setSeasonYear(null);
     setSeasonError(null);
+    setSeasonLoading(false);
 
     if (selectedType === "series") {
       loadSeasons();
@@ -639,26 +714,23 @@ export default function QuickLogCard({
     }
 
     setEpisodes([]);
-    if (selectedSeason !== "") {
-      const season = seasons.find((s) => s.seasonNumber === selectedSeason);
-      setSeasonPosterUrl(season?.posterUrl ?? null);
-      setSeasonYear(typeof season?.year === "number" ? season.year : null);
-      loadEpisodes();
-    } else {
-      setSeasonPosterUrl(null);
-      setSeasonYear(null);
-    }
+    setEpisodeLoading(false);
+    if (selectedSeason !== "") loadEpisodes();
 
     return () => {
       cancelled = true;
     };
-  }, [
-    selectedProvider,
-    selectedProviderId,
-    selectedType,
-    selectedSeason,
-    seasons,
-  ]);
+  }, [selectedProvider, selectedProviderId, selectedType, selectedSeason]);
+
+  // A missing/late catalog response must still leave the seeded value visible.
+  const seasonOptions = [...seasons];
+  for (const option of [popularSeason, seasonChoice]) {
+    if (
+      option &&
+      !seasonOptions.some((s) => s.seasonNumber === option.seasonNumber)
+    )
+      seasonOptions.push(option);
+  }
 
   async function refreshSavedRecord(record: WatchLog) {
     const current = (await resolveLogLocal(record.id, record.title)) ?? record;
@@ -746,12 +818,14 @@ export default function QuickLogCard({
   }
 
   async function handleInitialSave(clickedStatus: Status) {
-    if (!selected || saving || !watchedDate) return;
+    if (!selected || saving || initialSaveInFlight.current || !watchedDate) return;
+    initialSaveInFlight.current = true;
     setSaveError(null);
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const existingTitle = selected.titleId
+      const previous = popularSeason ? await seriesProgress(selected) : null;
+      const existingTitle = selected.titleId || previous
         ? null
         : await findTitleByProvider(
             selected.provider,
@@ -760,12 +834,16 @@ export default function QuickLogCard({
           );
       const logCountBeforeSave = await countLogsLocal();
       const newLocalTitleId =
-        selected.titleId ?? existingTitle?.id ?? safeUUID();
-      const newLocalLogId = safeUUID();
+        previous?.titleId ?? selected.titleId ?? existingTitle?.id ?? safeUUID();
+      const newLocalLogId = previous?.id ?? safeUUID();
 
       const pickedWatchedAt = editedRecordDate(now, watchedDate, recordTimeZone);
 
-      const localLog: WatchLog = {
+      // Only catalog results and public discussions confirm an existing server ID.
+      // Locally assigned IDs and ticket drafts still need their title on first push.
+      const serverBook =
+        selected.type === "book" && selected.titleId && selected.selectionSource;
+      const draft: WatchLog = {
         id: newLocalLogId,
         title: {
           id: newLocalTitleId,
@@ -801,7 +879,7 @@ export default function QuickLogCard({
         updatedAt: now,
       };
 
-      await enqueueCreateLog(localLog, {
+      const createPayload = {
         logId: newLocalLogId,
         titleId: newLocalTitleId,
         updatedAt: now,
@@ -817,6 +895,7 @@ export default function QuickLogCard({
             ott: ott.trim() || null,
             seasonNumber: selectedSeason === "" ? null : selectedSeason,
             episodeNumber: selectedEpisode === "" ? null : selectedEpisode,
+            ...(popularSeason && seasonChanged && { replaceSeason: true }),
             seasonPosterUrl,
             seasonYear,
             origin: "LOG",
@@ -826,7 +905,7 @@ export default function QuickLogCard({
             occasion: occasion || null,
           },
         },
-        title: {
+        title: serverBook ? undefined : {
           id: newLocalTitleId,
           op: "upsert",
           updatedAt: now,
@@ -846,17 +925,34 @@ export default function QuickLogCard({
             providerId: selected.providerId,
           },
         },
-      });
+      };
+      const localLog = previous
+        ? await continueSeries(previous, draft, seasonChanged, now)
+        : await enqueueCreateLog(draft, createPayload);
       setLocalTitleId(newLocalTitleId);
       setLocalLogId(newLocalLogId);
       setStatus(clickedStatus);
       setSavedRecord(localLog);
-      setStoreSave({ id: newLocalLogId, first: logCountBeforeSave === 0 });
+      setSeasonChanged(false);
+      if (previous) {
+        setSeasonChoice(recordSeason(localLog));
+        setSelectedEpisode(localLog.episodeNumber ?? "");
+        setNote(localLog.note ?? "");
+        setOtt(localLog.ott ?? "");
+        setOttSelect(
+          resolvePlatformSelect(localLog.ott ?? "", allOttOptions, platformGroups),
+        );
+        setPlace(localLog.place ?? "");
+        setOccasion(localLog.occasion ?? "");
+      }
+      if (!previous)
+        setStoreSave({ id: newLocalLogId, first: logCountBeforeSave === 0 });
       setWatchedDate(dateInput(localLog.watchedAt));
       setEditing(false);
       const logCreateProperties = {
         entryPoint: yearEndPeriod ? "year_end_recap" : "quick_log",
         titleType: selected.type,
+        source: selected.selectionSource,
         status: clickedStatus,
         hasRating: false,
         hasNote: false,
@@ -864,13 +960,27 @@ export default function QuickLogCard({
         isFirstLog: logCountBeforeSave === 0,
       };
       async function trackCreation() {
+        if (previous) return;
+        if (storyTicket) {
+          const event = {
+            viewerRole: storyTicket.viewerRole,
+            titleType: logCreateProperties.titleType,
+            status: clickedStatus,
+            isFirstLog: logCreateProperties.isFirstLog,
+          };
+          await trackStoryTicketEvent(storyTicket.locale, { ...event, name: "log_create" });
+          if (event.isFirstLog) {
+            await trackStoryTicketEvent(storyTicket.locale, { ...event, name: "first_log_create" });
+          }
+          return;
+        }
         await trackEvent("log_create", logCreateProperties);
         if (logCountBeforeSave === 0) {
           await trackEvent("first_log_create", logCreateProperties);
         }
       }
-      if (yearEndPeriod) {
-        // The recap can open as soon as the transaction has committed.
+      if (yearEndPeriod || storyTicket) {
+        // The user can continue as soon as the transaction has committed.
         onCreated(localLog);
         void trackCreation();
       } else {
@@ -921,6 +1031,7 @@ export default function QuickLogCard({
         ),
       );
     } finally {
+      initialSaveInFlight.current = false;
       setSaving(false);
     }
   }
@@ -955,14 +1066,14 @@ export default function QuickLogCard({
         recordTimeZone,
       );
 
-      const updatedLog: WatchLog = {
+      const draft: WatchLog = {
         id: currentLogId,
         title: {
           ...current.title,
           updatedAt: now,
         },
         status,
-        rating: rating === "" ? null : rating,
+        rating: ratingDraft === undefined ? current.rating : ratingDraft,
         note: note.trim() ? note.trim() : null,
         ott: ott.trim() ? ott.trim() : null,
         seasonNumber: selectedSeason === "" ? null : selectedSeason,
@@ -970,7 +1081,7 @@ export default function QuickLogCard({
         seasonPosterUrl: seasonPosterUrl ?? null,
         seasonYear: seasonYear ?? null,
         origin: "LOG",
-        spoiler: false,
+        spoiler: current.spoiler,
         watchedAt: pickedWatchedAt,
         createdAt: current.createdAt || now,
         place: place === "" ? null : place,
@@ -986,39 +1097,41 @@ export default function QuickLogCard({
         payload: {
           titleId: currentTitleId,
           status,
-          rating: updatedLog.rating,
-          note: updatedLog.note,
-          ott: updatedLog.ott,
-          seasonNumber: updatedLog.seasonNumber,
-          episodeNumber: updatedLog.episodeNumber,
-          seasonPosterUrl: updatedLog.seasonPosterUrl,
-          seasonYear: updatedLog.seasonYear,
+          note: draft.note,
+          ott: draft.ott,
+          seasonNumber: draft.seasonNumber,
+          episodeNumber: draft.episodeNumber,
+          seasonPosterUrl: draft.seasonPosterUrl,
+          seasonYear: draft.seasonYear,
+          ...(popularSeason && seasonChanged && { replaceSeason: true }),
           origin: "LOG",
-          spoiler: false,
+          spoiler: current.spoiler,
           watchedAt: pickedWatchedAt,
-          place: updatedLog.place,
-          occasion: updatedLog.occasion,
+          place: draft.place,
+          occasion: draft.occasion,
         },
       };
-      await saveLogEdit(updatedLog, payload, {
+      const updatedLog = await saveLogEdit(draft, payload, {
         id: safeUUID(),
         logId: currentLogId,
         recordedAt: now,
-        status: updatedLog.status,
-        rating: updatedLog.rating,
-        note: updatedLog.note,
-        ott: updatedLog.ott,
-        seasonNumber: updatedLog.seasonNumber,
-        episodeNumber: updatedLog.episodeNumber,
-        seasonPosterUrl: updatedLog.seasonPosterUrl,
-        seasonYear: updatedLog.seasonYear,
-        origin: updatedLog.origin,
-        spoiler: updatedLog.spoiler,
-        watchedAt: updatedLog.watchedAt,
-        place: updatedLog.place,
-        occasion: updatedLog.occasion,
-      });
+        status: draft.status,
+        rating: draft.rating,
+        note: draft.note,
+        ott: draft.ott,
+        seasonNumber: draft.seasonNumber,
+        episodeNumber: draft.episodeNumber,
+        seasonPosterUrl: draft.seasonPosterUrl,
+        seasonYear: draft.seasonYear,
+        origin: draft.origin,
+        spoiler: draft.spoiler,
+        watchedAt: draft.watchedAt,
+        place: draft.place,
+        occasion: draft.occasion,
+      }, ratingDraft);
       setSavedRecord(updatedLog);
+      setSeasonChanged(false);
+      setRatingDraft(undefined);
       setEditing(false);
       onCreated(updatedLog);
 
@@ -1050,7 +1163,6 @@ export default function QuickLogCard({
   function handleCancel() {
     clearSelectedTitleState();
     setStatus("IN_PROGRESS");
-    setRating("");
     setNote("");
     setOtt("");
     setOttSelect("");
@@ -1062,9 +1174,9 @@ export default function QuickLogCard({
   }
 
   function cancelEdit() {
+    setRatingDraft(undefined);
     if (savedRecord) {
       setStatus(savedRecord.status);
-      setRating(savedRecord.rating ?? "");
       setNote(savedRecord.note ?? "");
       setOtt(savedRecord.ott ?? "");
       setOttSelect(
@@ -1077,10 +1189,9 @@ export default function QuickLogCard({
       setPlace(savedRecord.place ?? "");
       setOccasion(savedRecord.occasion ?? "");
       setWatchedDate(dateInput(savedRecord.watchedAt));
-      setSelectedSeason(savedRecord.seasonNumber ?? "");
+      setSeasonChoice(recordSeason(savedRecord));
+      setSeasonChanged(false);
       setSelectedEpisode(savedRecord.episodeNumber ?? "");
-      setSeasonPosterUrl(savedRecord.seasonPosterUrl ?? null);
-      setSeasonYear(savedRecord.seasonYear ?? null);
     }
     setShareCard(false);
     setShareToDiscussion(false);
@@ -1203,18 +1314,25 @@ export default function QuickLogCard({
               data-testid="record-season"
               value={selectedSeason}
               onChange={(event) => {
-                setSelectedSeason(
-                  event.target.value ? Number(event.target.value) : "",
+                setSeasonChanged(true);
+                setSeasonChoice(
+                  seasonOptions.find(
+                    (season) => String(season.seasonNumber) === event.target.value,
+                  ) ?? null,
                 );
                 setSelectedEpisode("");
               }}
-              disabled={seasonLoading}
+              disabled={seasonLoading && seasonOptions.length === 0}
             >
               <option value="">{tCommon("none")}</option>
-              {seasons.map((season) => (
+              {seasonOptions.map((season) => (
                 <option key={season.seasonNumber} value={season.seasonNumber}>
                   {tQuick("seasonValue", { number: season.seasonNumber })}
-                  {season.name ? ` · ${season.name}` : ""}
+                  {season.name &&
+                  season.name !== selected.name &&
+                  season.name !== tQuick("seasonValue", { number: season.seasonNumber })
+                    ? ` · ${season.name}`
+                    : ""}
                 </option>
               ))}
             </select>
@@ -1226,14 +1344,23 @@ export default function QuickLogCard({
             <select
               data-testid="record-episode"
               value={selectedEpisode}
-              onChange={(event) =>
+              onChange={(event) => {
+                setSeasonChanged(true);
                 setSelectedEpisode(
                   event.target.value ? Number(event.target.value) : "",
-                )
+                );
+              }}
+              disabled={
+                selectedSeason === "" || (episodeLoading && selectedEpisode === "")
               }
-              disabled={selectedSeason === "" || episodeLoading}
             >
               <option value="">{tCommon("none")}</option>
+              {selectedEpisode !== "" &&
+                !episodes.some((e) => e.episodeNumber === selectedEpisode) && (
+                  <option value={selectedEpisode}>
+                    {copy(`${selectedEpisode}화`, `Episode ${selectedEpisode}`)}
+                  </option>
+                )}
               {episodes.map((episode) => (
                 <option
                   key={episode.episodeNumber}
@@ -1287,8 +1414,8 @@ export default function QuickLogCard({
             ) : null}
             <TitleSearchBox
               dialogLayout={dialogLayout}
-              onSelect={(item) => {
-                setSelected(item);
+              onSelect={(item, selectionSource) => {
+                void selectDraftTitle(item, selectionSource);
                 setPendingStatus(highlightedStatus ?? null);
                 setContentType(item.type === "book" ? "book" : "video");
               }}
@@ -1535,9 +1662,9 @@ export default function QuickLogCard({
                   {contextFields}
                 </section>
                 <RecordFeelings
-                  value={rating}
+                  value={ratingDraft === undefined ? savedRecord?.rating : ratingDraft}
                   type={selected.type}
-                  onChange={setRating}
+                  onChange={setRatingDraft}
                 />
                 <label className={styles.field}>
                   <span>

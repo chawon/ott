@@ -40,7 +40,7 @@ public struct MacMySpaceSpreadView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(OttlineStrings.tr("나의 공간", "MY SPACE", locale: locale))
+                    Text(OttlineStrings.tr("내 공간", "My space", locale: locale))
                         .font(OttlineFont.medium(11))
                         .kerning(0.9)
                         .foregroundStyle(palette.mutedInk)
@@ -214,9 +214,54 @@ public struct MacMySpaceSpreadView: View {
 
     private func pairingDesktopCard(snap: PreferencesSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(OttlineStrings.tr("기기 연결 · 복구 코드", "Device connection & recovery", locale: locale))
+            Text(OttlineStrings.tr("기기 연결 · 기록 연결 코드", "Device connection & record connection code", locale: locale))
                 .font(OttlineFont.bold(17))
                 .foregroundStyle(palette.ink)
+
+            if repository.isAuthRevokedPendingReconnect {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(OttlineStrings.tr(
+                        "이 Mac의 연결이 해제돼 동기화를 멈췄어요. 이 Mac의 기록은 그대로 보관 중이고, 다시 연결하면 이어서 동기화해요.",
+                        "This Mac was disconnected, so sync is paused. Your records here are kept safe and sync resumes once you reconnect.",
+                        locale: locale
+                    ))
+                    .font(OttlineFont.regular(13))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        repository.reopenAuthRevokedPrompt()
+                    } label: {
+                        Text(OttlineStrings.tr("다시 연결하기", "Reconnect this Mac", locale: locale))
+                            .font(OttlineFont.semiBold(13.5))
+                            .foregroundStyle(palette.onBrandOrange)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
+                            .background(palette.brandOrange)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.card)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.brandOrange, lineWidth: 1))
+            }
+
+            if repository.isVaultUnavailable, !(snap.pairingCode ?? "").isEmpty {
+                Text(OttlineStrings.tr(
+                    "이 Mac에서는 자동 복구 저장소를 사용할 수 없어요. 앱을 다시 설치하거나 Mac을 바꿀 때를 대비해 복구 카드를 저장해 두세요.",
+                    "Automatic recovery storage isn’t available on this Mac. Save your recovery card in case you reinstall or switch computers.",
+                    locale: locale
+                ))
+                .font(OttlineFont.regular(12.5))
+                .foregroundStyle(palette.mutedInk)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.paperStrong)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let code = snap.pairingCode, !code.isEmpty {
                 Text(code)
@@ -253,10 +298,11 @@ public struct MacMySpaceSpreadView: View {
                             locale: locale
                         )
                         if MacImageExportHelper.savePngWithPanel(image, defaultName: "ottline-recovery-card.png") {
-                            toastMessage = OttlineStrings.tr("보관 카드 이미지를 저장했어요.", "Saved recovery card PNG.", locale: locale)
+                            repository.dismissSingleDeviceRecoveryReminder()
+                            toastMessage = OttlineStrings.tr("복구 카드 이미지를 저장했어요.", "Saved recovery card PNG.", locale: locale)
                         }
                     } label: {
-                        Text(OttlineStrings.tr("보관 카드 PNG 저장…", "Save recovery card PNG…", locale: locale))
+                        Text(OttlineStrings.tr("복구 카드 PNG 저장…", "Save recovery card PNG…", locale: locale))
                             .font(OttlineFont.semiBold(13))
                             .foregroundStyle(palette.primaryAccent)
                             .padding(.horizontal, 12)
@@ -268,7 +314,7 @@ public struct MacMySpaceSpreadView: View {
                     .buttonStyle(.plain)
                 }
             } else {
-                Text(OttlineStrings.tr("첫 기록이 동기화되면 연결 코드가 생겨요.", "Your connection code appears once your first record syncs.", locale: locale))
+                Text(OttlineStrings.tr("첫 기록이 동기화되면 기록 연결 코드가 표시돼요.", "Your record connection code appears once your first record syncs.", locale: locale))
                     .font(OttlineFont.regular(13))
                     .foregroundStyle(palette.mutedInk)
             }
@@ -299,7 +345,7 @@ public struct MacMySpaceSpreadView: View {
 
             HStack(spacing: 8) {
                 TextField(
-                    OttlineStrings.tr("다른 기기 연결 코드 입력", "Enter connection code", locale: locale),
+                    OttlineStrings.tr("기록 연결 코드 입력", "Enter record connection code", locale: locale),
                     text: $inputPairingCode
                 )
                 .textFieldStyle(.plain)
@@ -385,7 +431,7 @@ public struct MacMySpaceSpreadView: View {
                 )
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(OttlineStrings.tr("상단 메뉴바 빠른 기록 표시", "Show Menu Bar Quick Log", locale: locale))
+                    Text(OttlineStrings.tr("상단 메뉴 막대 빠른 기록 표시", "Show menu bar quick record", locale: locale))
                         .font(OttlineFont.semiBold(14.5))
                         .foregroundStyle(palette.ink)
                     Text(OttlineStrings.tr("작업 중에도 Mac 상단 메뉴바에서 한 번에 작품을 찾고 남길 수 있어요", "Search and save records right from the macOS menu bar", locale: locale))
@@ -407,7 +453,7 @@ public struct MacMySpaceSpreadView: View {
                     }
                 )
             ) {
-                Text(OttlineStrings.tr("주간·월간 리캡 알림", "Weekly & Monthly recap reminders", locale: locale))
+                Text(OttlineStrings.tr("주간·월간 리캡 알림", "Weekly & monthly recap reminders", locale: locale))
                     .font(OttlineFont.medium(14))
                     .foregroundStyle(palette.ink)
             }
@@ -469,7 +515,7 @@ public struct MacMySpaceSpreadView: View {
 
             Text(OttlineStrings.tr(
                 "단축키: ⌘N 새 기록 · ⌘1~4 화면 이동 · ⌘R 동기화 · macOS Spotlight에서도 기록을 바로 검색할 수 있어요.",
-                "Shortcuts: ⌘N New Record · ⌘1-4 Navigate · ⌘R Sync · Also indexed in macOS Spotlight.",
+                "Shortcuts: ⌘N New record · ⌘1-4 Navigate · ⌘R Sync · Also indexed in macOS Spotlight.",
                 locale: locale
             ))
             .font(OttlineFont.regular(12))
@@ -589,7 +635,7 @@ public struct MacMySpaceSpreadView: View {
                 .buttonStyle(.plain)
                 .disabled(!hasServerAccount)
                 .help(hasServerAccount
-                    ? OttlineStrings.tr("연결된 서버 계정과 모든 기기 데이터를 삭제합니다.", "Delete linked server account and synced data.", locale: locale)
+                    ? OttlineStrings.tr("연결된 서버 계정과 모든 기기 데이터를 삭제해요.", "Delete linked server account and synced data.", locale: locale)
                     : OttlineStrings.tr("연결된 서버 계정이 있을 때 사용할 수 있어요.", "Available when linked to a server account.", locale: locale)
                 )
             }
@@ -620,7 +666,7 @@ public struct MacMySpaceSpreadView: View {
         return NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 Text(OttlineStrings.tr(
-                    "계속하려면 아래에 ‘\(word)’를 입력해 주세요. 연결된 서버 기록과 모든 기기 세션이 삭제됩니다.",
+                    "계속하려면 아래에 ‘\(word)’를 입력해 주세요. 연결된 서버 기록과 모든 기기 세션이 삭제돼요.",
                     "Type '\(word)' to permanently delete all synced server records.",
                     locale: locale
                 ))
@@ -1333,7 +1379,7 @@ public enum MacImageExportHelper {
 
     @MainActor
     public static func renderRecoveryCardImage(pairingCode: String, nickname: String?, locale: String) -> NSImage {
-        let size = CGSize(width: 520, height: 260)
+        let size = CGSize(width: 520, height: 300)
         return drawBitmapImage(pointSize: size) { _, bounds in
             nsColor(hex: 0xF8F6F2).setFill()
             bounds.fill()
@@ -1352,7 +1398,7 @@ public enum MacImageExportHelper {
             )
             cursorY += 28
 
-            let heading = locale == "en" ? "Record Connection Card" : "기록 연결 보관 카드"
+            let heading = locale == "en" ? "ottline recovery card" : "ottline 복구 카드"
             let headingAttrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 20, weight: .bold),
                 .foregroundColor: nsColor(hex: 0x0F0F0F)
@@ -1389,6 +1435,18 @@ public enum MacImageExportHelper {
             ]
             let codeRect = CGRect(x: boxRect.minX + 12, y: boxRect.minY + 16, width: boxRect.width - 24, height: 34)
             (pairingCode as NSString).draw(in: codeRect, withAttributes: codeAttrs)
+
+            let guideText = locale == "en"
+                ? "Open My space and enter this record connection code"
+                : "내 공간에서 기록 연결 코드를 입력해 주세요"
+            let guideAttrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .regular),
+                .foregroundColor: nsColor(hex: 0x4A4A4A)
+            ]
+            (guideText as NSString).draw(
+                in: CGRect(x: pad, y: boxRect.maxY + 14, width: contentWidth, height: 36),
+                withAttributes: guideAttrs
+            )
         }
     }
 
@@ -1851,7 +1909,8 @@ public struct MacMenuBarQuickLogView: View {
                                 seasonYear: continuing.seasonYear,
                                 watchedAt: RecordDate.todayIsoDateTime(),
                                 place: continuing.place,
-                                occasion: continuing.occasion
+                                occasion: continuing.occasion,
+                                ratingIntent: .preserveExisting
                             )
                             _ = await repository.saveLogForTitle(
                                 candidateTitle: continuing.title,
@@ -2012,7 +2071,11 @@ public struct MacMenuBarQuickLogView: View {
                                 Spacer()
                                 Button(OttlineStrings.statusLabel(.done, type: item.type, locale: locale)) {
                                     Task {
-                                        let draft = LogDraft(status: .done, watchedAt: RecordDate.todayIsoDateTime())
+                                        let draft = LogDraft(
+                                            status: .done,
+                                            watchedAt: RecordDate.todayIsoDateTime(),
+                                            ratingIntent: .preserveExisting
+                                        )
                                         _ = await repository.saveLogForTitle(
                                             candidateTitle: item.toNewTitle(),
                                             draft: draft,

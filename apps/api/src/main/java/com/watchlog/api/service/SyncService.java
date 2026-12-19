@@ -1,6 +1,7 @@
 package com.watchlog.api.service;
 
 import com.watchlog.api.domain.TitleEntity;
+import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.*;
 import com.watchlog.api.repo.TitleRepository;
@@ -10,7 +11,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,7 +58,7 @@ public class SyncService {
             var changes = req.changes();
             if (changes.titles() != null) {
                 for (var c : changes.titles()) {
-                    applyTitleChange(databaseTime(c), accepted, rejected, titleIdMap, language);
+                    applyTitleChange(databaseTime(c), accepted, rejected, titleIdMap, language, false);
                 }
             }
             if (changes.logs() != null) {
@@ -69,6 +69,23 @@ public class SyncService {
         }
 
         return new SyncPushResponse(accepted, rejected);
+    }
+
+    Map<UUID, UUID> resolveOnboardingTitles(List<SyncChange<SyncTitlePayload>> changes, String language) {
+        List<UUID> accepted = new ArrayList<>();
+        List<SyncReject> rejected = new ArrayList<>();
+        Map<UUID, UUID> canonicalIds = new HashMap<>();
+        for (var change : changes) {
+            if (change == null || change.id() == null || change.updatedAt() == null || change.payload() == null
+                    || change.payload().type() == null || (change.op() != null && !"upsert".equals(change.op()))) {
+                throw new IllegalArgumentException("Invalid snapshot title");
+            }
+            applyTitleChange(databaseTime(change), accepted, rejected, canonicalIds, language, true);
+        }
+        if (!rejected.isEmpty() || accepted.size() != changes.size()) {
+            throw new IllegalArgumentException("Invalid snapshot title");
+        }
+        return canonicalIds;
     }
 
     @Transactional
@@ -98,7 +115,7 @@ public class SyncService {
                                   List<UUID> accepted,
                                   List<SyncReject> rejected,
                                   Map<UUID, UUID> titleIdMap,
-                                  String language) {
+                                  String language, boolean preserveExisting) {
         if (change == null || change.id() == null || change.updatedAt() == null) return;
         String op = change.op() == null ? "upsert" : change.op();
         var payload = change.payload();
@@ -111,6 +128,16 @@ public class SyncService {
             if (byProvider.isPresent()) {
                 var existing = byProvider.get();
                 titleIdMap.put(change.id(), existing.getId());
+                // A different device may have saved this edition since the offline candidate was read.
+                // A local alias resolves a log reference; it is not an edit to the canonical catalog.
+                boolean bookAlias = payload.type() == TitleType.book && isCatalogBook(existing)
+                        && existing.getDeletedAt() == null && !"delete".equalsIgnoreCase(op)
+                        && (!change.id().equals(existing.getId()) || !payload.provider().equals(existing.getProvider())
+                            || !payload.providerId().equals(existing.getProviderId()));
+                if (preserveExisting || bookAlias) {
+                    accepted.add(change.id());
+                    return;
+                }
                 if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                     rejected.add(new SyncReject(change.id(), "stale"));
                     return;
@@ -152,6 +179,10 @@ public class SyncService {
         var existingOpt = titleRepository.findById(change.id());
         if (existingOpt.isPresent()) {
             var existing = existingOpt.get();
+            if (preserveExisting) {
+                accepted.add(change.id());
+                return;
+            }
             if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                 rejected.add(new SyncReject(change.id(), "stale"));
                 return;
@@ -186,10 +217,7 @@ public class SyncService {
                 }
                 // Older native clients map unknown providers to LOCAL when recording a shared title.
                 // Their titleId still points to the canonical book, whose identity must survive that fallback.
-                boolean canonicalBook = existing.getType() == com.watchlog.api.domain.TitleType.book
-                        && ("NAVER".equals(existing.getProvider()) || "KAKAO".equals(existing.getProvider())
-                            || "GOOGLE_BOOKS".equals(existing.getProvider()));
-                if (!canonicalBook) {
+                if (!isCatalogBook(existing)) {
                     if (payload.provider() != null) existing.setProvider(payload.provider());
                     if (payload.providerId() != null) existing.setProviderId(payload.providerId());
                 }
@@ -276,10 +304,19 @@ public class SyncService {
                                 UUID reqUserId) {
         if (change == null || change.id() == null || change.updatedAt() == null) return;
         String op = change.op() == null ? "upsert" : change.op();
+        var payload = change.payload();
+        if (payload != null && Boolean.TRUE.equals(payload.clearRating()) && payload.rating() != null) {
+            rejected.add(new SyncReject(change.id(), "invalid_log_payload"));
+            return;
+        }
 
         var existingOpt = watchLogRepository.findById(change.id());
         if (existingOpt.isPresent()) {
             var existing = existingOpt.get();
+            if (!Objects.equals(existing.getUserId(), reqUserId)) {
+                rejected.add(new SyncReject(change.id(), "not_found"));
+                return;
+            }
             if (isStale(existing.getUpdatedAt(), existing.getDeletedAt(), change.updatedAt())) {
                 rejected.add(new SyncReject(change.id(), "stale"));
                 return;
@@ -292,19 +329,15 @@ public class SyncService {
                 return;
             }
 
-            var payload = change.payload();
             if (payload != null) {
                 existing.setUpdatedAt(change.updatedAt());
                 existing.setDeletedAt(null);
                 if (payload.status() != null) existing.setStatus(payload.status());
-                if (payload.rating() != null) existing.setRating(BigDecimal.valueOf(payload.rating()));
+                applyRating(existing, payload);
                 if (payload.note() != null) existing.setNote(payload.note());
                 if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
                 if (payload.ott() != null) existing.setOtt(payload.ott());
-                if (payload.seasonNumber() != null) existing.setSeasonNumber(payload.seasonNumber());
-                if (payload.episodeNumber() != null) existing.setEpisodeNumber(payload.episodeNumber());
-                if (payload.seasonPosterUrl() != null) existing.setSeasonPosterUrl(payload.seasonPosterUrl());
-                if (payload.seasonYear() != null) existing.setSeasonYear(payload.seasonYear());
+                applySeason(existing, payload);
                 if (payload.origin() != null) existing.setOrigin(payload.origin());
                 if (payload.watchedAt() != null) existing.setWatchedAt(payload.watchedAt());
                 if (payload.place() != null) existing.setPlace(payload.place());
@@ -320,7 +353,6 @@ public class SyncService {
             return;
         }
 
-        var payload = change.payload();
         if (payload == null || payload.titleId() == null || payload.status() == null) {
             rejected.add(new SyncReject(change.id(), "invalid_log_payload"));
             return;
@@ -347,14 +379,11 @@ public class SyncService {
             existing.setUpdatedAt(change.updatedAt());
             existing.setDeletedAt(null);
             existing.setStatus(payload.status());
-            if (payload.rating() != null) existing.setRating(BigDecimal.valueOf(payload.rating()));
+            applyRating(existing, payload);
             if (payload.note() != null) existing.setNote(payload.note());
             if (payload.spoiler() != null) existing.setSpoiler(payload.spoiler());
             if (payload.ott() != null) existing.setOtt(payload.ott());
-            if (payload.seasonNumber() != null) existing.setSeasonNumber(payload.seasonNumber());
-            if (payload.episodeNumber() != null) existing.setEpisodeNumber(payload.episodeNumber());
-            if (payload.seasonPosterUrl() != null) existing.setSeasonPosterUrl(payload.seasonPosterUrl());
-            if (payload.seasonYear() != null) existing.setSeasonYear(payload.seasonYear());
+            applySeason(existing, payload);
             if (payload.origin() != null) existing.setOrigin(payload.origin());
             if (payload.watchedAt() != null) existing.setWatchedAt(payload.watchedAt());
             existing.setPlace(payload.place());
@@ -366,14 +395,11 @@ public class SyncService {
 
         var created = new WatchLogEntity(change.id(), title.get(), payload.status());
         if (userId != null) created.setUserId(userId);
-        if (payload.rating() != null) created.setRating(BigDecimal.valueOf(payload.rating()));
+        applyRating(created, payload);
         if (payload.note() != null) created.setNote(payload.note());
         if (payload.spoiler() != null) created.setSpoiler(payload.spoiler());
         if (payload.ott() != null) created.setOtt(payload.ott());
-        if (payload.seasonNumber() != null) created.setSeasonNumber(payload.seasonNumber());
-        if (payload.episodeNumber() != null) created.setEpisodeNumber(payload.episodeNumber());
-        if (payload.seasonPosterUrl() != null) created.setSeasonPosterUrl(payload.seasonPosterUrl());
-        if (payload.seasonYear() != null) created.setSeasonYear(payload.seasonYear());
+        applySeason(created, payload);
         if (payload.origin() != null) created.setOrigin(payload.origin());
         if (payload.watchedAt() != null) created.setWatchedAt(payload.watchedAt());
         created.setPlace(payload.place());
@@ -384,23 +410,22 @@ public class SyncService {
         accepted.add(created.getId());
     }
 
+    private static boolean isCatalogBook(TitleEntity title) {
+        return title.getType() == TitleType.book && ("NAVER".equals(title.getProvider())
+                || "KAKAO".equals(title.getProvider()) || "GOOGLE_BOOKS".equals(title.getProvider()));
+    }
+
     private boolean isStale(OffsetDateTime updatedAt, OffsetDateTime deletedAt, OffsetDateTime incoming) {
         if (deletedAt != null && deletedAt.isAfter(incoming)) return true;
         return updatedAt != null && updatedAt.isAfter(incoming);
     }
 
-    private static OffsetDateTime databaseTime(OffsetDateTime value) {
-        if (value == null) return null;
-        long micros = (value.getNano() + 500L) / 1000L;
-        return micros == 1_000_000 ? value.withNano(0).plusSeconds(1) : value.withNano((int) micros * 1000);
-    }
-
     private static <T> SyncChange<T> databaseTime(SyncChange<T> change) {
-        return change == null ? null : new SyncChange<>(change.id(), change.op(), databaseTime(change.updatedAt()), change.payload());
+        return change == null ? null : new SyncChange<>(change.id(), change.op(), DatabaseTime.rounded(change.updatedAt()), change.payload());
     }
 
     private static boolean sameTime(OffsetDateTime left, OffsetDateTime right) {
-        return left != null && right != null && left.isEqual(databaseTime(right));
+        return left != null && right != null && left.isEqual(DatabaseTime.rounded(right));
     }
 
     private static <T> boolean unchanged(T incoming, T stored) {
@@ -411,6 +436,42 @@ public class SyncService {
         return incoming == null || sameTime(stored, incoming);
     }
 
+    private static boolean replacesSeason(WatchLogEntity log, SyncLogPayload payload) {
+        return Boolean.TRUE.equals(payload.replaceSeason()) && log.getTitle().getType() == TitleType.series;
+    }
+
+    private static void applySeason(WatchLogEntity log, SyncLogPayload payload) {
+        boolean replace = replacesSeason(log, payload);
+        if (replace || payload.seasonNumber() != null) log.setSeasonNumber(payload.seasonNumber());
+        if (replace || payload.episodeNumber() != null) log.setEpisodeNumber(payload.episodeNumber());
+        if (replace || payload.seasonPosterUrl() != null) log.setSeasonPosterUrl(payload.seasonPosterUrl());
+        if (replace || payload.seasonYear() != null) log.setSeasonYear(payload.seasonYear());
+    }
+
+    private static boolean unchangedSeason(WatchLogEntity log, SyncLogPayload payload) {
+        if (replacesSeason(log, payload)) {
+            return Objects.equals(payload.seasonNumber(), log.getSeasonNumber())
+                    && Objects.equals(payload.episodeNumber(), log.getEpisodeNumber())
+                    && Objects.equals(payload.seasonPosterUrl(), log.getSeasonPosterUrl())
+                    && Objects.equals(payload.seasonYear(), log.getSeasonYear());
+        }
+        return unchanged(payload.seasonNumber(), log.getSeasonNumber())
+                && unchanged(payload.episodeNumber(), log.getEpisodeNumber())
+                && unchanged(payload.seasonPosterUrl(), log.getSeasonPosterUrl())
+                && unchanged(payload.seasonYear(), log.getSeasonYear());
+    }
+
+    private static void applyRating(WatchLogEntity log, SyncLogPayload payload) {
+        if (Boolean.TRUE.equals(payload.clearRating()) || payload.rating() != null) {
+            log.setRating(LogService.toRating(payload.rating()));
+        }
+    }
+
+    private static boolean unchangedRating(SyncLogPayload payload, BigDecimal stored) {
+        if (Boolean.TRUE.equals(payload.clearRating())) return stored == null;
+        return payload.rating() == null || stored != null && stored.compareTo(LogService.toRating(payload.rating())) == 0;
+    }
+
     private boolean handleEqualLog(WatchLogEntity existing, SyncChange<SyncLogPayload> change,
                                    boolean replaceTpo, UUID acceptedId, List<UUID> accepted, List<SyncReject> rejected) {
         if (!sameTime(existing.getUpdatedAt(), change.updatedAt())) return false;
@@ -418,12 +479,9 @@ public class SyncService {
         boolean deleting = "delete".equalsIgnoreCase(change.op());
         boolean same = deleting ? sameTime(existing.getDeletedAt(), change.updatedAt()) : existing.getDeletedAt() == null
                 && (p == null || (unchanged(p.status(), existing.getStatus())
-                && (p.rating() == null || existing.getRating() != null && existing.getRating().compareTo(
-                    BigDecimal.valueOf(p.rating()).setScale(1, RoundingMode.HALF_UP)) == 0)
+                && unchangedRating(p, existing.getRating())
                 && unchanged(p.note(), existing.getNote()) && unchanged(p.spoiler(), existing.isSpoiler())
-                && unchanged(p.ott(), existing.getOtt()) && unchanged(p.seasonNumber(), existing.getSeasonNumber())
-                && unchanged(p.episodeNumber(), existing.getEpisodeNumber())
-                && unchanged(p.seasonPosterUrl(), existing.getSeasonPosterUrl()) && unchanged(p.seasonYear(), existing.getSeasonYear())
+                && unchanged(p.ott(), existing.getOtt()) && unchangedSeason(existing, p)
                 && unchanged(p.origin(), existing.getOrigin()) && unchanged(p.watchedAt(), existing.getWatchedAt())
                 && (replaceTpo ? Objects.equals(p.place(), existing.getPlace()) : unchanged(p.place(), existing.getPlace()))
                 && (replaceTpo ? Objects.equals(p.occasion(), existing.getOccasion()) : unchanged(p.occasion(), existing.getOccasion()))));

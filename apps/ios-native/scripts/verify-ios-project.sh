@@ -23,6 +23,11 @@ fi
 # 2. Verify Info.plist & Entitlements
 grep -q '<key>ITSAppUsesNonExemptEncryption</key>' "$ROOT_DIR/Sources/OttlineApp/Info.plist"
 grep -q '<string>group.app.ottline</string>' "$ROOT_DIR/Sources/OttlineApp/OttlineApp.entitlements"
+# Data Protection Keychain access group shared by iPhone, iPad, and Mac for reinstall/device recovery (#237)
+grep -q '<key>keychain-access-groups</key>' "$ROOT_DIR/Sources/OttlineApp/OttlineApp.entitlements"
+grep -q '<string>$(AppIdentifierPrefix)app.ottline</string>' "$ROOT_DIR/Sources/OttlineApp/OttlineApp.entitlements"
+test -s "$APPLE_CORE_DIR/Sources/OttlineCore/Data/Local/AppleKeychainVault.swift"
+grep -q 'kSecUseDataProtectionKeychain' "$APPLE_CORE_DIR/Sources/OttlineCore/Data/Local/AppleKeychainVault.swift"
 grep -q '<string>group.app.ottline</string>' "$ROOT_DIR/Sources/OttlineWidget/OttlineWidget.entitlements"
 grep -q '<string>group.app.ottline</string>' "$ROOT_DIR/Sources/OttlineShare/OttlineShare.entitlements"
 

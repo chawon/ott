@@ -126,13 +126,7 @@ export function RecordPoster({
 export function RecordFeeling({ log }: { log: WatchLog }) {
   const t = useTranslations("QuickLogCard");
   const feeling = ratingDisplay(log.rating, log.title.type, t);
-  if (
-    !feeling ||
-    !Number.isFinite(log.rating) ||
-    (log.rating ?? 0) <= 0 ||
-    (log.rating ?? 0) > 5
-  )
-    return null;
+  if (!feeling) return null;
   return (
     <span className={styles.feeling}>
       <FeelingIcon value={feeling.value} type={log.title.type} />

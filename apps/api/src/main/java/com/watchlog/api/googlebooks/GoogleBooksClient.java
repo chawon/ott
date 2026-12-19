@@ -34,6 +34,15 @@ public class GoogleBooksClient {
     }
 
     public List<TitleSearchItemDto> search(String query) {
+        return search(query, false);
+    }
+
+    /** Ranking matches need positive language evidence even if the provider ignores langRestrict. */
+    public List<TitleSearchItemDto> englishEditions(String query) {
+        return search(query, true);
+    }
+
+    private List<TitleSearchItemDto> search(String query, boolean requireEnglish) {
         if (query == null || query.isBlank()) return List.of();
         if (properties.apiKey().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Book search is not configured");
@@ -66,7 +75,10 @@ public class GoogleBooksClient {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid book search response");
         }
         if (response.items() == null) return List.of();
-        return response.items().stream().filter(Objects::nonNull).map(this::toDto)
+        return response.items().stream().filter(Objects::nonNull)
+                .filter(volume -> !requireEnglish || volume.volumeInfo() != null
+                        && "en".equalsIgnoreCase(volume.volumeInfo().language()))
+                .map(this::toDto)
                 .filter(Objects::nonNull).limit(10).toList();
     }
 
@@ -120,7 +132,7 @@ public class GoogleBooksClient {
     public record Volume(String id, VolumeInfo volumeInfo) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record VolumeInfo(String title, List<String> authors, String publisher, String publishedDate,
-                             String description, List<Identifier> industryIdentifiers, ImageLinks imageLinks) {}
+                             String description, List<Identifier> industryIdentifiers, ImageLinks imageLinks, String language) {}
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Identifier(String type, String identifier) {}
     @JsonIgnoreProperties(ignoreUnknown = true)

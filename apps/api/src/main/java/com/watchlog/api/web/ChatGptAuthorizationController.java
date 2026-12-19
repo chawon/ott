@@ -1,6 +1,10 @@
 package com.watchlog.api.web;
 
+import com.watchlog.api.dto.AuthRegisterResponse;
 import com.watchlog.api.service.ChatGptOAuthService;
+import com.watchlog.api.service.PublicAiOnboardingService;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -9,39 +13,65 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+
+import static com.watchlog.api.web.OAuthApproval.*;
 
 @RestController
 @RequestMapping("/oauth/chatgpt/authorize")
 public class ChatGptAuthorizationController {
+    private static final String USER_ID = "X-User-Id";
+    private static final String DEVICE_ID = "X-Device-Id";
     private final ChatGptOAuthService oauthService;
+    private final PublicAiOnboardingService onboarding;
 
-    public ChatGptAuthorizationController(ChatGptOAuthService oauthService) {
+    public ChatGptAuthorizationController(ChatGptOAuthService oauthService, PublicAiOnboardingService onboarding) {
         this.oauthService = oauthService;
+        this.onboarding = onboarding;
     }
 
     @GetMapping("/prepare")
-    public ResponseEntity<ApprovalContext> prepare(@RequestParam Map<String, String> parameters) {
-        var request = readRequest(parameters);
+    public ResponseEntity<ApprovalContext> prepare(
+            @RequestParam Map<String, String> parameters,
+            @RequestHeader(value = USER_ID, required = false) String userId,
+            @RequestHeader(value = DEVICE_ID, required = false) String deviceId
+    ) {
+        var request = OAuthApproval.read(parameters, oauthService);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new ApprovalContext(request.client().clientName(), request.scopes(), oauthService.reviewAvailable()));
+                .body(new ApprovalContext(request.client().clientName(), request.scopes(), oauthService.reviewAvailable(),
+                        browser(userId, deviceId, onboarding)));
+    }
+
+    @PostMapping(value = "/onboarding", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AuthRegisterResponse> start(
+            @RequestBody OnboardingRequest input,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String language
+    ) {
+        var request = OAuthApproval.read(input.authorization() == null ? Map.of() : input.authorization(), oauthService);
+        requireOnboardingKey(key);
+        var registration = checked("invalid_snapshot", "snapshot", () -> onboarding.startForChatGpt(
+                request.client().clientId(), key, input.mode(), input.snapshot(), userAgent, language));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(registration);
     }
 
     @PostMapping(value = "/decision", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public ResponseEntity<Void> decide(
             @RequestParam Map<String, String> parameters,
+            @RequestHeader(value = USER_ID, required = false) String userId,
+            @RequestHeader(value = DEVICE_ID, required = false) String deviceId,
             @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent
     ) {
-        var request = readRequest(parameters);
+        var request = OAuthApproval.read(parameters, oauthService);
         String decision = required(parameters, "decision");
         if ("deny".equals(decision)) {
             return redirect(request, "error", "access_denied");
@@ -51,11 +81,18 @@ public class ChatGptAuthorizationController {
         }
 
         String loginMethod = parameters.getOrDefault("login_method", "code");
+        boolean contextAllowed = "true".equals(parameters.get("include_context"));
         String code = switch (loginMethod) {
+            case "browser" -> {
+                var session = BrowserSession.parse(userId, deviceId);
+                yield oauthService.issueBrowserAuthorizationCode(request.client().clientId(), request.redirectUri(),
+                        request.codeChallenge(), request.scopes(), request.resource(),
+                        session.userId(), session.deviceId(), userAgent, contextAllowed);
+            }
             case "code" -> checked("invalid_pairing_code", "pairing_code", () ->
                     oauthService.issueAuthorizationCode(request.client().clientId(), request.redirectUri(),
                             request.codeChallenge(), request.scopes(), request.resource(),
-                            parameters.get("pairing_code"), null, null, userAgent));
+                            parameters.get("pairing_code"), null, null, userAgent, contextAllowed));
             case "review" -> {
                 String username = parameters.get("review_username");
                 String password = parameters.get("review_password");
@@ -66,7 +103,7 @@ public class ChatGptAuthorizationController {
                 yield checked("invalid_review_credentials", "review_credentials", () ->
                         oauthService.issueAuthorizationCode(request.client().clientId(), request.redirectUri(),
                                 request.codeChallenge(), request.scopes(), request.resource(),
-                                null, username, password, userAgent));
+                                null, username, password, userAgent, contextAllowed));
             }
             default -> throw new InvalidApproval("invalid_login_method", "login_method");
         };
@@ -79,75 +116,19 @@ public class ChatGptAuthorizationController {
                 .body(new ApprovalError("invalid_request", error.reason, error.field));
     }
 
-    private AuthorizationRequest readRequest(Map<String, String> parameters) {
-        String clientId = required(parameters, "client_id");
-        String redirectUri = required(parameters, "redirect_uri");
-        String responseType = required(parameters, "response_type");
-        String codeChallenge = required(parameters, "code_challenge");
-        String challengeMethod = required(parameters, "code_challenge_method");
-        if (!"code".equals(responseType)) {
-            throw new InvalidApproval("invalid_response_type", "response_type");
-        }
-        if (!"S256".equals(challengeMethod)) {
-            throw new InvalidApproval("invalid_pkce", "code_challenge_method");
-        }
-
-        var client = checked("invalid_client", "client_id", () -> oauthService.verifyClient(clientId));
-        try {
-            oauthService.verifyRedirectUri(client, redirectUri);
-        } catch (IllegalArgumentException invalidRedirect) {
-            throw new InvalidApproval("invalid_redirect_uri", "redirect_uri");
-        }
-        try {
-            oauthService.verifyCodeChallenge(codeChallenge);
-        } catch (IllegalArgumentException invalidChallenge) {
-            throw new InvalidApproval("invalid_pkce", "code_challenge");
-        }
-        List<String> scopes = checked("invalid_scope", "scope", () -> oauthService.requestedScopes(parameters.get("scope")));
-        String resource = checked("invalid_resource", "resource", () -> oauthService.verifyResource(parameters.get("resource")));
-        return new AuthorizationRequest(client, redirectUri, codeChallenge, scopes, resource, parameters.get("state"));
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<Map<String, String>> invalidDevice(ResponseStatusException error) {
+        if (error.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) throw error;
+        return noStoreError(HttpStatus.UNAUTHORIZED, "invalid_device");
     }
 
-    private static String required(Map<String, String> parameters, String field) {
-        String value = parameters.get(field);
-        if (value == null || value.isBlank()) throw new InvalidApproval("missing_parameter", field);
-        return value;
+    @ExceptionHandler({PublicAiOnboardingService.OnboardingConflict.class, DataIntegrityViolationException.class,
+            ConstraintViolationException.class})
+    ResponseEntity<Map<String, String>> onboardingConflict() {
+        return noStoreError(HttpStatus.CONFLICT, "onboarding_conflict");
     }
 
-    private static <T> T checked(String reason, String field, Supplier<T> operation) {
-        try {
-            return operation.get();
-        } catch (IllegalArgumentException invalid) {
-            throw new InvalidApproval(reason, field);
-        }
-    }
-
-    private static ResponseEntity<Void> redirect(AuthorizationRequest request, String key, String value) {
-        String separator = request.redirectUri().contains("?") ? "&" : "?";
-        String location = request.redirectUri() + separator + key + "=" + URLEncoder.encode(value, StandardCharsets.UTF_8);
-        if (request.state() != null) {
-            location += "&state=" + URLEncoder.encode(request.state(), StandardCharsets.UTF_8);
-        }
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.LOCATION, location).build();
-    }
-
-    private record AuthorizationRequest(
-            ChatGptOAuthService.RegisteredClient client, String redirectUri, String codeChallenge,
-            List<String> scopes, String resource, String state
-    ) {}
-
-    public record ApprovalContext(String clientName, List<String> scopes, boolean reviewAvailable) {}
+    public record ApprovalContext(String clientName, List<String> scopes, boolean reviewAvailable, Browser browser) {}
 
     public record ApprovalError(String error, String reason, String field) {}
-
-    private static final class InvalidApproval extends RuntimeException {
-        private final String reason;
-        private final String field;
-
-        private InvalidApproval(String reason, String field) {
-            this.reason = reason;
-            this.field = field;
-        }
-    }
 }

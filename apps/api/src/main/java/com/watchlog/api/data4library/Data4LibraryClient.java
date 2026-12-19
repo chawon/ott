@@ -1,5 +1,6 @@
 package com.watchlog.api.data4library;
 
+import com.watchlog.api.book.BookIsbn;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -7,21 +8,51 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 
+import java.time.LocalDate;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 
 @Component
 public class Data4LibraryClient {
 
     private final RestClient restClient;
+    private final RestClient loansClient;
     private final Data4LibraryProperties properties;
 
     public Data4LibraryClient(
             @Qualifier("data4LibraryRestClient") RestClient restClient,
+            @Qualifier("data4LibraryLoansRestClient") RestClient loansClient,
             Data4LibraryProperties properties
     ) {
         this.restClient = restClient;
+        this.loansClient = loansClient;
         this.properties = properties;
+    }
+
+    /** A completed 30-day period, nationwide adult loans. The ranking is never a source of covers. */
+    public List<String> popularIsbns(LocalDate today, int limit) {
+        if (!properties.configured()) return List.of();
+        try {
+            var root = loansClient.get().uri(builder -> builder.path("/api/loanItemSrch")
+                    .queryParam("authKey", "{authKey}").queryParam("format", "json")
+                    .queryParam("startDt", today.minusDays(30)).queryParam("endDt", today.minusDays(1))
+                    .queryParam("from_age", 20).queryParam("to_age", 99)
+                    .queryParam("pageNo", 1).queryParam("pageSize", limit)
+                    .build(properties.authKey())).retrieve().body(JsonNode.class);
+            if (root == null) return List.of();
+            var isbns = new LinkedHashSet<String>();
+            for (var row : root.path("response").path("docs")) {
+                String isbn = row.path("doc").path("isbn13").asString("").trim().replace("-", "");
+                if (isbn.equals(BookIsbn.parse(isbn).isbn13())) isbns.add(isbn);
+                if (isbns.size() == limit) break;
+            }
+            return List.copyOf(isbns);
+        } catch (RestClientException unavailable) {
+            // The upstream URL includes a credential. Do not propagate the request or its cause.
+            throw new Data4LibraryUnavailableException("Popular loans are unavailable");
+        }
     }
 
     public Optional<String> fetchKdcCode(String isbn13) {

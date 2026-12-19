@@ -124,6 +124,8 @@
 
 22:41 KST 앱 담당이 Web `bf35c34` · API `6c174df` 운영판을 기준으로 실제 `chatgpt.com` 대화 캡처·시연 영상(`Video walkthrough URL`), v2 `Release notes`, 포털 메타데이터(`"감상 메모"` 제거), 비공개 리뷰 로그인과 긍정·부정 테스트 사례를 등록해 OpenAI 재심사 접수를 완료했다. 현재 상태는 심사 대기(`Submitted / In review`)이며 디렉터리는 미게시(`Not published`) 상태다. 승인일과 실제 디렉터리 게시 주소가 확인되면 본부와 마케팅 담당에 연결해 공개 안내를 진행한다. [재심사 접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128) · [재심사 준비 상세](chatgpt-resubmission-prep-2026-12-04.md)
 
+2026년 12월 19일 15:43 KST 앱 담당이 ChatGPT 앱 **`1.0.3`**의 OpenAI 심사 승인과 [디렉터리 공식 게시](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)를 확인해 본부([#223](https://github.com/chawon/ott/issues/223))와 마케팅 담당([#226](https://github.com/chawon/ott/issues/226))에 인계했다. 공용 연결과 첫 기록 동선 반영은 후속 [#244](https://github.com/chawon/ott/issues/244)에서 검토한다. [공개 확인 기록](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)
+
 | 한국시간 목표일 | 본부 인수 기준 |
 | --- | --- |
 | 12월 5일(토) | API·Web은 기본 읽기 범위와 안내를 점검한 후보를 본부에 인계한다. ChatGPT 앱 담당은 데모 계정으로 실제 ChatGPT 연결·조회·위젯·해제를 검증하고 캡처, 시연 영상과 포털 자료를 준비한다. 요건을 충족하면 이날 접수한다. |

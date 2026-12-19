@@ -50,10 +50,11 @@
 ### C1 — 외부 플랫폼 엔티티 부재
 - Wikidata 등재 시도했으나 현재 검색 불가 (삭제된 것으로 추정)
   - Wikidata는 독립된 외부 출처 없으면 편집자가 삭제함
-- **확보된 외부 출처**: GeekNews(뉴스하다) — https://news.hada.io/topic?id=25921
-- Wikidata 재등재 시 위 링크를 참조 URL로 사용 가능
-- 추가 출처 확보 시 더 안정적: alternativeto.net 등록 권장
-- **해결 순서**: Wikidata 재등재 (GeekNews를 출처로) → alternativeto.net 추가 등록
+- **확보된 외부 출처**:
+  - GeekNews(뉴스하다) — https://news.hada.io/topic?id=25921
+  - AlternativeTo — https://alternativeto.net/software/ottline/about/ (`2026-12-09` 등재, [#190](https://github.com/chawon/ott/issues/190))
+- Wikidata 재등재 시 위 두 링크를 독립 참조 URL로 사용 가능
+- **해결 순서**: 확보된 외부 출처(GeekNews · AlternativeTo)를 바탕으로 Wikidata 재등재 검토
 
 ### C2 — `llms.txt` 부재 (해결 완료, 2026-03-17)
 - `/llms.txt` 파일 생성으로 AI 크롤러에 사이트 구조 안내
@@ -101,7 +102,7 @@
 ## 남은 코드 외 작업
 
 1. 나무위키 ottline 문서 등록 (한국 AI 모델 브랜드 인식에 가장 큰 영향)
-2. alternativeto.net 등록 (Media Tracker / Book Tracker 카테고리)
+2. ~~alternativeto.net 등록 (Media Tracker / Book Tracker 카테고리)~~ (완료 — `2026-12-09`, https://alternativeto.net/software/ottline/about/)
 3. Product Hunt 런칭 (영문 엔티티 앵커 생성)
 4. ~~About/FAQ 페이지에 연락처 노출~~ (완료 — Footer에 contact@ottline.app 추가, CF 이메일 라우팅 설정 완료)
 5. ~~hreflang 태그 추가~~ (완료)

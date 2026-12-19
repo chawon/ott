@@ -37,7 +37,7 @@ GitHub Actions `macos-15` 러너(`.github/workflows/native-ios-v2-release.yml`)�
 
 ### 3.1 기존 EAS에서 인증서 추출
 ```bash
-cd apps/native
+cd archive/ios-expo
 npx eas-cli credentials -p ios
 # 1) Distribution Certificate (.p12) 다운로드 및 비밀번호 확인
 # 2) Provisioning Profile (.mobileprovision) 다운로드

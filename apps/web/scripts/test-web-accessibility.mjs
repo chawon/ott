@@ -390,7 +390,7 @@ try {
       // A static page does not register a worker: seed a previous cache before activation.
       await page.goto(new URL(`/offline/${locale}.html`, base).href);
       await page.evaluate(async () => {
-        await caches.open("ottline-cache-v6");
+        await caches.open("ottline-cache-v7");
         await caches.open("unrelated-origin-cache");
       });
       await openHome(page, locale);
@@ -399,9 +399,10 @@ try {
         () => navigator.serviceWorker.controller?.state === "activated",
       );
       const cacheNames = await page.evaluate(() => caches.keys());
-      assert.ok(cacheNames.includes("ottline-cache-v7"));
+      const revision = cacheNames.find((name) => name.startsWith("ottline-cache-v8-"));
+      assert.ok(revision);
       assert.ok(
-        !cacheNames.includes("ottline-cache-v6"),
+        !cacheNames.includes("ottline-cache-v7"),
         "Activation removes the old application cache",
       );
       assert.ok(
@@ -410,12 +411,12 @@ try {
       );
       await page.reload({ waitUntil: "networkidle" });
       await page.getByTestId("home-featured").waitFor();
-      const offlineResponseInfo = await page.evaluate(async (language) => {
-        const response = await (await caches.open("ottline-cache-v7")).match(
-          `/offline/${language}.html`,
+      const offlineResponseInfo = await page.evaluate(async ({ locale, revision }) => {
+        const response = await (await caches.open(revision)).match(
+          `/offline/${locale}.html`,
         );
         return { redirected: response.redirected, status: response.status };
-      }, locale);
+      }, { locale, revision });
       assert.deepEqual(offlineResponseInfo, { redirected: false, status: 200 });
       await context.setOffline(true);
       const response = await page.reload({ waitUntil: "domcontentloaded" });
@@ -428,11 +429,12 @@ try {
       );
       assert.equal(
         await page
-          .locator('script[src], link[rel="stylesheet"], img[src], iframe')
+          .locator('script[src], link[rel="stylesheet"]:not([href="/offline/page.css"]), img[src], iframe')
           .count(),
         0,
         "Offline notice must not require network assets",
       );
+      await page.waitForFunction(() => document.styleSheets[0]?.cssRules.length > 0);
       await context.setOffline(false);
       await page.reload({ waitUntil: "networkidle" });
       await page.getByTestId("home-featured").waitFor();

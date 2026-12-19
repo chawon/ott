@@ -48,8 +48,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/chatgpt/oauth/authorize",
-        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+        source: "/chatgpt/oauth/authorize/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
       },
       {
         source: "/((?!chatgpt(?:/|$)).*)",
@@ -90,6 +95,15 @@ const nextConfig: NextConfig = {
         source: "/:locale(ko|en)/(account|timeline)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      {
+        source: "/ai/oauth/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
     ];
   },
   async rewrites() {
@@ -100,6 +114,10 @@ const nextConfig: NextConfig = {
           destination: `${process.env.BACKEND_URL}/oauth/chatgpt/${endpoint}`,
         }),
       ),
+      ...["register", "token"].map((endpoint) => ({
+        source: `/ai/oauth/${endpoint}`,
+        destination: `${process.env.BACKEND_URL}/oauth/ai/${endpoint}`,
+      })),
       {
         source: "/api/:path*",
         destination: `${process.env.BACKEND_URL}/api/:path*`,

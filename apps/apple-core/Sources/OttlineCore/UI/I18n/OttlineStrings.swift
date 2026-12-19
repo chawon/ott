@@ -91,13 +91,15 @@ public enum OttlineStrings {
 
     public static func reactionLabel(_ type: DiscussionReactionType, titleType: TitleType, locale: String) -> String {
         let isEn = locale == "en"
+        let isBook = titleType == .book
         switch type {
         case .done:
-            return isEn ? "Done" : "나도 봤어요"
+            if isEn { return isBook ? "Read it too" : "Watched it too" }
+            return isBook ? "나도 읽었어요" : "나도 봤어요"
         case .curious:
             return isEn ? "Curious" : "궁금해요"
         case .save:
-            return isEn ? "Save" : "저장할래요"
+            return isEn ? "Save for later" : "저장해둘래요"
         }
     }
 

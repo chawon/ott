@@ -265,7 +265,7 @@ public struct ReportScreen: View {
                             .font(OttlineFont.semiBold(17))
                             .foregroundStyle(palette.ink)
                         Text(OttlineStrings.tr(
-                            "주간 회고, 월간 장르, 기록 공백, 시리즈 이어보기를 한곳에 모았습니다.",
+                            "주간 회고, 월간 장르, 기록 공백, 시리즈 이어보기를 한곳에 모았어요.",
                             "Weekly recaps, monthly genres, record gaps, and series reminders live here.",
                             locale: locale
                         ))
@@ -1947,7 +1947,7 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "How to keep a calm OTT watch log",
         summaryKo: "별점이나 긴 리뷰 없이 10초 안에 작품을 남기는 방법",
         summaryEn: "Log what you watched in seconds without star pressure",
-        bodyKo: "ottline은 영화, 시리즈, 책을 3가지 상태(봤어요·보는 중·보고 싶어요)로 먼저 가볍게 남깁니다. 날짜, 플랫폼, 장소와 함께한 사람, 짧은 한 줄 메모는 남기고 싶을 때만 덧붙이면 됩니다.",
+        bodyKo: "ottline은 영화, 시리즈, 책을 3가지 상태(봤어요·보는 중·보고 싶어요)로 먼저 가볍게 남겨요. 날짜, 플랫폼, 장소와 함께한 사람, 짧은 한 줄 메모는 남기고 싶을 때만 덧붙이면 돼요.",
         bodyEn: "Start by tapping Watched, Watching, or Want to watch. Add the date, platform, place, company, or a one-line note only when you feel like remembering it."
     ),
     GuideArticleItem(
@@ -1956,7 +1956,7 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "Unify records across Netflix and other platforms",
         summaryKo: "플랫폼이 달라도 하나의 타임라인에서 이어서 보는 법",
         summaryEn: "Keep records from multiple services in one personal timeline",
-        bodyKo: "서비스가 바뀌거나 구독을 해지해도 내 타임라인에는 그대로 남습니다. 그날의 플랫폼을 함께 기록해 두면 나중에 어디에서 무엇을 즐겼는지 바로 찾을 수 있어요.",
+        bodyKo: "서비스가 바뀌거나 구독을 해지해도 내 타임라인에는 그대로 남아요. 그날의 플랫폼을 함께 기록해 두면 나중에 어디에서 무엇을 즐겼는지 바로 찾을 수 있어요.",
         bodyEn: "Even if you pause a subscription or switch apps, your timeline stays intact. Tagging the platform helps you remember where each story happened."
     ),
     GuideArticleItem(
@@ -1965,8 +1965,8 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "Tracking series seasons and episodes",
         summaryKo: "몇 화까지 봤는지 기억나지 않을 때 시즌·에피소드 남기기",
         summaryEn: "Keep your place across long series and returning seasons",
-        bodyKo: "시리즈를 선택하면 시즌과 에피소드 번호를 함께 기록할 수 있어요. 홈 화면의 ‘이어보는 이야기’에서 최근 보던 작품을 바로 열어 다음 회차로 고쳐 남길 수 있습니다.",
-        bodyEn: "When logging a series, pick the current season and episode. Active series appear under Continuing Stories on Home for quick updates."
+        bodyKo: "시리즈를 선택하면 시즌과 에피소드 번호를 함께 기록할 수 있어요. 홈의 ‘이어보는 이야기’에서 최근 보던 작품을 바로 열어 다음 회차로 고쳐 남길 수 있어요.",
+        bodyEn: "When logging a series, pick the current season and episode. Active series appear under continuing stories on Home for quick updates."
     ),
     GuideArticleItem(
         slug: "book-movie-unified-log",
@@ -1974,8 +1974,8 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "Movies, series, and books together + KDC shelf",
         summaryKo: "원작 책과 영상 작품을 하나의 흐름으로 정리하는 방법",
         summaryEn: "Keep books and screen stories on one timeline with KDC shelves",
-        bodyKo: "한 작품의 소설과 영화를 나란히 기록하고, 책 기록은 한국십진분류법(KDC 000~900) 기준의 내 서가에서 분야별로 모아볼 수 있습니다.",
-        bodyEn: "Log adaptations side-by-side with books. Korean Decimal Classification (KDC 000-900) automatically organizes your books on My Bookshelf."
+        bodyKo: "한 작품의 소설과 영화를 나란히 기록하고, 책 기록은 한국십진분류법(KDC 000~900) 기준의 내 서가에서 분야별로 모아볼 수 있어요.",
+        bodyEn: "Log adaptations side-by-side with books. Korean Decimal Classification (KDC 000-900) automatically organizes your books on My bookshelf."
     ),
     GuideArticleItem(
         slug: "watch-log-with-context",
@@ -1983,7 +1983,7 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "Recording the moment: when, where, with whom",
         summaryKo: "작품과 함께 그날의 공기를 기억하는 방법",
         summaryEn: "Preserve the setting and company around what you watched",
-        bodyKo: "홈 화면의 ‘그날의 순간 다시 보기’나 타임라인의 맥락 필터로 집, 극장, 카페, 혼자 혹은 친구와 함께했던 기록만 골라 다시 꺼내 볼 수 있어요.",
+        bodyKo: "홈의 ‘그날의 순간 다시 보기’나 타임라인의 맥락 필터로 집, 극장, 카페, 혼자 혹은 친구와 함께했던 기록만 골라 다시 꺼내 볼 수 있어요.",
         bodyEn: "Add optional place and companion context so you can revisit quiet nights at home, theater trips, or weekend watches with friends."
     ),
     GuideArticleItem(
@@ -1992,8 +1992,8 @@ private let canonicalGuideArticles: [GuideArticleItem] = [
         titleEn: "Sync devices with a record connection code (no login)",
         summaryKo: "기록 연결 코드 하나로 웹·iPhone·iPad·Mac·Android·Windows 이어보기",
         summaryEn: "Carry one timeline across Web, iPhone, iPad, Mac, Android, and Windows",
-        bodyKo: "내 공간에서 발급된 기록 연결 코드를 다른 기기에 입력하면 기존 기록이 하나로 합쳐지고 실시간으로 동기화됩니다.",
-        bodyEn: "Open My Space on any device to view or enter your record connection code and merge records onto one shared timeline."
+        bodyKo: "내 공간에서 발급된 기록 연결 코드를 다른 기기의 내 공간에 입력하면 기존 기록이 하나로 합쳐지고 동기화돼요.",
+        bodyEn: "Open My space on any device to view or enter your record connection code and merge records onto one shared timeline."
     )
 ]
 
@@ -2017,7 +2017,7 @@ public struct GuideInfoScreen: View {
         case .guides: return OttlineStrings.tr("기록 가이드", "Recording guides", locale: locale)
         case .about: return OttlineStrings.tr("ottline 소개", "About ottline", locale: locale)
         case .faq: return OttlineStrings.tr("자주 묻는 질문", "FAQ", locale: locale)
-        case .privacy: return OttlineStrings.tr("개인정보처리방침", "Privacy Policy", locale: locale)
+        case .privacy: return OttlineStrings.tr("개인정보처리방침", "Privacy policy", locale: locale)
         }
     }
 
@@ -2130,7 +2130,7 @@ public struct GuideInfoScreen: View {
         infoCard(
             title: OttlineStrings.tr("한 손 수첩처럼 가벼운 기록장", "A pocket notebook for stories", locale: locale),
             body: OttlineStrings.tr(
-                "ottline(오티티라인)은 오늘 본 영화·시리즈·책과 그날의 순간을 조용히 모아두는 개인 기록 서비스입니다. 로그인이나 별점 부담 없이 바로 남기고, 기록 연결 코드 하나로 어떤 기기에서든 이어볼 수 있어요.",
+                "ottline(오티티라인)은 오늘 보고 읽은 영화·시리즈·책과 그날의 순간을 조용히 모아두는 개인 기록 서비스예요. 로그인이나 별점 부담 없이 바로 남기고, 기록 연결 코드 하나로 어떤 기기에서든 이어볼 수 있어요.",
                 "ottline is a calm personal notebook for movies, series, and books you want to remember—no account wall or star-rating pressure.",
                 locale: locale
             )
@@ -2147,8 +2147,8 @@ public struct GuideInfoScreen: View {
                 ("iPhone · iPad (App Store)", "ottline", "https://apps.apple.com/app/ottline/id6780318110"),
                 ("macOS (Mac App Store)", "ottline", "https://apps.apple.com/app/id6780318110?platform=mac"),
                 ("Windows (Microsoft Store)", "ottline", "https://apps.microsoft.com/detail/9NSVNZGDMGF5"),
-                (OttlineStrings.tr("브라우저 확장", "Browser Extensions", locale: locale), "Chrome · Edge · Whale", nil),
-                (OttlineStrings.tr("토스 미니앱", "Toss Mini App", locale: locale), OttlineStrings.tr("내 OTT 타임라인", "My OTT Timeline", locale: locale), nil)
+                (OttlineStrings.tr("브라우저 확장", "Browser extensions", locale: locale), "Chrome · Edge · Whale", nil),
+                (OttlineStrings.tr("토스 미니앱", "Toss mini app", locale: locale), OttlineStrings.tr("내 OTT 타임라인", "My OTT Timeline", locale: locale), nil)
             ]
 
             VStack(spacing: 0) {
@@ -2190,27 +2190,27 @@ public struct GuideInfoScreen: View {
         let faqs: [(String, String)] = [
             (
                 OttlineStrings.tr("Q1. 회원가입 없이 어떻게 기기를 연결하나요?", "Q1. How do devices sync without a login?", locale: locale),
-                OttlineStrings.tr("첫 기록 후 자동 발급되는 영문·숫자 연결 코드를 다른 기기의 ‘나의 공간’에 입력하면 기존 기록이 합쳐지고 동기화됩니다.", "Your first sync issues a private connection code. Enter it in My Space on another device to link and merge timelines.", locale: locale)
+                OttlineStrings.tr("첫 기록이 동기화되면 발급되는 기록 연결 코드를 다른 기기의 ‘내 공간’에 입력하면 기존 기록이 합쳐지고 동기화돼요.", "Your first sync issues a record connection code. Enter it in My space on another device to link and merge timelines.", locale: locale)
             ),
             (
                 OttlineStrings.tr("Q2. 남긴 기록은 왜 삭제 버튼이 없나요?", "Q2. Why is there no delete button per record?", locale: locale),
-                OttlineStrings.tr("ottline은 ‘낙장불입’ 원칙으로 개별 기록 삭제 대신 상태·느낌·메모 수정과 변경 히스토리를 쌓아 기록의 흐름을 남깁니다. 전체 정리는 나의 공간에서 가능해요.", "Records evolve through edits and saved history snapshots rather than per-item deletion. Full resets are available in My Space.", locale: locale)
+                OttlineStrings.tr("ottline은 개별 기록을 지우는 대신 상태·느낌·메모 수정과 변경 이력을 쌓아 기록의 흐름을 남겨요. 기기 초기화나 전체 삭제는 내 공간에서 할 수 있어요.", "Records evolve through edits and saved history snapshots rather than per-item deletion. Device resets and account deletion are available in My space.", locale: locale)
             ),
             (
                 OttlineStrings.tr("Q3. 내 메모가 다른 사람에게 보이나요?", "Q3. Are my notes public?", locale: locale),
-                OttlineStrings.tr("아니요. 날짜, 플랫폼, 장소, 메모는 기본적으로 내 타임라인에만 저장되며 ‘함께 나누기’를 직접 체크했을 때만 공개 대화방에 글이 올라갑니다.", "No. Dates, moments, and notes stay private on your timeline unless you explicitly opt in to share to Together.", locale: locale)
+                OttlineStrings.tr("아니요. 날짜, 플랫폼, 장소, 메모는 기본적으로 내 타임라인에만 저장되며 ‘함께 나누기’를 직접 선택했을 때만 공개 이야기에 올라가요.", "No. Dates, moments, and notes stay private on your timeline unless you explicitly choose to share in Together.", locale: locale)
             ),
             (
                 OttlineStrings.tr("Q4. 오프라인에서도 기록할 수 있나요?", "Q4. Can I log offline?", locale: locale),
-                OttlineStrings.tr("네. 기기 내 SQLite와 동기화 보관함(Outbox)에 즉시 저장되고, 네트워크가 돌아오면 자동으로 서버와 맞춰집니다.", "Yes. Logs save immediately to local SQLite and queue in the Outbox to sync when back online.", locale: locale)
+                OttlineStrings.tr("네. 기기 안에 먼저 저장되고 동기화 대기열에 보관됐다가, 네트워크가 연결되면 자동으로 서버와 맞춰져요.", "Yes. Records are saved on this device first and sync automatically when you’re back online.", locale: locale)
             ),
             (
-                OttlineStrings.tr("Q5. 내 서가(KDC)는 어떻게 분류되나요?", "Q5. How does My Bookshelf sort books?", locale: locale),
-                OttlineStrings.tr("기록한 책의 ISBN 판본을 기준으로 한국십진분류법(000~900) 대분류 책칸에 자동 정리됩니다.", "Books are grouped by ISBN-13 and automatically shelved under Korean Decimal Classification (000–900).", locale: locale)
+                OttlineStrings.tr("Q5. 내 서가(KDC)는 어떻게 분류되나요?", "Q5. How does My bookshelf sort books?", locale: locale),
+                OttlineStrings.tr("기록한 책의 ISBN 판본을 기준으로 한국십진분류법(000~900) 대분류 책칸에 자동 정리돼요.", "Books are grouped by ISBN-13 and automatically shelved under Korean Decimal Classification (000–900).", locale: locale)
             ),
             (
                 OttlineStrings.tr("Q6. 로컬 초기화와 서버 전체 삭제의 차이는 무엇인가요?", "Q6. Local reset vs. delete all server data?", locale: locale),
-                OttlineStrings.tr("로컬 초기화는 현재 기기의 캐시와 기록만 비워 서버 데이터는 그대로 유지하며, 서버 데이터 전체 삭제는 계정의 모든 서버 기록·댓글·문의·연결을 영구 삭제합니다.", "Reset local data clears only this device. Delete all server data permanently erases all synced records, comments, messages, and device links.", locale: locale)
+                OttlineStrings.tr("로컬 데이터 초기화는 현재 기기의 캐시와 기록만 비워 서버 데이터는 그대로 두며, 서버 데이터 전체 삭제는 계정의 모든 서버 기록·댓글·문의·기기 연결을 영구 삭제해요.", "Reset local data clears only this device. Delete all server data permanently erases all synced records, comments, messages, and device links.", locale: locale)
             )
         ]
 
@@ -2227,12 +2227,12 @@ public struct GuideInfoScreen: View {
                 OttlineStrings.tr("이메일, 전화번호, 실명을 요구하지 않습니다. 기기 식별자, 임의 생성 사용자 ID, 기록 연결 코드, 사용자가 남긴 작품·감상·문의 내용만 저장합니다.", "No email or phone number is collected. Only anonymous device/user IDs, record connection codes, and records you save are stored.", locale: locale)
             ),
             (
-                OttlineStrings.tr("미래의 타임라인(OpenAI) 안내", "Future Timeline & OpenAI processing", locale: locale),
-                OttlineStrings.tr("사용자가 타임라인에서 ‘미래의 타임라인’ 생성을 직접 실행할 때만 최근 기록 요약과 제외 목록을 OpenAI API에 전달해 다음 작품 후보를 만듭니다. 일반 기록 저장·동기화에는 외부 AI를 호출하지 않습니다.", "Only when you explicitly trigger Future Timeline generation are recent log summaries and exclusions sent to OpenAI to generate candidates.", locale: locale)
+                OttlineStrings.tr("미래의 타임라인(OpenAI) 안내", "Future timeline & OpenAI processing", locale: locale),
+                OttlineStrings.tr("사용자가 타임라인에서 ‘미래의 타임라인’ 생성을 직접 실행할 때만 최근 기록 요약과 제외 목록을 OpenAI API에 전달해 다음 작품 후보를 만듭니다. 일반 기록 저장·동기화에는 외부 AI를 호출하지 않습니다.", "Only when you explicitly trigger Future timeline generation are recent log summaries and exclusions sent to OpenAI to generate candidates.", locale: locale)
             ),
             (
                 OttlineStrings.tr("데이터 관리 및 삭제 권리", "Your control & permanent deletion", locale: locale),
-                OttlineStrings.tr("나의 공간에서 언제든 기기 연결을 해제하거나, 로컬 초기화 또는 계정 단위 서버 데이터 전체 삭제를 즉시 실행할 수 있습니다.", "You can unlink devices, reset local storage, or permanently delete all server data anytime from My Space.", locale: locale)
+                OttlineStrings.tr("내 공간에서 언제든 기기 연결을 해제하거나, 로컬 데이터 초기화 또는 계정 단위 서버 데이터 전체 삭제를 실행할 수 있습니다.", "You can unlink devices, reset local data, or permanently delete all server data anytime from My space.", locale: locale)
             )
         ]
 

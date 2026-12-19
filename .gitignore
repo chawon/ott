@@ -21,11 +21,16 @@ archive/android-twa/keystore.properties
 
 # App-specific local content
 apps/mobile/
+apps/native/
 apps/web/.env.local
 apps/web/.next/
 apps/web/.granite/
 apps/web/dist/
 apps/web/next-env.d.ts
+apps/web/public/offline/account-app.js
+apps/web/public/offline/account-app.css
+apps/web/public/chatgpt-approval.js
+apps/web/public/offline/revision.js
 apps/.playwright-browsers/
 deploy/.gemini/
 apps/api/bootrun.log

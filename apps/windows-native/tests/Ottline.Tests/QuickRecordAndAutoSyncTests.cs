@@ -397,6 +397,12 @@ public sealed class QuickRecordAndAutoSyncTests
         Assert.Equal(7, koKeywords.Count);
         Assert.Contains("오티티라인", koKeywords);
 
+        // Policy 10.1.1.1: clean product title without descriptive subtitle text
+        Assert.Contains("$desiredTitleKo = if (-not [string]::IsNullOrWhiteSpace($TitleKo)) { $TitleKo } else { \"ottline\" }", script);
+        Assert.Contains("$desiredTitleEn = if (-not [string]::IsNullOrWhiteSpace($TitleEn)) { $TitleEn } else { \"ottline\" }", script);
+        Assert.DoesNotContain("ottline - 영화·드라마·책·독서 기록", script);
+        Assert.DoesNotContain("ottline: Movie, TV & Book Log", script);
+
         // Required approved KO & EN v2 copy markers (#187 / PR #188)
         Assert.Contains("ottline(오티티라인)은", script);
         Assert.Contains("‘기록 남기기’", script);

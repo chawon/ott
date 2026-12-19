@@ -1,0 +1,36 @@
+.scope, .actions {
+  display: grid;
+  gap: 12px;
+}
+
+.scope p, .actions p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.actions {
+  padding: clamp(16px, 4vw, 28px);
+}
+
+.actions button {
+  justify-self: start;
+}
+
+.checkbox {
+  display: flex;
+  min-block-size: 48px;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.checkbox input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: 0 0 auto;
+  accent-color: var(--ink);
+}
+
+.error {
+  font-weight: 600;
+}

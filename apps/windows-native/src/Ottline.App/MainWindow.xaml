@@ -535,6 +535,92 @@
                         </Button>
                     </Grid>
 
+                    <!-- Revoked Device Reconnect Banner (#238) -->
+                    <Border Style="{StaticResource CardBorderStyle}"
+                            Padding="20,16"
+                            Margin="0,0,0,18"
+                            Visibility="{Binding IsRevokedReconnectPending, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{Binding Strings.ReconnectModalEyebrow}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryBrush}" />
+                                <TextBlock Text="{Binding Strings.ReconnectBannerTitle}"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           Margin="0,3,0,0" />
+                                <TextBlock Text="{Binding Strings.ReconnectBannerBody}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    Content="{Binding Strings.ReconnectBannerAction}"
+                                    VerticalAlignment="Center"
+                                    Click="OpenReconnectModal_Click" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Quiet 1-Time Single-Device Recovery Card Banner (#238) -->
+                    <Border Style="{StaticResource CardBorderStyle}"
+                            Padding="20,16"
+                            Margin="0,0,0,18"
+                            Visibility="{Binding ShowSingleDeviceRecoveryHint, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Strings.SingleDeviceHintEyebrow}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Padding="6,2"
+                                        ToolTip="{Binding Strings.CommonClose}"
+                                        Click="DismissSingleDeviceHint_Click">
+                                    <TextBlock Text="✕"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource ForegroundMutedBrush}" />
+                                </Button>
+                            </Grid>
+                            <TextBlock Text="{Binding Strings.SingleDeviceHintTitle}"
+                                       FontSize="15.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ForegroundBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding Strings.SingleDeviceHintBody}"
+                                       FontSize="13"
+                                       LineHeight="19"
+                                       Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,3,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <Button Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="{Binding Strings.MySpaceSaveRecoveryPngButton}"
+                                        Click="ExportRecoveryCard_Click"
+                                        Margin="0,0,10,0" />
+                                <Button Style="{StaticResource GhostButtonStyle}"
+                                        Content="{Binding Strings.SingleDeviceHintDismissButton}"
+                                        Click="DismissSingleDeviceHint_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- .welcome Section + FirstLogActivationPanel (HomeTimelineView.tsx when !hasLogs) -->
                     <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="0,1,0,0"
@@ -2764,6 +2850,40 @@
                     <!-- 1) MAIN ACCOUNT DASHBOARD (Matches app/[locale]/account/page.tsx 1:1) -->
                     <StackPanel Visibility="{Binding IsMySpaceProfileSync, Converter={StaticResource BoolToVis}}">
 
+                        <!-- Revoked Device Reconnect Banner in My Space (#238) -->
+                        <Border Style="{StaticResource CardBorderStyle}"
+                                Padding="20,16"
+                                Margin="0,0,0,20"
+                                Visibility="{Binding IsRevokedReconnectPending, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock Text="{Binding Strings.ReconnectModalEyebrow}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PrimaryBrush}" />
+                                    <TextBlock Text="{Binding Strings.ReconnectBannerTitle}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource ForegroundBrush}"
+                                               Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding Strings.ReconnectBannerBody}"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource PrimaryActionButtonStyle}"
+                                        Content="{Binding Strings.ReconnectBannerAction}"
+                                        VerticalAlignment="Center"
+                                        Click="OpenReconnectModal_Click" />
+                            </Grid>
+                        </Border>
+
                         <!-- Top .profilePanel: Horizontal Desktop Profile Card + Expandable ProfileEditor -->
                         <Border Style="{StaticResource CardBorderStyle}"
                                 Padding="26,22"
@@ -4468,6 +4588,105 @@
                                            Foreground="{DynamicResource ForegroundMutedBrush}"
                                            Margin="2,8,0,0" />
                             </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Border>
+
+            <!-- =========================================================================
+                 MODAL OVERLAY 5: REVOKED DEVICE RECONNECT CONFIRMATION MODAL (#238)
+                 ========================================================================= -->
+            <Border Background="{DynamicResource OverlayScrimBrush}"
+                    Visibility="{Binding IsReconnectModalOpen, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource CardBorderStyle}"
+                        Width="520"
+                        Padding="28,24"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{Binding Strings.ReconnectModalEyebrow}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryBrush}" />
+                                <TextBlock Text="{Binding Strings.ReconnectModalTitle}"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Content="{Binding Strings.CommonCloseWithX}"
+                                    VerticalAlignment="Top"
+                                    Click="CloseReconnectModal_Click" />
+                        </Grid>
+
+                        <!-- Standard saved-code reconnect body -->
+                        <TextBlock Text="{Binding Strings.ReconnectModalBody}"
+                                   FontSize="14"
+                                   LineHeight="22"
+                                   Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,16"
+                                   Visibility="{Binding ShowStandardReconnectBody, Converter={StaticResource BoolToVis}}" />
+
+                        <!-- Manual code fallback body + input when code is missing or rejected (400/404) -->
+                        <StackPanel Margin="0,0,0,16"
+                                    Visibility="{Binding NeedsReconnectManualCodeInput, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding Strings.ReconnectManualCodeBody}"
+                                       FontSize="14"
+                                       LineHeight="22"
+                                       Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,12" />
+                            <TextBlock Text="{Binding Strings.PairCodePlaceholder}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource ForegroundMutedBrush}"
+                                       Margin="0,0,0,6" />
+                            <TextBox Style="{StaticResource OttlineTextBoxStyle}"
+                                     Text="{Binding ReconnectManualCodeInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+
+                        <!-- Inline Offline / Validation Notice -->
+                        <Border Background="{DynamicResource CardElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14,10"
+                                Margin="0,0,0,16"
+                                Visibility="{Binding HasReconnectErrorNotice, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding ReconnectErrorNotice}"
+                                       FontSize="13"
+                                       LineHeight="19"
+                                       Foreground="{DynamicResource ForegroundSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- Actions: Start fresh (Secondary) | Continue my timeline (Primary) -->
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0"
+                                    HorizontalAlignment="Left"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="{Binding Strings.ReconnectStartFreshButton}"
+                                    IsEnabled="{Binding CanSubmitReconnect}"
+                                    Click="StartFreshReconnect_Click" />
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    Content="{Binding ReconnectPrimaryButtonLabel}"
+                                    IsEnabled="{Binding CanSubmitReconnect}"
+                                    Padding="20,10"
+                                    Click="ConfirmReconnect_Click" />
                         </Grid>
                     </StackPanel>
                 </Border>

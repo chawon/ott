@@ -16,8 +16,8 @@ if (hasKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
-val releaseVersionCode = (project.findProperty("releaseVersionCode") as String?)?.toIntOrNull() ?: 32
-val releaseVersionName = (project.findProperty("releaseVersionName") as String?) ?: "2.0.8"
+val releaseVersionCode = (project.findProperty("releaseVersionCode") as String?)?.toIntOrNull() ?: 34
+val releaseVersionName = (project.findProperty("releaseVersionName") as String?) ?: "2.0.10"
 val debugApiBaseUrl = (project.findProperty("debugApiBaseUrl") as String?)
     ?: "https://unmellow-dimple-untouchably.ngrok-free.dev"
 val debugAppIdSuffix = (project.findProperty("debugAppIdSuffix") as String?) ?: ".dev"
@@ -109,10 +109,10 @@ ksp {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     constraints {
-        implementation("androidx.fragment:fragment:1.8.6") {
+        implementation(libs.androidx.fragment) {
             because("Upgrade transitive androidx.fragment:fragment:1.1.0 flagged by Google Play SDK Index")
         }
     }
@@ -146,6 +146,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.play.review.ktx)
+    implementation(libs.play.services.auth.blockstore)
     implementation(libs.android.installreferrer)
 
     testImplementation(libs.junit)
@@ -156,5 +157,5 @@ dependencies {
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.work.testing)
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("org.xerial:sqlite-jdbc:3.47.2.0")
+    testImplementation(libs.sqlite.jdbc)
 }

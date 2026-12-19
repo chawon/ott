@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>ottline</title>
+    <style>
+      /* __OTTLINE_V2_STYLES__ */
+      .shell, .records { display: grid; gap: 8px; }
+      .shell { padding: clamp(8px, 3vw, 16px); }
+      .surface { padding: 14px; min-width: 0; }
+      h1 { font-size: 22px; }
+      h2 { font-size: 16px; overflow-wrap: anywhere; }
+      p { color: var(--muted); overflow-wrap: anywhere; margin-block: 6px; }
+      .record { display: flex; align-items: flex-start; gap: 12px; }
+      .record img { width: 52px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
+      .record > div { min-width: 0; }
+      .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <section class="surface">
+        <h1 id="title"></h1>
+        <p id="status" role="status"></p>
+        <div class="controls">
+          <button class="button" id="load" type="button"></button>
+          <a class="button" id="first-record" target="_blank" rel="noopener noreferrer" hidden></a>
+        </div>
+      </section>
+      <div class="records" id="records"></div>
+    </main>
+    <script type="module">
+      const config = __OTTLINE_CHATGPT_CONFIG__;
+      const get = (id) => document.getElementById(id);
+      const status = get("status");
+      const records = get("records");
+      const firstRecord = get("first-record");
+      const load = get("load");
+      let locale = config.defaultLocale;
+      let copy = config.i18n[locale];
+      let latest = null;
+      let host = null;
+      let sequence = 0;
+      let rpcId = 0;
+      const pending = new Map();
+
+      const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+      function rpc(method, params) {
+        return new Promise((resolve, reject) => {
+          const id = ++rpcId;
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error("Host unavailable"));
+          }, 10000);
+          pending.set(id, { resolve, reject, timer });
+          post({ id, method, params });
+        });
+      }
+
+      function make(tag, text, className) {
+        const element = document.createElement(tag);
+        if (text) element.textContent = text;
+        if (className) element.className = className;
+        return element;
+      }
+
+      function renderRecord(item) {
+        const { title, status: recordStatus, rating, ott, watchedAt, place, occasion, note } = item;
+        const isBook = title.type === "book";
+        const card = make("article", "", "record surface");
+        if (title.posterUrl) {
+          try {
+            const url = new URL(title.posterUrl);
+            if (config.coverOrigins.includes(url.origin)) {
+              const cover = make("img");
+              Object.assign(cover, { src: url.href, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+              card.append(cover);
+            }
+          } catch {}
+        }
+        const body = make("div");
+        body.append(make("h2", title.name), make("p", [
+          copy.enums.type[title.type], title.year,
+          (isBook ? copy.enums.bookStatus : copy.enums.status)[recordStatus],
+          (isBook ? copy.enums.bookRating : copy.enums.rating)[rating], ott, watchedAt,
+        ].filter(Boolean).join(" · ")));
+        const context = [copy.place[place], copy.occasion[occasion], note].filter(Boolean).join(" · ");
+        if (context) body.append(make("p", context));
+        card.append(body);
+        return card;
+      }
+
+      function render(result) {
+        latest = result;
+        const data = result?.structuredContent;
+        const state = data?.state;
+        status.textContent = result ? copy.states[state] ?? copy.states.unavailable : copy.start;
+        records.replaceChildren(...(Array.isArray(data?.recentLogs) ? data.recentLogs.map(renderRecord) : []));
+        const isFirstRecord = state === "empty_timeline" &&
+          Object.values(config.returnUrls).includes(data?.firstRecordUrl);
+        firstRecord.hidden = !isFirstRecord;
+        if (isFirstRecord) firstRecord.href = config.returnUrls[locale];
+        else firstRecord.removeAttribute("href");
+      }
+
+      function applyContext(context) {
+        if (context?.theme === "light" || context?.theme === "dark") document.documentElement.dataset.theme = context.theme;
+        const language = context?.locale?.split("-")[0];
+        if (language === "ko" || language === "en") locale = language;
+        copy = config.i18n[locale];
+        document.documentElement.lang = locale;
+        get("title").textContent = copy.title;
+        load.textContent = copy.load;
+        firstRecord.textContent = copy.firstRecord;
+        render(latest);
+      }
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== window.parent || event.data?.jsonrpc !== "2.0") return;
+        const message = event.data;
+        if (pending.has(message.id)) {
+          const reply = pending.get(message.id);
+          pending.delete(message.id);
+          clearTimeout(reply.timer);
+          if (message.error) reply.reject(message.error);
+          else reply.resolve(message.result);
+        }
+        if (message.method === "ui/notifications/tool-result") {
+          ++sequence;
+          render(message.params);
+        }
+        if (message.method === "ui/notifications/host-context-changed") applyContext(message.params);
+      });
+      const ready = rpc("ui/initialize", {
+        appInfo: { name: "ottline-timeline", version: "0.1.0" },
+        appCapabilities: {},
+        protocolVersion: "2026-01-26",
+      }).then((result) => {
+        host = result.hostCapabilities ?? {};
+        applyContext(result.hostContext);
+        post({ method: "ui/notifications/initialized", params: {} });
+        new ResizeObserver(() => post({
+          method: "ui/notifications/size-changed",
+          params: { height: Math.ceil(document.querySelector("main").getBoundingClientRect().height) },
+        })).observe(document.querySelector("main"));
+        return true;
+      }, () => false);
+
+      load.addEventListener("click", async () => {
+        const requested = ++sequence;
+        render(null);
+        status.textContent = copy.loading;
+        const result = await ready ? await rpc("tools/call", { name: config.tool, arguments: {} }).catch(() => ({})) : {};
+        if (requested === sequence) render(result);
+      });
+      firstRecord.addEventListener("click", async (event) => {
+        if (!host?.openLinks) return;
+        event.preventDefault();
+        await rpc("ui/open-link", { url: firstRecord.href }).catch(() => {
+          host = {};
+          status.textContent = copy.openFailed;
+        });
+      });
+      applyContext();
+    </script>
+  </body>
+</html>

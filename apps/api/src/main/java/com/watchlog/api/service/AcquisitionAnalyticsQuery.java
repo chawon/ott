@@ -18,9 +18,9 @@ import java.util.Set;
 /**
  * Session-first acquisition aggregation for web entry points.
  *
- * <p>An acquisition session exists only when a web, PWA, or TWA app-open event
- * exists in the requested window. Later behavior is joined by the same session
- * id; events without a qualifying app open are reported separately as orphans.
+ * <p>An app open or a visible recipient ticket open starts an acquisition session.
+ * Later behavior is joined by session ID. A publisher's own ticket saves are
+ * excluded from both session conversions and orphan conversions.
  */
 @Component
 public class AcquisitionAnalyticsQuery {
@@ -72,51 +72,66 @@ public class AcquisitionAnalyticsQuery {
                     ) as acquisition_session_key
                 from resolved
                 where actor_key is distinct from ?
+                  and (
+                      event_name in ('first_log_create', 'log_create')
+                      and properties->>'entryPoint' = 'story_ticket'
+                      and properties->>'viewerRole' = 'sender_self'
+                  ) is not true
             )
             """;
 
-    private static final String SESSION_QUERY = SESSION_BASE_CTE + """
-            , ranked_app_opens as (
+    private static final String SESSION_ENTRIES_CTE = SESSION_BASE_CTE + """
+            , session_entries as (
+                select *
+                from base
+                where event_name = 'app_open'
+                   or (event_name = 'story_ticket_open'
+                       and properties->>'viewerRole' = 'recipient'
+                       and properties->>'landingPath' in ('/t/[ticket]', '/en/t/[ticket]'))
+            )
+            """;
+
+    private static final String SESSION_QUERY = SESSION_ENTRIES_CTE + """
+            , ranked_entries as (
                 select
-                    base.*,
+                    session_entries.*,
                     row_number() over (
                         partition by acquisition_session_key
                         order by occurred_at asc, event_id asc
-                    ) as app_open_rank
-                from base
-                where event_name = 'app_open'
+                    ) as entry_rank
+                from session_entries
             ),
-            app_open_sessions as (
+            first_entries as (
                 select *
-                from ranked_app_opens
-                where app_open_rank = 1
+                from ranked_entries
+                where entry_rank = 1
             )
             select
-                app_open.occurred_at as opened_at,
-                app_open.properties->>'utmSource' as utm_source,
-                app_open.properties->>'utmMedium' as utm_medium,
-                app_open.properties->>'utmCampaign' as utm_campaign,
-                app_open.properties->>'entrySource' as entry_source,
-                app_open.properties->>'referrer' as referrer,
-                app_open.properties->>'landingPath' as landing_path,
-                app_open.properties->>'locale' as locale,
+                opening.occurred_at as opened_at,
+                opening.properties->>'utmSource' as utm_source,
+                opening.properties->>'utmMedium' as utm_medium,
+                opening.properties->>'utmCampaign' as utm_campaign,
+                opening.properties->>'entrySource' as entry_source,
+                opening.properties->>'referrer' as referrer,
+                opening.properties->>'landingPath' as landing_path,
+                opening.properties->>'locale' as locale,
                 bool_or(activity.event_name in (
                     'title_search', 'title_select', 'login_success', 'first_log_create', 'log_create'
                 )) as engaged,
                 bool_or(activity.event_name = 'first_log_create') as first_log,
                 bool_or(activity.event_name = 'log_create') as log_create
-            from app_open_sessions app_open
+            from first_entries opening
             left join base activity
-              on activity.acquisition_session_key = app_open.acquisition_session_key
+              on activity.acquisition_session_key = opening.acquisition_session_key
             group by
-                app_open.acquisition_session_key,
-                app_open.occurred_at,
-                app_open.event_id,
-                app_open.properties
-            order by app_open.occurred_at asc, app_open.event_id asc
+                opening.acquisition_session_key,
+                opening.occurred_at,
+                opening.event_id,
+                opening.properties
+            order by opening.occurred_at asc, opening.event_id asc
             """;
 
-    private static final String ORPHAN_QUERY = SESSION_BASE_CTE + """
+    private static final String ORPHAN_QUERY = SESSION_ENTRIES_CTE + """
             select count(distinct conversion.acquisition_session_key)
             from base conversion
             where conversion.event_name in (
@@ -124,9 +139,8 @@ public class AcquisitionAnalyticsQuery {
             )
               and not exists (
                   select 1
-                  from base app_open
-                  where app_open.event_name = 'app_open'
-                    and app_open.acquisition_session_key = conversion.acquisition_session_key
+                  from session_entries opening
+                  where opening.acquisition_session_key = conversion.acquisition_session_key
               )
             """;
 
@@ -176,14 +190,16 @@ public class AcquisitionAnalyticsQuery {
         Map<LocalDate, MutableMetrics> daily = new LinkedHashMap<>();
 
         for (SessionRow session : sessions) {
+            String ticketPath = StoryTicketAnalytics.maskedPath(session.landingPath());
             Attribution attribution = classifyAttribution(
                     session.utmSource(),
                     session.utmMedium(),
-                    session.entrySource(),
+                    ticketPath == null ? session.entrySource() : StoryTicketAnalytics.ENTRY_SOURCE,
                     session.referrer()
             );
-            String landingPath = normalizeLandingPath(session.landingPath());
-            String locale = normalizeLocale(session.locale());
+            String landingPath = ticketPath == null ? normalizeLandingPath(session.landingPath()) : ticketPath;
+            String locale = ticketPath == null ? normalizeLocale(session.locale())
+                    : ticketPath.startsWith("/en/") ? "en" : "ko";
             String campaign = normalizeCampaign(session.utmCampaign());
             LocalDate day = session.openedAt().atZoneSameInstant(KST).toLocalDate();
 
@@ -225,6 +241,9 @@ public class AcquisitionAnalyticsQuery {
         }
 
         String normalizedEntrySource = normalizeToken(entrySource);
+        if (StoryTicketAnalytics.ENTRY_SOURCE.equals(normalizedEntrySource)) {
+            return new Attribution("referral", "story_ticket");
+        }
         if (normalizedEntrySource != null && OWNED_ENTRY_SOURCES.contains(normalizedEntrySource)) {
             return new Attribution("owned_reengagement", normalizedEntrySource);
         }
@@ -348,7 +367,7 @@ public class AcquisitionAnalyticsQuery {
                 || host.contains(".google.");
     }
 
-    private static boolean isSelfHost(String host) {
+    static boolean isSelfHost(String host) {
         return isHost(host, "ottline.app")
                 || "localhost".equals(host)
                 || "127.0.0.1".equals(host);

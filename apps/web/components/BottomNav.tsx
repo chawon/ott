@@ -4,6 +4,7 @@ import { Clock, Home, MessageCircle, UserRound } from "lucide-react";
 import { useLocale } from "next-intl";
 import { Fragment, useEffect, useState } from "react";
 import { Link as IntlLink, usePathname } from "@/i18n/routing";
+import { trackTogetherOpen } from "@/lib/homeLinkAnalytics";
 import { getMatchedNavHref, type NavHref } from "@/lib/navigation";
 import styles from "./AppShell.module.css";
 import QuickLogAction from "./QuickLogAction";
@@ -45,6 +46,11 @@ export default function BottomNav() {
             data-bottom-nav-href={href}
             data-active={(pendingHref ?? currentHref) === href}
             aria-current={currentHref === href ? "page" : undefined}
+            onNavigate={
+              href === "/public" && currentHref !== href
+                ? () => void trackTogetherOpen("tab")
+                : undefined
+            }
             onClick={(event) => {
               if (
                 event.button !== 0 ||

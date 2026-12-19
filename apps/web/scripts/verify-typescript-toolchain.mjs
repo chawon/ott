@@ -9,9 +9,7 @@ import { fileURLToPath } from "node:url";
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rootDir = resolve(webDir, "../..");
 const requireWeb = createRequire(resolve(webDir, "package.json"));
-const requireNative = createRequire(
-  resolve(rootDir, "apps/native/package.json"),
-);
+const requireRoot = createRequire(resolve(rootDir, "package.json"));
 const { getTypeScriptPackageInfo } = requireWeb(
   "next/dist/lib/typescript/runTypeScriptCli",
 );
@@ -56,29 +54,20 @@ assert.match(
   new RegExp(compiler.version.replaceAll(".", "\\.")),
 );
 
-const nativePackagePath = requireNative.resolve("typescript/package.json");
-const nativePackage = requireNative(nativePackagePath);
-assert.match(nativePackage.version, /^5\.9\./);
-for (const [workspace, expected] of [
-  ["ott", compiler.version],
-  ["native", nativePackage.version],
-]) {
-  const invoked = spawnSync(
-    "npm",
-    ["exec", "--workspace", workspace, "--no", "--", "tsc", "--version"],
-    {
-      cwd: rootDir,
-      encoding: "utf8",
-    },
-  );
-  assert.equal(invoked.status, 0, invoked.stderr);
-  assert.equal(
-    invoked.stdout.trim(),
-    `Version ${expected}`,
-    `${workspace} selects its own compiler`,
-  );
-}
+const invoked = spawnSync(
+  "npm",
+  ["exec", "--workspace", "ott", "--no", "--", "tsc", "--version"],
+  {
+    cwd: rootDir,
+    encoding: "utf8",
+  },
+);
+assert.equal(invoked.status, 0, invoked.stderr);
+assert.equal(invoked.stdout.trim(), `Version ${compiler.version}`);
 
+const editorPackagePath = requireRoot.resolve("typescript/package.json");
+const editorPackage = requireRoot(editorPackagePath);
+assert.match(editorPackage.version, /^5\.9\./);
 const settings = JSON.parse(
   await readFile(resolve(rootDir, ".vscode/settings.json"), "utf8"),
 );
@@ -89,7 +78,7 @@ const editorPath = resolve(
 );
 assert.equal(
   editorPath,
-  resolve(dirname(nativePackagePath), "lib/typescript.js"),
+  resolve(dirname(editorPackagePath), "lib/typescript.js"),
 );
 const ts = requireWeb(editorPath);
 assert.equal(typeof ts.createLanguageService, "function");
@@ -200,7 +189,7 @@ try {
   revision++;
   assert.deepEqual(plugin.getSemanticDiagnostics(pageFile), []);
   console.log(
-    `PASS: Next.js CLI ${compiler.version} rejects type errors; native CLI and Next.js editor plugin use ${nativePackage.version}`,
+    `PASS: Next.js CLI ${compiler.version} rejects type errors; Next.js editor plugin uses ${editorPackage.version}`,
   );
 } finally {
   languageService?.dispose();

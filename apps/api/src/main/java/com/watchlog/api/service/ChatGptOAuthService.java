@@ -7,60 +7,74 @@ import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.dto.ChatGptClientRegistrationResponse;
 import com.watchlog.api.dto.ChatGptTokenResponse;
 import com.watchlog.api.repo.ChatGptAuthorizationCodeRepository;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 @Service
 public class ChatGptOAuthService {
 
+    public static final List<String> GRANT_TYPES = List.of("authorization_code", "refresh_token");
     private static final List<String> SUPPORTED_SCOPES = List.of(ChatGptTokenService.TIMELINE_READ_SCOPE);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern PKCE_VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
+    // The original ChatGPT approval could create several devices for one client.
+    private static final boolean RETAIN_LEGACY_DEVICES = true;
 
     private final ChatGptProperties properties;
     private final ChatGptAuthorizationCodeRepository authorizationCodeRepository;
     private final ChatGptTokenService tokenService;
     private final AuthService authService;
+    private final AccountWriteLock writeLock;
+    private final JdbcClient jdbc;
 
     public ChatGptOAuthService(
             ChatGptProperties properties,
             ChatGptAuthorizationCodeRepository authorizationCodeRepository,
             ChatGptTokenService tokenService,
-            AuthService authService
+            AuthService authService,
+            AccountWriteLock writeLock,
+            JdbcClient jdbc
     ) {
         this.properties = properties;
         this.authorizationCodeRepository = authorizationCodeRepository;
         this.tokenService = tokenService;
         this.authService = authService;
+        this.writeLock = writeLock;
+        this.jdbc = jdbc;
     }
 
     public ChatGptClientRegistrationResponse registerClient(ChatGptClientRegistrationRequest request) {
         List<String> redirectUris = sanitizeRedirectUris(request.redirect_uris());
         long issuedAt = System.currentTimeMillis() / 1000;
 
-        String clientId = tokenService.sign(new LinkedHashMap<>(Map.of(
+        Map<String, Object> client = new LinkedHashMap<>(Map.of(
                 "type", "client",
                 "redirect_uris", redirectUris,
                 "client_name", request.client_name() == null ? "ottline ChatGPT client" : request.client_name(),
                 "iat", issuedAt,
                 "exp", issuedAt + (60L * 60 * 24 * 365 * 5)
-        )));
+        ));
+        client.put("jti", randomToken());
+        String clientId = tokenService.sign(client);
 
         return new ChatGptClientRegistrationResponse(
                 redirectUris,
                 request.client_name() == null ? "ottline ChatGPT client" : request.client_name(),
                 "none",
-                List.of("authorization_code"),
+                GRANT_TYPES,
                 List.of("code"),
                 String.join(" ", SUPPORTED_SCOPES),
                 clientId,
@@ -133,14 +147,32 @@ public class ChatGptOAuthService {
             String pairingCode,
             String reviewUsername,
             String reviewPassword,
-            String userAgent
+            String userAgent,
+            boolean contextAllowed
+    ) {
+        String code = resolvePairingCode(pairingCode, reviewUsername, reviewPassword);
+        return storeAuthorizationCode(clientId, redirectUri, codeChallenge, scopes, resource,
+                () -> authService.pairAiWithCode(code, clientId, userAgent, RETAIN_LEGACY_DEVICES), contextAllowed);
+    }
+
+    @Transactional
+    public String issueBrowserAuthorizationCode(
+            String clientId, String redirectUri, String codeChallenge, List<String> scopes, String resource,
+            UUID userId, UUID deviceId, String userAgent, boolean contextAllowed
+    ) {
+        return storeAuthorizationCode(clientId, redirectUri, codeChallenge, scopes, resource,
+                () -> authService.connectAiFromBrowser(userId, deviceId, clientId, userAgent, RETAIN_LEGACY_DEVICES),
+                contextAllowed);
+    }
+
+    String storeAuthorizationCode(
+            String clientId, String redirectUri, String codeChallenge, List<String> scopes, String resource,
+            Supplier<AuthPairResponse> authorizeDevice, boolean contextAllowed
     ) {
         verifyCodeChallenge(codeChallenge);
         String audience = verifyResource(resource);
         List<String> grantedScopes = normalizeScopes(scopes);
-
-        String resolvedPairingCode = resolvePairingCode(pairingCode, reviewUsername, reviewPassword);
-        AuthPairResponse auth = authService.pair(resolvedPairingCode, null, userAgent);
+        AuthPairResponse auth = authorizeDevice.get();
 
         String code = randomToken();
         authorizationCodeRepository.save(
@@ -151,8 +183,9 @@ public class ChatGptOAuthService {
                         codeChallenge,
                         String.join(" ", grantedScopes),
                         audience,
-                        UUID.fromString(auth.userId().toString()),
-                        UUID.fromString(auth.deviceId().toString()),
+                        auth.userId(),
+                        auth.deviceId(),
+                        contextAllowed,
                         OffsetDateTime.now().plusSeconds(properties.getAuthorizationCodeTtlSeconds())
                 )
         );
@@ -168,6 +201,45 @@ public class ChatGptOAuthService {
             String redirectUri,
             String resource
     ) {
+        verifyClient(clientId, redirectUri);
+        var grant = consumeAuthorizationCode(clientId, code, codeVerifier, redirectUri, resource);
+        return issueTokenPair(clientId, grant.audience(), grant.userId(), grant.deviceId(), grant.scopes(),
+                grant.contextAllowed(), OffsetDateTime.now().plusSeconds(properties.getRefreshTokenTtlSeconds()));
+    }
+
+    @Transactional
+    public ChatGptTokenResponse refreshAccessToken(String clientId, String refreshToken, String resource,
+                                                   String requestedScope) {
+        verifyClient(clientId);
+        String audience = verifyResource(resource);
+        if (refreshToken == null || !refreshToken.matches("[A-Za-z0-9_-]{43}")) throw invalidRefreshGrant();
+
+        // Both issuers use this table. The signed client ID namespaces a grant to its issuing connector.
+        String hash = refreshTokenHash(refreshToken);
+        var grant = jdbc.sql("""
+                        select user_id, device_id, scope, context_allowed, expires_at
+                        from public_ai_refresh_tokens where token_hash = :hash and client_id = :client
+                        """).param("hash", hash).param("client", clientId)
+                .query((rs, row) -> new RefreshGrant(rs.getObject("user_id", UUID.class),
+                        rs.getObject("device_id", UUID.class), rs.getString("scope"),
+                        rs.getBoolean("context_allowed"), rs.getObject("expires_at", OffsetDateTime.class)))
+                .optional().orElseThrow(ChatGptOAuthService::invalidRefreshGrant);
+        if (hasText(requestedScope) && !grant.scope().equals(requestedScope)) throw invalidRefreshGrant();
+
+        writeLock.acquire(grant.userId());
+        if (!authService.isActiveChatGptDevice(grant.userId(), grant.deviceId())) throw invalidRefreshGrant();
+        int removed = jdbc.sql("""
+                        delete from public_ai_refresh_tokens
+                        where token_hash = :hash and client_id = :client and expires_at > :now
+                        """).param("hash", hash).param("client", clientId).param("now", OffsetDateTime.now()).update();
+        if (removed != 1) throw invalidRefreshGrant();
+        return issueTokenPair(clientId, audience, grant.userId(), grant.deviceId(), requestedScopes(grant.scope()),
+                grant.contextAllowed(), grant.expiresAt());
+    }
+
+    private AuthorizationGrant consumeAuthorizationCode(
+            String clientId, String code, String codeVerifier, String redirectUri, String resource
+    ) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("code is required");
         }
@@ -175,6 +247,10 @@ public class ChatGptOAuthService {
             throw new IllegalArgumentException("Invalid PKCE code_verifier");
         }
 
+        UUID userId = authorizationCodeRepository.findUserIdForClient(code, clientId)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid authorization code"));
+        // Device revocation holds the same account lock before cascading to authorization codes.
+        writeLock.acquire(userId);
         ChatGptAuthorizationCodeEntity entity = authorizationCodeRepository.findForUpdateByCode(code)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid authorization code"));
         if (entity.getUsedAt() != null) {
@@ -202,28 +278,44 @@ public class ChatGptOAuthService {
         }
         entity.markUsed();
 
+        return new AuthorizationGrant(audience, entity.getUserId(), entity.getDeviceId(),
+                splitScopes(entity.getScopes()), entity.isContextAllowed());
+    }
+
+    private ChatGptTokenResponse issueTokenPair(
+            String clientId, String audience, UUID userId, UUID deviceId, List<String> scopes,
+            boolean contextAllowed, OffsetDateTime refreshExpiry
+    ) {
         long issuedAt = System.currentTimeMillis() / 1000;
         long expiresAt = issuedAt + properties.getAccessTokenTtlSeconds();
-        List<String> scopes = splitScopes(entity.getScopes());
-        String accessToken = tokenService.sign(new LinkedHashMap<>(Map.of(
+        Map<String, Object> access = new LinkedHashMap<>(Map.of(
                 "type", "access",
                 "iss", properties.getOauthIssuer(),
                 "aud", audience,
                 "cid", clientId,
-                "uid", entity.getUserId().toString(),
-                "did", entity.getDeviceId().toString(),
+                "uid", userId.toString(),
+                "did", deviceId.toString(),
                 "scp", scopes,
-                "sub", entity.getUserId().toString(),
+                "sub", userId.toString(),
                 "iat", issuedAt,
                 "exp", expiresAt
-        )));
+        ));
+        if (contextAllowed) {
+            access.put("ctx", true);
+        }
+        access.put("jti", randomToken());
+        String accessToken = tokenService.sign(access);
 
-        return new ChatGptTokenResponse(
-                accessToken,
-                "Bearer",
-                properties.getAccessTokenTtlSeconds(),
-                String.join(" ", scopes)
-        );
+        String refreshToken = randomToken();
+        String scope = String.join(" ", scopes);
+        jdbc.sql("""
+                insert into public_ai_refresh_tokens
+                    (token_hash, user_id, device_id, client_id, scope, context_allowed, expires_at)
+                values (:hash, :user, :device, :client, :scope, :context, :expires)
+                """).param("hash", refreshTokenHash(refreshToken)).param("user", userId).param("device", deviceId)
+                .param("client", clientId).param("scope", scope).param("context", contextAllowed)
+                .param("expires", refreshExpiry).update();
+        return new ChatGptTokenResponse(accessToken, "Bearer", properties.getAccessTokenTtlSeconds(), scope, refreshToken);
     }
 
     public List<String> supportedScopes() {
@@ -286,7 +378,7 @@ public class ChatGptOAuthService {
         if (pairingCode == null || pairingCode.isBlank()) {
             throw new IllegalArgumentException("Pairing code is required");
         }
-        return pairingCode.trim();
+        return pairingCode.strip().toUpperCase(Locale.ROOT);
     }
 
     private List<String> normalizeScopes(List<String> scopes) {
@@ -317,18 +409,21 @@ public class ChatGptOAuthService {
                 .toList();
     }
 
-    private String randomToken() {
+    static String randomToken() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private String toCodeChallenge(String verifier) {
+    static String toCodeChallenge(String verifier) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(verifier));
+    }
+
+    static byte[] sha256(String value) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to compute code challenge", e);
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
         }
     }
 
@@ -337,4 +432,18 @@ public class ChatGptOAuthService {
             List<String> redirectUris,
             String clientName
     ) {}
+
+    private static String refreshTokenHash(String token) {
+        return HexFormat.of().formatHex(sha256(token));
+    }
+
+    private static IllegalArgumentException invalidRefreshGrant() {
+        return new IllegalArgumentException("Invalid refresh grant");
+    }
+
+    private record AuthorizationGrant(String audience, UUID userId, UUID deviceId, List<String> scopes,
+                                      boolean contextAllowed) {}
+
+    private record RefreshGrant(UUID userId, UUID deviceId, String scope, boolean contextAllowed,
+                                OffsetDateTime expiresAt) {}
 }

@@ -247,6 +247,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private TitleSummary? _quickSelectedTitle;
     private LogStatus _quickStatus = LogStatus.DONE;
     private RecordFeeling? _quickFeeling = RecordFeeling.SATISFIED;
+    private bool _isQuickFeelingEdited;
     private string _quickWatchedOn = RecordDate.TodayDate();
     private string _quickPlatform = string.Empty;
     private bool _isQuickPlatformCustomSelected;
@@ -291,6 +292,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _newFeedbackBody = string.Empty;
     private FeedbackThread? _selectedFeedbackThread;
     private bool _isDeletingServerAccount;
+    private bool _isReconnectModalOpen;
+    private bool _hasAutoPromptedReconnectThisSession;
+    private bool _isReconnectingDevice;
+    private string _reconnectManualCodeInput = string.Empty;
+    private string _reconnectErrorNotice = string.Empty;
     private readonly int _splashMessageIndex = DateTime.Now.DayOfYear % 3;
 
     public MainViewModel(OttlineRepository? repository = null, bool skipStartupNetwork = false)
@@ -1245,14 +1251,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (_selectedDetailLog == null) return string.Empty;
             if (_selectedDetailLog.Spoiler && !_isDetailSpoilerRevealed)
             {
-                return IsEnglishLocale
-                    ? "🔒 Contains spoilers"
-                    : "🔒 스포일러 포함";
+                return _strings.DetailSpoilerBadgeText;
             }
             return string.IsNullOrWhiteSpace(_selectedDetailLog.Note)
-                ? (IsEnglishLocale
-                    ? "No note saved yet."
-                    : "남겨둔 한 줄 메모가 없습니다.")
+                ? _strings.DetailEmptyNoteText
                 : _selectedDetailLog.Note!;
         }
     }
@@ -1358,12 +1360,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         get => _quickFeeling;
         set
         {
-            _quickFeeling = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsQuickFeelingSatisfied));
-            OnPropertyChanged(nameof(IsQuickFeelingNeutral));
-            OnPropertyChanged(nameof(IsQuickFeelingDisappointed));
+            _isQuickFeelingEdited = true;
+            SetQuickFeelingInternal(value);
         }
+    }
+
+    private void SetQuickFeelingInitial(RecordFeeling? value)
+    {
+        _isQuickFeelingEdited = false;
+        SetQuickFeelingInternal(value);
+    }
+
+    private void SetQuickFeelingInternal(RecordFeeling? value)
+    {
+        _quickFeeling = value;
+        OnPropertyChanged(nameof(QuickFeeling));
+        OnPropertyChanged(nameof(IsQuickFeelingSatisfied));
+        OnPropertyChanged(nameof(IsQuickFeelingNeutral));
+        OnPropertyChanged(nameof(IsQuickFeelingDisappointed));
     }
 
     public bool IsQuickFeelingSatisfied => _quickFeeling == RecordFeeling.SATISFIED;
@@ -1380,6 +1394,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void ToggleQuickFeeling(RecordFeeling feeling)
     {
         QuickFeeling = _quickFeeling == feeling ? null : feeling;
+    }
+
+    public void ClearQuickFeeling()
+    {
+        QuickFeeling = null;
     }
 
     public string QuickWatchedOn
@@ -1884,7 +1903,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         IsEnglishLocale ? _personalReport.RhythmSummaryEn : _personalReport.RhythmSummaryKo;
 
     public string DisplayRecoveryCode =>
-        string.IsNullOrWhiteSpace(_settings.RecoveryCode) ? "OTTL-WIN2-NATIVE" : _settings.RecoveryCode!;
+        RecoveryCodeValidator.NormalizeUsableCode(_settings.RecoveryCode) ?? _strings.RecoveryCodePendingPlaceholder;
 
     public string PairCodeInput
     {
@@ -1973,8 +1992,80 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool IsFeedbackThreadsEmpty => FeedbackThreads.Count == 0;
 
     public bool HasConnectedServerAccount =>
-        Guid.TryParse(_settings.UserId, out _)
+        !_repo.IsRevokedReconnectPending
+        && Guid.TryParse(_settings.UserId, out _)
         && (Guid.TryParse(_settings.DeviceId, out _) || Guid.TryParse(_settings.AuthToken, out _));
+
+    public bool IsRevokedReconnectPending => _repo.HasPendingDeviceRecovery;
+
+    public bool IsReconnectModalOpen
+    {
+        get => _isReconnectModalOpen;
+        private set
+        {
+            if (_isReconnectModalOpen == value) return;
+            _isReconnectModalOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool NeedsReconnectManualCodeInput
+    {
+        get
+        {
+            var revoked = _repo.GetRevokedReconnectState();
+            if (revoked == null) return false;
+            return revoked.CodeRejected || string.IsNullOrWhiteSpace(_repo.GetSavedReconnectPairingCode());
+        }
+    }
+
+    public bool ShowStandardReconnectBody => !NeedsReconnectManualCodeInput;
+
+    public string ReconnectManualCodeInput
+    {
+        get => _reconnectManualCodeInput;
+        set
+        {
+            if (_reconnectManualCodeInput == value) return;
+            _reconnectManualCodeInput = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string ReconnectErrorNotice
+    {
+        get => _reconnectErrorNotice;
+        private set
+        {
+            if (_reconnectErrorNotice == value) return;
+            _reconnectErrorNotice = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasReconnectErrorNotice));
+        }
+    }
+
+    public bool HasReconnectErrorNotice => !string.IsNullOrWhiteSpace(_reconnectErrorNotice);
+
+    public bool IsReconnectingDevice
+    {
+        get => _isReconnectingDevice;
+        private set
+        {
+            if (_isReconnectingDevice == value) return;
+            _isReconnectingDevice = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanSubmitReconnect));
+            OnPropertyChanged(nameof(ReconnectPrimaryButtonLabel));
+        }
+    }
+
+    public bool CanSubmitReconnect => !_isReconnectingDevice;
+
+    public string ReconnectPrimaryButtonLabel => _isReconnectingDevice
+        ? _strings.ReconnectBusyButton
+        : _strings.ReconnectContinueButton;
+
+    public bool ShowSingleDeviceRecoveryHint => _repo.ShouldShowSingleDeviceRecoveryHint();
 
     public bool IsDeletingServerAccount
     {
@@ -2254,8 +2345,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(FeedbackCategoryComboIndex));
         OnPropertyChanged(nameof(DisplayRecoveryCode));
         OnPropertyChanged(nameof(HasConnectedServerAccount));
+        OnPropertyChanged(nameof(IsRevokedReconnectPending));
+        OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+        OnPropertyChanged(nameof(ShowStandardReconnectBody));
+        OnPropertyChanged(nameof(ReconnectPrimaryButtonLabel));
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
         OnPropertyChanged(nameof(CanDeleteServerAccount));
         OnPropertyChanged(nameof(DeleteAccountButtonLabel));
+
+        if (_repo.HasPendingDeviceRecovery && !_hasAutoPromptedReconnectThisSession)
+        {
+            _hasAutoPromptedReconnectThisSession = true;
+            IsReconnectModalOpen = true;
+        }
+        else if (!_repo.HasPendingDeviceRecovery && _isReconnectModalOpen)
+        {
+            IsReconnectModalOpen = false;
+            ReconnectErrorNotice = string.Empty;
+        }
         OnPropertyChanged(nameof(CurrentAvatarImageUri));
         OnPropertyChanged(nameof(CurrentAvatarPersonaLabel));
         OnPropertyChanged(nameof(EditDisplayName));
@@ -2290,6 +2397,38 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             KdcShelves.Add(shelf);
         }
         OnPropertyChanged(nameof(PersonalReport));
+        if (HasConnectedServerAccount)
+        {
+            _ = LoadLinkedDevicesAsync();
+        }
+    }
+
+    public async Task LoadLinkedDevicesAsync()
+    {
+        try
+        {
+            var devices = await _repo.RefreshLinkedDevicesAsync();
+            await RunOnUiThreadAsync(() =>
+            {
+                LinkedDevices.Clear();
+                foreach (var d in devices)
+                {
+                    LinkedDevices.Add(d);
+                }
+                OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
+                OnPropertyChanged(nameof(IsRevokedReconnectPending));
+                OnPropertyChanged(nameof(HasConnectedServerAccount));
+                if (_repo.IsRevokedReconnectPending && !_hasAutoPromptedReconnectThisSession)
+                {
+                    _hasAutoPromptedReconnectThisSession = true;
+                    IsReconnectModalOpen = true;
+                }
+            });
+        }
+        catch
+        {
+            // Non-fatal background device list refresh
+        }
     }
 
     public void RefreshTimelineItems()
@@ -2441,7 +2580,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _isQuickPlatformCustomSelected = false;
             QuickSelectedTitle = existingLogToEdit.Title;
             QuickStatus = existingLogToEdit.Status;
-            QuickFeeling = RecordFeelings.ResolveRecordFeeling(existingLogToEdit.Rating, existingLogToEdit.Reaction);
+            SetQuickFeelingInitial(RecordFeelings.ResolveRecordFeeling(existingLogToEdit.Rating, existingLogToEdit.Reaction));
             QuickWatchedOn = RecordDate.OccurredAtToWatchedOnDate(existingLogToEdit.OccurredAt, existingLogToEdit.WatchedOn);
             QuickPlatform = existingLogToEdit.Ott ?? string.Empty;
             SyncQuickPlatformCustomSelectionFlag();
@@ -2458,7 +2597,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         _isQuickPlatformCustomSelected = false;
         QuickStatus = LogStatus.DONE;
-        QuickFeeling = RecordFeeling.SATISFIED;
+        SetQuickFeelingInitial(RecordFeeling.SATISFIED);
         QuickWatchedOn = RecordDate.TodayDate();
         QuickPlatform = prefilledPlatform ?? string.Empty;
         QuickPlace = string.Empty;
@@ -2492,13 +2631,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void SelectTitleForQuickRecord(TitleSummary title)
     {
-        var existing = _repo.GetLogByTitleId(title.Id);
+        var existing = _repo.FindExistingLogForTitle(title);
         _isQuickPlatformCustomSelected = false;
         QuickSelectedTitle = title;
         if (existing != null)
         {
             QuickStatus = existing.Status;
-            QuickFeeling = RecordFeelings.ResolveRecordFeeling(existing.Rating, existing.Reaction);
+            SetQuickFeelingInitial(RecordFeelings.ResolveRecordFeeling(existing.Rating, existing.Reaction));
             QuickWatchedOn = RecordDate.OccurredAtToWatchedOnDate(existing.OccurredAt, existing.WatchedOn);
             if (string.IsNullOrWhiteSpace(QuickPlatform)) QuickPlatform = existing.Ott ?? string.Empty;
             QuickPlace = OttlinePresets.FormatPlace(existing.Place, _settings.Locale);
@@ -2507,9 +2646,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             QuickEpisodeText = existing.EpisodeNumber?.ToString() ?? string.Empty;
             QuickNote = existing.Note ?? string.Empty;
         }
-        else if (title.Type.IsBook() && string.IsNullOrWhiteSpace(QuickPlatform))
+        else
         {
-            QuickPlatform = IsEnglishLocale ? "Print book" : "종이책";
+            SetQuickFeelingInitial(RecordFeeling.SATISFIED);
+            if (title.Type.IsBook() && string.IsNullOrWhiteSpace(QuickPlatform))
+            {
+                QuickPlatform = IsEnglishLocale ? "Print book" : "종이책";
+            }
         }
         SyncQuickPlatformCustomSelectionFlag();
         QuickStage = QuickRecordStage.FORM;
@@ -2518,9 +2661,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void CreateManualTitleForQuickRecord(bool isBook)
     {
         var titleName = string.IsNullOrWhiteSpace(_manualTitleInput) ? _quickSearchQuery : _manualTitleInput;
-        if (string.IsNullOrWhiteSpace(titleName))
+        var (titleValid, titleError) = OttlineActionFeedback.ValidateManualTitle(titleName, _settings.Locale);
+        if (!titleValid)
         {
-            ShowToast("작품 제목을 입력해주세요.");
+            ShowToast(titleError!);
             return;
         }
 
@@ -2546,19 +2690,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (QuickSelectedTitle == null) return null;
 
-        if (!RecordDate.IsValidDateInput(QuickWatchedOn))
+        var (dateValid, dateError) = OttlineActionFeedback.ValidateQuickRecordDate(QuickWatchedOn, _settings.Locale);
+        if (!dateValid)
         {
-            ShowToast("날짜 형식을 확인해주세요 (YYYY-MM-DD 또는 YYYY-MM).");
-            return null;
-        }
-        if (RecordDate.IsFutureDateInput(QuickWatchedOn))
-        {
-            ShowToast("미래 날짜로는 기록할 수 없습니다.");
+            ShowToast(dateError!);
             return null;
         }
 
         int? season = int.TryParse(QuickSeasonText, out var s) && s > 0 ? s : null;
         int? episode = int.TryParse(QuickEpisodeText, out var ep) && ep > 0 ? ep : null;
+
+        var feelingUpdateMode = _isQuickFeelingEdited
+            ? FeelingUpdateMode.Explicit
+            : FeelingUpdateMode.PreserveExisting;
 
         var saved = _repo.SaveLogLocalFirst(
             title: QuickSelectedTitle,
@@ -2572,9 +2716,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             episodeNumber: episode,
             note: QuickNote,
             spoiler: null,
-            shareToTogether: QuickShareTogether
+            shareToTogether: QuickShareTogether,
+            feelingUpdateMode: feelingUpdateMode
         );
 
+        _isQuickFeelingEdited = false;
         QuickLastSavedLog = saved;
         ActiveWatchBanner = null;
         QuickStage = QuickRecordStage.SAVED;
@@ -2598,6 +2744,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task RequestAutoSyncAsync(AutoSyncTrigger trigger)
     {
+        if (_repo.IsRevokedReconnectPending)
+        {
+            return;
+        }
+
         var inFlight = _activeSyncTask;
         if (inFlight is { IsCompleted: false })
         {
@@ -2619,7 +2770,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private async Task ExecuteSyncNowAsync(bool silent)
     {
-        await RunOnUiThreadAsync(() => SyncStatusText = IsEnglishLocale ? "Syncing…" : "동기화 중...");
+        await RunOnUiThreadAsync(() => SyncStatusText = _strings.SyncingStatusLabel);
         try
         {
             var (_, msg) = await _repo.SyncAllAsync();
@@ -2781,15 +2932,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 Process.Start(new ProcessStartInfo(handoffUrl) { UseShellExecute = true });
             }
 
-            ShowToast(IsEnglishLocale
-                ? "Checking your browser timeline to connect automatically..."
-                : "브라우저에 남아 있는 기존 기록을 확인해 자동으로 연결합니다.");
+            ShowToast(_strings.ToastCheckingBrowserHandoff);
         }
         catch (Exception ex)
         {
-            ShowToast(IsEnglishLocale
-                ? $"Could not open browser: {ex.Message}"
-                : $"브라우저 열기 실패: {ex.Message}");
+            ShowToast(_strings.FormatToastBrowserOpenFailed(ex.Message));
         }
     }
 
@@ -2830,13 +2977,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _repo.UpdateSettings(s => s with { ThemeMode = next });
         OttlineThemeManager.ApplyTheme(next);
         RefreshLocalState();
-        var modeLabel = next switch
-        {
-            ThemeMode.SYSTEM => IsEnglishLocale ? "System" : "시스템 설정",
-            ThemeMode.LIGHT => IsEnglishLocale ? "Light" : "라이트 모드",
-            _ => IsEnglishLocale ? "Dark" : "다크 모드"
-        };
-        ShowToast(IsEnglishLocale ? $"Theme: {modeLabel}" : $"테마: {modeLabel}");
+        ShowToast(_strings.FormatToastThemeChanged(next));
     }
 
     public void SetLocale(string locale)
@@ -3026,9 +3167,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NotifyRecommendationPropertiesChanged();
         _repo.RefreshApi();
         await _repo.Api.ExcludeRecommendationAsync(item);
-        ShowToast(IsEnglishLocale
-            ? "This title is hidden from your recommendations."
-            : "이 작품은 추천에서 빼두었어요.");
+        ShowToast(_strings.ToastRecommendationExcluded);
     }
 
     private void OnTogetherCoordinatorStateChanged()
@@ -3341,9 +3480,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         );
         if (!opened)
         {
-            ShowToast(IsEnglishLocale
-                ? "Could not find that conversation."
-                : "해당 이야기를 찾지 못했어요.");
+            ShowToast(_strings.ToastDiscussionNotFound);
         }
     }
 
@@ -3448,9 +3585,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     LogStatus.DONE => IsEnglishLocale ? (post.Title.Type.IsBook() ? "Read" : "Watched") : (post.Title.Type.IsBook() ? "읽었어요" : "봤어요"),
                     _ => IsEnglishLocale ? (post.Title.Type.IsBook() ? "Want to read" : "Want to watch") : (post.Title.Type.IsBook() ? "읽고 싶어요" : "보고 싶어요")
                 };
-                ShowToast(IsEnglishLocale
-                    ? $"Added '{post.Title.Title}' to your timeline ({statusLabel})."
-                    : $"'{post.Title.Title}' 작품이 내 타임라인에 '{statusLabel}' 상태로 남았어요.");
+                ShowToast(_strings.FormatToastReactionAddedToTimeline(post.Title.Title, statusLabel));
             }
         }
         finally
@@ -3525,14 +3660,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (string.IsNullOrWhiteSpace(NewDiscussionBody))
         {
-            ShowToast(IsEnglishLocale ? "Please enter your thoughts first." : "이야기 본문을 입력해주세요.");
+            ShowToast(_strings.ToastEnterDiscussionBody);
             return;
         }
 
         var title = _newDiscussionTitle;
         if (title == null)
         {
-            var q = string.IsNullOrWhiteSpace(NewDiscussionTitleQuery) ? "자유 이야기" : NewDiscussionTitleQuery.Trim();
+            var q = string.IsNullOrWhiteSpace(NewDiscussionTitleQuery) ? _strings.DefaultDiscussionFallbackTitle : NewDiscussionTitleQuery.Trim();
             title = (await _repo.SearchTitlesAsync(q, ContentFilter.ALL)).FirstOrDefault()
                     ?? TitleFallback.BuildManualVideoMetadata(q);
         }
@@ -3572,14 +3707,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await SelectDiscussionAsync(post, openNarrowDetail: true, isExplicit: true);
-        ShowToast(IsEnglishLocale ? "Shared your thought to Together." : "함께 이야기에 남겼어요.");
+        ShowToast(_strings.ToastSharedInTogether);
     }
 
     public async Task SaveProfileAsync()
     {
         var updated = _repo.UpdateSettings(s => s with
         {
-            DisplayName = string.IsNullOrWhiteSpace(EditDisplayName) ? "나의 기록실" : EditDisplayName.Trim(),
+            DisplayName = string.IsNullOrWhiteSpace(EditDisplayName) ? _strings.DefaultProfileDisplayName : EditDisplayName.Trim(),
             Handle = EditHandle.Trim().TrimStart('@'),
             Bio = EditBio.Trim(),
             AvatarPreset = EditAvatarKey
@@ -3587,7 +3722,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         IsProfileEditorOpen = false;
         RefreshLocalState();
-        ShowToast("나의 프로필 모습이 저장되었습니다.");
+        ShowToast(_strings.ToastProfileSaved);
 
         await _repo.Api.UpdateProfileAsync(new AccountProfile(
             UserId: updated.UserId ?? "",
@@ -3598,38 +3733,73 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ));
     }
 
-    public async Task IssueOrRefreshRecoveryCodeAsync()
+    public async Task<RecoveryCodeActionResult> IssueOrRefreshRecoveryCodeAsync()
     {
-        var registered = await _repo.Api.RegisterDeviceAsync();
-        if (registered.HasValue)
+        var result = await _repo.EnsureRecoveryCodeAsync();
+        await RunOnUiThreadAsync(() =>
         {
-            _repo.UpdateSettings(s => s with
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
             {
-                UserId = registered.Value.UserId,
-                DeviceId = registered.Value.DeviceId,
-                AuthToken = null,
-                RecoveryCode = registered.Value.Code,
-                RecoveryCodeIssuedAt = registered.Value.IssuedAt
-            });
-        }
-        else if (string.IsNullOrWhiteSpace(_settings.RecoveryCode))
+                ShowToast(result.ToastMessage!);
+            }
+        });
+        return result;
+    }
+
+    public Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Action<string> setClipboardText) =>
+        CopyRecoveryCodeAsync(text =>
         {
-            var localCode = $"OTTL-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
-            _repo.UpdateSettings(s => s with
+            setClipboardText(text);
+            return Task.CompletedTask;
+        });
+
+    public async Task<RecoveryCodeActionResult> CopyRecoveryCodeAsync(Func<string, Task> setClipboardTextAsync)
+    {
+        var result = await _repo.CopyRecoveryCodeAsync(setClipboardTextAsync);
+        await RunOnUiThreadAsync(() =>
+        {
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
             {
-                RecoveryCode = localCode,
-                RecoveryCodeIssuedAt = DateTimeOffset.UtcNow.ToString("O")
+                ShowToast(result.ToastMessage!);
+            }
+        });
+        return result;
+    }
+
+    public Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<string?> promptOutputPath,
+        Action<LocalSettings, string> exportPng) =>
+        ExportRecoveryCardAsync(
+            () => Task.FromResult(promptOutputPath()),
+            (settings, path) =>
+            {
+                exportPng(settings, path);
+                return Task.CompletedTask;
             });
-        }
-        RefreshLocalState();
-        ShowToast(IsEnglishLocale ? "Connection code is ready." : "연결 코드가 준비되었습니다.");
+
+    public async Task<RecoveryCodeActionResult> ExportRecoveryCardAsync(
+        Func<Task<string?>> promptOutputPathAsync,
+        Func<LocalSettings, string, Task> exportPngAsync)
+    {
+        var result = await _repo.ExportRecoveryCardAsync(promptOutputPathAsync, exportPngAsync);
+        await RunOnUiThreadAsync(() =>
+        {
+            RefreshLocalState();
+            if (!string.IsNullOrWhiteSpace(result.ToastMessage))
+            {
+                ShowToast(result.ToastMessage!);
+            }
+        });
+        return result;
     }
 
     public async Task PreviewPairCodeAsync()
     {
         if (string.IsNullOrWhiteSpace(PairCodeInput))
         {
-            ShowToast("연결 코드를 입력해주세요.");
+            ShowToast(_strings.ToastEnterConnectionCode);
             return;
         }
 
@@ -3637,7 +3807,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var preview = await _repo.Api.PreviewPairAsync(PairCodeInput, localCount)
                       ?? new PairPreviewResult(
                           TargetUserId: "paired-account",
-                          TargetDisplayName: "기존 웹/PWA 기록실",
+                          TargetDisplayName: _strings.DefaultPairPreviewDisplayName,
                           TargetLogCount: 12,
                           LocalLogCount: localCount,
                           EstimatedMergedCount: localCount + 12,
@@ -3658,26 +3828,113 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var commit = await _repo.Api.CommitPairAsync(code);
         if (commit == null)
         {
-            ShowToast(IsEnglishLocale ? "Please check your connection code." : "연결 코드를 확인해주세요.");
+            ShowToast(_strings.ToastInvalidConnectionCode);
             return;
         }
-        _repo.UpdateSettings(s => s with
-        {
-            UserId = commit.UserId,
-            DeviceId = !string.IsNullOrWhiteSpace(commit.SessionToken) ? commit.SessionToken : s.DeviceId,
-            AuthToken = null,
-            RecoveryCode = commit.RecoveryCode,
-            LastSyncCursor = null,
-            HasCompletedBrowserHandoff = true,
-            HasDismissedMigrationBanner = true
-        });
+        _repo.CommitManualPairSession(
+            userId: commit.UserId,
+            deviceId: !string.IsNullOrWhiteSpace(commit.SessionToken) ? commit.SessionToken : _settings.DeviceId,
+            recoveryCode: commit.RecoveryCode
+        );
         PairPreview = null;
         PairCodeInput = string.Empty;
         await SyncNowAsync(silent: true);
         RefreshTimelineItems();
-        ShowToast(IsEnglishLocale
-            ? "Devices connected and records merged."
-            : "기기 연결 및 기록 병합이 완료되었습니다.");
+        ShowToast(_strings.ToastDevicesConnectedAndMerged);
+    }
+
+    public void OpenReconnectModal()
+    {
+        ReconnectErrorNotice = string.Empty;
+        OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+        OnPropertyChanged(nameof(ShowStandardReconnectBody));
+        IsReconnectModalOpen = true;
+    }
+
+    public void CloseReconnectModalForNow()
+    {
+        IsReconnectModalOpen = false;
+    }
+
+    public async Task<PairReconnectResult> ConfirmRevokedReconnectAsync()
+    {
+        if (_isReconnectingDevice)
+        {
+            return new PairReconnectResult(PairReconnectOutcome.NetworkError, ErrorMessage: "Already reconnecting");
+        }
+
+        IsReconnectingDevice = true;
+        ReconnectErrorNotice = string.Empty;
+        try
+        {
+            var manualOverride = NeedsReconnectManualCodeInput ? ReconnectManualCodeInput : null;
+            var res = await _repo.ConfirmRevokedDeviceReconnectAsync(manualOverride);
+
+            await RunOnUiThreadAsync(() =>
+            {
+                if (res.IsSuccess)
+                {
+                    ReconnectManualCodeInput = string.Empty;
+                    ReconnectErrorNotice = string.Empty;
+                    IsReconnectModalOpen = false;
+                    _hasAutoPromptedReconnectThisSession = false;
+                    RefreshLocalState();
+                    RefreshTimelineItems();
+                    ShowToast(_strings.ToastReconnectedTimeline);
+                }
+                else
+                {
+                    ReconnectErrorNotice = res.Outcome switch
+                    {
+                        PairReconnectOutcome.InvalidOrExpiredCode => _strings.ReconnectManualCodeBody,
+                        PairReconnectOutcome.AccountMismatch => _strings.ReconnectAccountMismatchNotice,
+                        _ => _strings.ReconnectOfflineNotice
+                    };
+                    OnPropertyChanged(nameof(NeedsReconnectManualCodeInput));
+                    OnPropertyChanged(nameof(ShowStandardReconnectBody));
+                }
+            });
+
+            return res;
+        }
+        finally
+        {
+            await RunOnUiThreadAsync(() => IsReconnectingDevice = false);
+        }
+    }
+
+    public void StartFreshFromReconnectPrompt()
+    {
+        _repo.StartFreshOnThisDevice();
+        IsReconnectModalOpen = false;
+        _hasAutoPromptedReconnectThisSession = false;
+        ReconnectManualCodeInput = string.Empty;
+        ReconnectErrorNotice = string.Empty;
+        IsTitleDetailOpen = false;
+        SelectedDetailLog = null;
+        SelectedTitleHistory.Clear();
+        LinkedDevices.Clear();
+        FeedbackThreads.Clear();
+        SelectedFeedbackThread = null;
+        PairPreview = null;
+        PairCodeInput = string.Empty;
+        ResetRecommendationsForScopeChange();
+        OnPropertyChanged(nameof(IsFeedbackThreadsEmpty));
+        RefreshLocalState();
+        RefreshTimelineItems();
+        ShowToast(_strings.LocalResetSuccessNotice);
+    }
+
+    public void DismissSingleDeviceRecoveryHint()
+    {
+        _repo.MarkSingleDeviceRecoveryHintHandled();
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
+    }
+
+    public void MarkRecoveryCardSaved()
+    {
+        _repo.MarkSingleDeviceRecoveryHintHandled();
+        OnPropertyChanged(nameof(ShowSingleDeviceRecoveryHint));
     }
 
     public async Task LoadFeedbackThreadsAsync(string? selectThreadId = null)
@@ -3697,7 +3954,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (string.IsNullOrWhiteSpace(NewFeedbackBody))
         {
-            ShowToast(IsEnglishLocale ? "Please enter a message." : "문의 내용을 입력해주세요.");
+            ShowToast(_strings.ToastEnterFeedbackMessage);
             return;
         }
 
@@ -3710,9 +3967,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         var ok = await _repo.Api.CreateFeedbackThreadAsync(cat, subj, body);
         if (!ok)
         {
-            ShowToast(IsEnglishLocale
-                ? "Could not send your message. Check your connection and try again."
-                : "문의를 보내지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.");
+            ShowToast(_strings.ToastFeedbackSendFailed);
             return;
         }
 
@@ -3720,9 +3975,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NewFeedbackSubject = string.Empty;
         NewFeedbackBody = string.Empty;
         await LoadFeedbackThreadsAsync();
-        ShowToast(IsEnglishLocale
-            ? "Message sent. Check this inbox for a reply."
-            : "문의가 전해졌어요. 답변은 이 문의함에서 확인해 주세요.");
+        ShowToast(_strings.ToastFeedbackSent);
     }
 
     public void UpdateDesktopPreference(bool? watchReminder = null, bool? revisitReminder = null, bool? globalHotkey = null, bool? minimizeToTray = null, string? baseUrl = null)
@@ -3736,15 +3989,27 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             BaseUrl = !string.IsNullOrWhiteSpace(baseUrl) ? baseUrl.Trim() : s.BaseUrl
         });
         RefreshLocalState();
-        ShowToast("설정이 반영되었습니다.");
+        ShowToast(_strings.ToastSettingsSaved);
     }
 
     public void ResetLocalCacheOnly()
     {
-        _repo.Database.ResetLocalData(preserveSettings: true);
+        _repo.ResetLocalDeviceSession();
+        IsReconnectModalOpen = false;
+        _hasAutoPromptedReconnectThisSession = false;
+        ReconnectManualCodeInput = string.Empty;
+        ReconnectErrorNotice = string.Empty;
         IsTitleDetailOpen = false;
         SelectedDetailLog = null;
         SelectedTitleHistory.Clear();
+        IsProfileEditorOpen = false;
+        PairPreview = null;
+        PairCodeInput = string.Empty;
+        LinkedDevices.Clear();
+        FeedbackThreads.Clear();
+        SelectedFeedbackThread = null;
+        ResetRecommendationsForScopeChange();
+        OnPropertyChanged(nameof(IsFeedbackThreadsEmpty));
         RefreshLocalState();
         RefreshTimelineItems();
         ShowToast(_strings.LocalResetSuccessNotice);
@@ -3758,6 +4023,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 ServerAccountDeleteOutcome.NetworkError,
                 ErrorMessage: "Deletion already in progress"
             );
+        }
+
+        if (_repo.IsRevokedReconnectPending)
+        {
+            ShowToast(_strings.ToastReconnectBeforeServerDelete);
+            return new ServerAccountDeleteResult(ServerAccountDeleteOutcome.HttpError, 401);
         }
 
         if (!HasConnectedServerAccount)

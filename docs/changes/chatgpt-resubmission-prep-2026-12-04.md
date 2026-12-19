@@ -1,10 +1,10 @@
 # ChatGPT 앱 주말 재심사 준비(12월 5~6일) · 현행 OpenAI 요건 대조, 합성 데모 데이터, 한·영 검증 시나리오
 
-> 작성·갱신일: 2026-12-05 (KST) · 담당 역할: **ChatGPT 앱 담당** ([ChatGPT #227](https://github.com/chawon/ott/issues/227))
+> 작성·갱신일: 2026-12-19 (KST) · 담당 역할: **ChatGPT 앱 담당** ([ChatGPT #227](https://github.com/chawon/ott/issues/227))
 >
 > **접수 목표일**: **2026년 12월 5일(토) 준비 완료 즉시 접수 ~ 늦어도 12월 6일(일, KST)** ([주말 마일스톤 #2](https://github.com/chawon/ott/milestone/2))
 >
-> 12월 5일 22:41 KST에 Web `bf35c34`와 API `6c174df`로 접수했다. OpenAI 심사 상태는 `Submitted / In review`, 디렉터리 상태는 `Not published`다. [접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)
+> 12월 5일 22:41 KST에 Web `bf35c34`와 API `6c174df`로 접수했고, **12월 19일 15:43 KST에 버전 `1.0.3` OpenAI 심사 승인 및 [디렉터리 공식 게시](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)를 확인했다.** [접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128) · [공개 확인](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)
 >
 > 기준 문서: [외부 AI 채팅 타임라인 연결 변경안](ai-chat-timeline-connection-2026-12-04.md) · [후속 채널 개편 방향](v2-channel-strategy.md#chatgpt-앱) · [공통 계약](../product-contracts.md#chatgpt-app) · [DESIGN.md](../../DESIGN.md) · [UX 문구](../../wiki/pages/processes/ux-copy.md)
 >
@@ -332,4 +332,4 @@ DB 원장에 저장해 둔 `합성 메모·장소·상황` 열은 **12월 5~6일
 - [x] **12/5(토) 포털 `MCPs` 인증·스캔 및 OAuth 팝업 복귀 핫픽스 운영 반영**: OpenAI 포털 `MCPs`에서 `Authentication: Authorized`, `Domain verification: Domain verified`, `timeline.list_recent_logs` 읽기 전용 스키마(`{limit, ott, sort, status, type}`, `additionalProperties: false`, 위젯 CSP 표지 출처 6종) 확인(`2026-12-05 18:15 KST`). 함께 확인된 포털 복귀 `CSP form-action` 및 코드 대문자 정규화 핫픽스([PR #239](https://github.com/chawon/ott/pull/239))도 Web [`bf35c34f433102ddc0f5fc7c783cfbba706cc366`](https://github.com/chawon/ott/commit/bf35c34f433102ddc0f5fc7c783cfbba706cc366)으로 운영 반영 완료([#223 인수](https://github.com/chawon/ott/issues/223#issuecomment-7437115633), `2026-12-05 20:20 KST`)
 - [x] **12/5(토) 또는 늦어도 12/6(일) 접수**: `2026-12-05 22:41 KST`에 Web [`bf35c34f433102ddc0f5fc7c783cfbba706cc366`](https://github.com/chawon/ott/commit/bf35c34f433102ddc0f5fc7c783cfbba706cc366) · API [`6c174dfa6334c2799b8d563d01796e46e48aa8ea`](https://github.com/chawon/ott/commit/6c174dfa6334c2799b8d563d01796e46e48aa8ea) 기준으로 실제 `chatgpt.com` 대화 캡처·시연 영상 일부 공개 링크(`Video walkthrough URL`)·v2 `Release notes`·포털 `Metadata > About`(`"감상 메모"` 제거)·비공개 리뷰 로그인·긍정/부정 테스트 사례 등록 및 최종 제출 완료 (`Submitted / In review` · 디렉터리 `Not published`)
 - [x] **12/6(일) KST 마감 기록**: 접수한 Web·API 전체 SHA, 접수 시각(`2026-12-05 22:41 KST`), 제출 상태(`Submitted / In review`)와 미게시 상태(`Not published`)를 [#227 접수 기록](https://github.com/chawon/ott/issues/227#issuecomment-7438995128)에 남기고 본부([#223](https://github.com/chawon/ott/issues/223))·[플랫폼 현황](../platforms.md)에 연결 완료
-- [ ] **승인 후 후속**: 승인일·실제 디렉터리 게시일·공개 주소를 각각 기록하고 본부([#223](https://github.com/chawon/ott/issues/223))와 마케팅 담당([#226](https://github.com/chawon/ott/issues/226))에 전달
+- [x] **승인 후 후속**: `2026-12-19 15:43 KST`에 버전 **`1.0.3`** OpenAI 심사 승인 및 [ChatGPT 디렉터리 공식 게시](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)를 확인해 [#227 공개 확인](https://github.com/chawon/ott/issues/227#issuecomment-7862574795)에 기록하고 본부([#223](https://github.com/chawon/ott/issues/223))·마케팅 담당([#226](https://github.com/chawon/ott/issues/226))·후속([#244](https://github.com/chawon/ott/issues/244))에 전달 완료

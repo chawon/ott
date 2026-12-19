@@ -51,6 +51,10 @@ export default async function ChatGptPage() {
             <p className="text-sm leading-relaxed text-muted-foreground">{copy.cards.connectBody}</p>
           </div>
           <div className="space-y-1">
+            <h2 className="font-semibold">{copy.cards.firstRecordTitle}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{copy.cards.firstRecordBody}</p>
+          </div>
+          <div className="space-y-1">
             <h2 className="font-semibold">{copy.reviewTitle}</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">{copy.reviewBody}</p>
           </div>

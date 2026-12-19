@@ -91,7 +91,7 @@ class Data4LibraryClientTest {
                     "test-key"
             );
             var restClient = new Data4LibraryConfig().data4LibraryRestClient(properties);
-            var client = new Data4LibraryClient(restClient, properties);
+            var client = new Data4LibraryClient(restClient, restClient, properties);
 
             assertThat(client.fetchKdcCode("9788983921987")).contains("843");
             assertThat(acceptHeader.get()).contains("*/*");

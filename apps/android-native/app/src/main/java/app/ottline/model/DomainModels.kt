@@ -298,10 +298,18 @@ data class UpdateUserProfileRequest(
 )
 
 @Serializable
+enum class RatingChangeIntent {
+    UNCHANGED,
+    SET,
+    CLEAR
+}
+
+@Serializable
 data class SyncLogUpsertPayload(
     val titleId: String,
     val status: LogStatus,
     val rating: Double? = null,
+    val clearRating: Boolean? = null,
     val note: String? = null,
     val ott: String? = null,
     val seasonNumber: Int? = null,
@@ -717,7 +725,34 @@ data class SeasonalRecap(
     val topOccasion: String = "-",
     val doneRatePct: Double = 0.0,
     val noteFillPct: Double = 0.0,
-    val posters: List<SeasonalRecapPoster> = emptyList()
+    val posters: List<SeasonalRecapPoster> = emptyList(),
+    val typeCounts: Map<String, Int>? = null
+)
+
+@Serializable
+data class YearEndShareMoment(
+    val place: String? = null,
+    val occasion: String? = null
+)
+
+@Serializable
+data class YearEndSharePosterItem(
+    val title: String,
+    val titleType: String,
+    val posterUrl: String? = null
+)
+
+@Serializable
+data class YearEndShareCardPayload(
+    val cardType: String = "recap",
+    val recapKind: String = "year-end",
+    val recapKey: String = "2026-YEAR",
+    val theme: String,
+    val format: String = "story",
+    val totalLogs: Int,
+    val typeCounts: Map<String, Int>,
+    val posterItems: List<YearEndSharePosterItem>,
+    val moment: YearEndShareMoment? = null
 )
 
 @Serializable
@@ -766,6 +801,7 @@ data class ShareResolveResponse(
 data class LogDraft(
     val status: LogStatus,
     val rating: Double? = null,
+    val ratingIntent: RatingChangeIntent = if (rating != null) RatingChangeIntent.SET else RatingChangeIntent.UNCHANGED,
     val note: String? = null,
     val ott: String? = null,
     val seasonNumber: Int? = null,

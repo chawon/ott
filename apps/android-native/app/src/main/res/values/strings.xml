@@ -11,7 +11,7 @@
     <string name="shortcut_short_name_3">타임라인</string>
 
     <string name="widget_quick_log_title">ottline 타임라인 · 빠른 기록</string>
-    <string name="widget_quick_log_description">이어보는 작품과 최근 기록을 확인하고 영상·책을 바로 남기는 에디토리얼 위젯입니다.</string>
+    <string name="widget_quick_log_description">이어보는 작품과 최근 기록을 확인하고 영상·책을 바로 남기는 위젯이에요.</string>
     <string name="widget_action_record">빠른 기록</string>
     <string name="widget_action_video">영상</string>
     <string name="widget_action_book">책</string>

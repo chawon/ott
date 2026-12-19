@@ -30,5 +30,18 @@ public interface UserDeviceRepository extends JpaRepository<UserDeviceEntity, UU
             @Param("oauthDevice") boolean oauthDevice
     );
 
+    @Query("""
+            select d from UserDeviceEntity d
+            where d.user.id = :userId
+              and exists (
+                  select 1 from ChatGptAuthorizationCodeEntity c
+                  where c.deviceId = d.id and c.userId = :userId and c.clientId = :clientId
+              )
+            order by d.createdAt desc, d.id desc
+            """)
+    List<UserDeviceEntity> findChatGptDevices(
+            @Param("userId") UUID userId, @Param("clientId") String clientId
+    );
+
     int deleteByUser_Id(UUID userId);
 }

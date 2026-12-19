@@ -316,6 +316,14 @@ class OttlineSyncAndApiTest {
     fun offlinePendingEdit_isNeverOverwrittenByServerPageOrPullRemap() = runBlocking {
         prefs.saveAuth("u-f02", "d-f02", "PAIR-F02")
 
+        // Saving while online would race the server's initial 404 with the pending-state assertions.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = requireNotNull(cm.activeNetwork)
+        val onlineCaps = requireNotNull(cm.getNetworkCapabilities(network))
+        shadowOf(cm).setNetworkCapabilities(network, ShadowNetworkCapabilities.newInstance())
+        assertFalse(repository.isNetworkOnline())
+
         val localTempTitle = Title(
             id = "local-temp-title-999",
             type = TitleType.MOVIE,
@@ -332,8 +340,9 @@ class OttlineSyncAndApiTest {
                 note = "오프라인에서 다듬은 소중한 문장",
                 watchedAt = "2026-11-05T11:00:00+09:00"
             ),
-            awaitSync = false
+            awaitSync = true
         )
+        assertEquals(SyncStatus.OFFLINE, repository.syncState.value.status)
 
         // 1. Paginated server response arrives with older server note & canonical IDs
         val serverTitle = localTempTitle.copy(id = "canon-title-666277")
@@ -414,6 +423,8 @@ class OttlineSyncAndApiTest {
             }
         }
 
+        shadowOf(cm).setNetworkCapabilities(network, onlineCaps)
+        assertTrue(repository.isNetworkOnline())
         val failedSync = repository.syncOutbox()
         assertEquals(SyncStatus.FAILED, failedSync.status)
 

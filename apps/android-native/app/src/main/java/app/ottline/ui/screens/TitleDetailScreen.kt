@@ -162,7 +162,7 @@ fun TitleDetailScreen(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
                 }
                 Text(
-                    text = tr("작품과 기록", "Story & Moment"),
+                    text = tr("작품과 기록", "Story & moment"),
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.ink
                 )
@@ -242,7 +242,7 @@ fun TitleDetailScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
                     }
                     Text(
-                        text = tr("작품과 기록", "Story & Moment"),
+                        text = tr("작품과 기록", "Story & moment"),
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.ink
                     )

@@ -129,7 +129,8 @@ body {
 .approval-header,
 .approval-scope,
 .approval-form,
-.approval-review {
+.approval-review,
+.approval-options {
   display: grid;
   gap: 12px;
   padding: clamp(14px, 4vw, 24px);
@@ -156,6 +157,34 @@ body {
   display: grid;
   gap: 6px;
   padding-inline-start: 18px;
+}
+
+.approval-consent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  width: fit-content;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.approval-consent input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+}
+
+.approval-browser {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.approval-shell [hidden] {
+  display: none;
 }
 
 .approval-form label {
@@ -210,7 +239,16 @@ body {
   padding: 12px 0 0;
 }
 
-.approval-form .approval-error {
+.approval-options > .approval-review {
+  padding: 0;
+}
+
+.approval-options .approval-form > .button,
+.approval-review > .approval-form > .button {
+  justify-self: start;
+}
+
+.approval-shell .approval-error {
   color: var(--ink);
   font-weight: 650;
 }

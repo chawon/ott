@@ -229,7 +229,12 @@ try {
         assert.equal(await page.getByTestId("home-first-record").count(), 0);
         assert.equal(await page.getByTestId("home-record").isVisible(), true);
         assert.match(
-          await empty.getByRole("link").getAttribute("href"),
+          await empty
+            .getByRole("link", {
+              name:
+                locale === "ko" ? "내 타임라인 펼치기" : "Open your timeline",
+            })
+            .getAttribute("href"),
           /\/timeline$/,
         );
         await waitUntil(

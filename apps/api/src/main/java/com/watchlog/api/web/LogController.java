@@ -105,10 +105,13 @@ public class LogController {
 
     @GetMapping("/{id}/history")
     public List<com.watchlog.api.dto.WatchLogHistoryDto> history(
-            @PathVariable java.util.UUID id,
-            @RequestParam(value = "limit", defaultValue = "50") int limit
+            @PathVariable UUID id,
+            @RequestParam(value = "limit", defaultValue = "50") int limit,
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-Device-Id", required = false) UUID deviceId
     ) {
-        return historyService.list(id, limit).stream()
+        authService.requireActiveDevice(userId, deviceId);
+        return historyService.list(id, userId, limit).stream()
                 .map(com.watchlog.api.dto.WatchLogHistoryDto::from)
                 .toList();
     }

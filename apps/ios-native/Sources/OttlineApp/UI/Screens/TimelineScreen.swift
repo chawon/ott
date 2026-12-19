@@ -346,7 +346,7 @@ public struct TimelineScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(hasActiveFilters
                 ? OttlineStrings.tr("조건에 맞는 기록이 없어요.", "No records match these filters.", locale: locale)
-                : OttlineStrings.tr("첫 기록을 남겨보세요. 타임라인이 시작됩니다.", "Leave your first record. Your timeline starts here.", locale: locale)
+                : OttlineStrings.tr("첫 기록을 남겨보세요. 타임라인이 시작돼요.", "Leave your first record. Your timeline starts here.", locale: locale)
             )
             .font(OttlineFont.regular(15))
             .foregroundStyle(palette.mutedInk)
@@ -619,9 +619,9 @@ public struct TimelineScreen: View {
             return OttlineStrings.tr("미래의 타임라인", "Future timeline", locale: locale)
         }
         if !nickname.isEmpty {
-            return OttlineStrings.tr("\(nickname)의 타임라인", "\(nickname)'s Timeline", locale: locale)
+            return OttlineStrings.tr("\(nickname)의 타임라인", "\(nickname)'s timeline", locale: locale)
         }
-        return OttlineStrings.tr("내 타임라인", "My Timeline", locale: locale)
+        return OttlineStrings.tr("내 타임라인", "My timeline", locale: locale)
     }
 
     private func headerSubtitle(personaTitle: String?) -> String {
@@ -640,8 +640,8 @@ public struct TimelineScreen: View {
             )
         }
         return OttlineStrings.tr(
-            "내가 본 것들이 시간 순서로 모여요",
-            "Your records are gathered in chronological order",
+            "보고 읽은 기록이 시간 순서로 모여요",
+            "What you watched and read, in chronological order",
             locale: locale
         )
     }

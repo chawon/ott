@@ -31,7 +31,7 @@ class BookSearchTest {
                         """, MediaType.APPLICATION_JSON));
         var client = new KakaoBookClient(builder.build(), new KakaoProperties(null, "test-key"));
         var google = mock(GoogleBooksClient.class);
-        var controller = new TitleController(null, null, new BookSearchService(client, google, mock(TitleRepository.class)));
+        var controller = new TitleController(null, null, new BookSearchService(client, google, mock(TitleRepository.class)), null);
         assertThat(controller.search("harry", "book", "ko", null, null)).singleElement().satisfies(book -> {
             assertThat(book.provider()).isEqualTo("KAKAO");
             assertThat(book.providerId()).isEqualTo("9788983921987");
@@ -61,7 +61,7 @@ class BookSearchTest {
                         """, MediaType.APPLICATION_JSON));
         var client = new GoogleBooksClient(builder.build(), new GoogleBooksProperties(null, "test-key"));
         var kakao = mock(KakaoBookClient.class);
-        var controller = new TitleController(null, null, new BookSearchService(kakao, client, mock(TitleRepository.class)));
+        var controller = new TitleController(null, null, new BookSearchService(kakao, client, mock(TitleRepository.class)), null);
         assertThat(controller.search("Atomic Habits", "book", "en-US", null, null)).singleElement().satisfies(book -> {
             assertThat(book.provider()).isEqualTo("GOOGLE_BOOKS");
             assertThat(book.providerId()).isEqualTo("volume-1");
@@ -92,7 +92,7 @@ class BookSearchTest {
     private void assertProvider(String language, boolean english) {
         var kakao = mock(KakaoBookClient.class);
         var google = mock(GoogleBooksClient.class);
-        var controller = new TitleController(null, null, new BookSearchService(kakao, google, mock(TitleRepository.class)));
+        var controller = new TitleController(null, null, new BookSearchService(kakao, google, mock(TitleRepository.class)), null);
         assertThat(controller.search("book", "book", language, null, null)).isEmpty();
         if (english) {
             verify(google).search("book");
@@ -107,7 +107,7 @@ class BookSearchTest {
     void nativeSearchWaitsForABinaryThatSupportsGoogleAttribution() {
         var kakao = mock(KakaoBookClient.class);
         var google = mock(GoogleBooksClient.class);
-        var controller = new TitleController(null, null, new BookSearchService(kakao, google, mock(TitleRepository.class)));
+        var controller = new TitleController(null, null, new BookSearchService(kakao, google, mock(TitleRepository.class)), null);
         controller.search("book", "book", "en", "ios_native", null);
         verify(kakao).search("book");
         verifyNoInteractions(google);

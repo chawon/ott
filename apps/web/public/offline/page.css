@@ -1,0 +1,128 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --background: #f8f6f2;
+  --foreground: #0f0f0f;
+  --card: #fff;
+  --muted: #ecebe9;
+  --muted-foreground: #4a4a4a;
+  --border: #ecebe9;
+  --brand-navy: #1e4d8c;
+  --radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #15120f;
+    --foreground: #fff8ef;
+    --card: #211c18;
+    --muted: #2b241f;
+    --muted-foreground: #d8cfc4;
+    --border: rgb(255 248 239 / 12%);
+    --brand-navy: var(--foreground);
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  min-height: 100vh;
+  margin: 0;
+  padding: clamp(16px, 5vw, 24px);
+  place-items: center;
+}
+
+main {
+  width: 100%;
+  max-width: 36rem;
+}
+
+.notice {
+  padding: clamp(18px, 5vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.brand {
+  display: inline-flex;
+  margin-bottom: 24px;
+  color: var(--brand-navy);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-decoration: none;
+}
+
+a.brand {
+  min-height: 48px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+h1, h2, p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.notice p, .state {
+  margin: 10px 0 20px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.action, .retry {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.action {
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+.action:hover {
+  background: var(--muted);
+}
+
+.retry {
+  color: var(--muted-foreground);
+  padding-inline: 8px;
+  text-underline-offset: 4px;
+}
+
+.account > .retry {
+  margin-top: 8px;
+}
+
+button, textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}

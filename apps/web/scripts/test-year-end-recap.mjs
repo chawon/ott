@@ -90,6 +90,8 @@ async function openFixture({
     hasTouch: mobile,
     serviceWorkers: "block",
   });
+  // Keep the recap browser fixture independent of Clarity's live upload script.
+  await context.route("https://www.clarity.ms/tag/**", (route) => route.abort());
   const identity = {
     userId: "30000000-0000-4000-8000-000000000001",
     deviceId: "40000000-0000-4000-8000-000000000001",

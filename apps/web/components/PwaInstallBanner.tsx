@@ -11,10 +11,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "@/i18n/routing";
 import {
+  requestBrowserInstall,
+  useBrowserInstallPrompt,
+} from "@/lib/browserInstallPrompt";
+import {
   buildNativeStoreUrl,
   getInstallBannerMode,
   isAppleStore,
-  isIosSafari,
 } from "@/lib/store-acquisition.mjs";
 import {
   browserStoreSurface,
@@ -23,14 +26,6 @@ import {
   storeOfferSuppressed,
   trackStoreCta,
 } from "@/lib/storeAcquisition";
-
-interface BeforeInstallPromptEvent extends Event {
-  readonly userChoice: Promise<{
-    outcome: "accepted" | "dismissed";
-    platform: string;
-  }>;
-  prompt(): Promise<void>;
-}
 
 type BannerMode = NonNullable<ReturnType<typeof getInstallBannerMode>>;
 type Surface = "browser" | "pwa";
@@ -65,7 +60,7 @@ const COPY_KEYS = {
   },
   "browser-pwa": {
     title: "title",
-    description: "androidDesc",
+    description: "browserDesc",
     action: "installAction",
   },
 } as const;
@@ -95,49 +90,44 @@ export default function PwaInstallBanner() {
   const [mode, setMode] = useState<BannerMode | null>(null);
   const [surface, setSurface] = useState<Surface>("browser");
   const [webHandoff, setWebHandoff] = useState(false);
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
-  const promptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const [pwaBannerHidden, setPwaBannerHidden] = useState(false);
+  const pwaPromptReady = useBrowserInstallPrompt();
   const trackedMode = useRef<BannerMode | null>(null);
-  const [iosSafari, setIosSafari] = useState(false);
   const applePage =
-    path === "/" ||
-    path === "/about" ||
-    path === "/guide" ||
-    path.startsWith("/guide/");
-  // Safari owns the About banner. Direct record-entry links stay clear while
-  // the dialog hydrates. Both conditions also apply during client navigation.
+    path === "/" || path === "/guide" || path.startsWith("/guide/");
+  // About supplies its own install action. Keep the connection guide and
+  // direct record entry clear of floating offers during navigation.
   const allowedOnPage =
-    !isAppleStore(mode) ||
-    (applePage &&
-      !(iosSafari && path === "/about") &&
-      new URLSearchParams(window.location.search).get("quick") !== "1");
+    path !== "/about" &&
+    path !== "/ai/connect" &&
+    (!isAppleStore(mode) ||
+      (applePage &&
+        new URLSearchParams(window.location.search).get("quick") !== "1"));
 
   useEffect(() => {
     const browser = browserStoreSurface();
     const nextMode = getInstallBannerMode(browser);
     const standalone = browser.displayMode !== "browser";
-    setIosSafari(isIosSafari(browser));
     setMode(nextMode);
     setSurface(standalone ? "pwa" : "browser");
     setWebHandoff(Boolean(readLocalStorage("watchlog.userId")?.trim()));
 
-    const isSuppressed = () =>
-      !nextMode ||
-      (nextMode === "browser-pwa"
-        ? readLocalStorage(PWA_BANNER_HIDDEN_KEY) === "true"
-        : storeOfferSuppressed(nextMode));
-    if (nextMode && nextMode !== "browser-pwa" && !isSuppressed()) {
-      setIsVisible(true);
-    }
+    const nativeMode = nextMode === "browser-pwa" ? null : nextMode;
+    if (nativeMode && !storeOfferSuppressed(nativeMode)) setIsVisible(true);
 
     const updateRecording = () => {
       setIsRecording(Boolean(document.querySelector(RECORDING_SELECTOR)));
       // A saved-stage store click may have dismissed this platform while the
       // recording dialog was open. Do not show another CTA when it closes.
-      if (isSuppressed()) setIsVisible(false);
+      if (nativeMode && storeOfferSuppressed(nativeMode)) setIsVisible(false);
     };
-    updateRecording();
+    const onStorage = () => {
+      if (nextMode === "browser-pwa") {
+        setPwaBannerHidden(readLocalStorage(PWA_BANNER_HIDDEN_KEY) === "true");
+      }
+      updateRecording();
+    };
+    onStorage();
     const observer = new MutationObserver(updateRecording);
     observer.observe(document.body, {
       childList: true,
@@ -146,20 +136,11 @@ export default function PwaInstallBanner() {
       attributeFilter: ["data-state", "data-stage", "data-record-stage"],
     });
 
-    const handlePrompt = (event: Event) => {
-      event.preventDefault();
-      if (nextMode !== "browser-pwa" || isSuppressed()) return;
-      promptRef.current = event as BeforeInstallPromptEvent;
-      setDeferredPrompt(promptRef.current);
-      setIsVisible(true);
-    };
-    window.addEventListener("beforeinstallprompt", handlePrompt);
-    window.addEventListener("storage", updateRecording);
+    window.addEventListener("storage", onStorage);
     window.addEventListener(STORE_OFFER_CHANGED, updateRecording);
     return () => {
       observer.disconnect();
-      window.removeEventListener("beforeinstallprompt", handlePrompt);
-      window.removeEventListener("storage", updateRecording);
+      window.removeEventListener("storage", onStorage);
       window.removeEventListener(STORE_OFFER_CHANGED, updateRecording);
     };
   }, []);
@@ -183,21 +164,6 @@ export default function PwaInstallBanner() {
     });
   }, [allowedOnPage, isVisible, isRecording, mode, surface, webHandoff]);
 
-  const handlePwaInstall = async () => {
-    const prompt = promptRef.current;
-    if (!prompt) return;
-    // beforeinstallprompt is single-use, including when installation is declined.
-    promptRef.current = null;
-    setDeferredPrompt(null);
-    setIsVisible(false);
-    try {
-      await prompt.prompt();
-      await prompt.userChoice;
-    } catch {
-      // Browser cancellation must not interrupt recording or show a dead button.
-    }
-  };
-
   const dismissStore = (action: "click" | "dismiss") => {
     if (!mode || mode === "browser-pwa") return;
     dismissStoreOffer(mode);
@@ -211,13 +177,16 @@ export default function PwaInstallBanner() {
   const handleClose = () => {
     setIsVisible(false);
     if (mode === "browser-pwa") {
+      setPwaBannerHidden(true);
       writeLocalStorage(PWA_BANNER_HIDDEN_KEY, "true");
     } else {
       dismissStore("dismiss");
     }
   };
 
-  if (!allowedOnPage || !isVisible || isRecording || !mode) return null;
+  const offerVisible =
+    mode === "browser-pwa" ? pwaPromptReady && !pwaBannerHidden : isVisible;
+  if (!allowedOnPage || !offerVisible || isRecording || !mode) return null;
   const nativeStore = mode !== "browser-pwa";
   const storeUrl = nativeStore
     ? buildNativeStoreUrl({
@@ -270,14 +239,14 @@ export default function PwaInstallBanner() {
                   />
                   {t(copy.action)}
                 </a>
-              ) : deferredPrompt ? (
+              ) : pwaPromptReady ? (
                 <button
                   type="button"
-                  onClick={handlePwaInstall}
+                  onClick={requestBrowserInstall}
                   className="flex min-h-12 items-center gap-2 rounded-lg border border-brand-navy/30 bg-card px-4 text-sm font-semibold text-brand-navy transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:text-foreground"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t("installAction")}
+                  {t(copy.action)}
                 </button>
               ) : null}
               <button

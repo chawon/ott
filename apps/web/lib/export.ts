@@ -1,16 +1,17 @@
-import { WatchLog } from "./types";
-import { occasionLabel, placeLabel, statusLabel } from "./utils";
+import type { WatchLog } from "./types";
+import { occasionLabel, placeLabel, ratingDisplay, statusLabel } from "./utils";
 
 export type TimelineExportRow = {
   watchedAt: string;
   title: string;
   type: string;
   status: string;
-  rating: string;
+  rating: number | null;
   note: string;
   place: string;
   occasion: string;
   ott_or_platform: string;
+  feeling: string;
 };
 
 export function getCsvColumns(t: any): { key: keyof TimelineExportRow; label: string }[] {
@@ -24,6 +25,7 @@ export function getCsvColumns(t: any): { key: keyof TimelineExportRow; label: st
     { key: "occasion", label: t("occasion") },
     { key: "ott_or_platform", label: t("platform") },
     { key: "note", label: t("note") },
+    { key: "feeling", label: t("feeling") },
   ];
 }
 
@@ -38,9 +40,9 @@ function formatDateOnly(iso?: string | null) {
 }
 
 function escapeCsv(value: string) {
-  const needsQuote = /[",\n\r]/.test(value);
-  if (!needsQuote) return value;
-  return `"${value.replace(/"/g, '""')}"`;
+  const text = /^[=+@\-\t\r]/.test(value) ? "'" + value : value;
+  if (!/[",\t\n\r]/.test(text)) return text;
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 function typeLabel(type?: WatchLog["title"]["type"], tQuick?: any) {
@@ -58,15 +60,13 @@ export function buildExportRows(
 ): TimelineExportRow[] {
   return logs.map((log) => {
     const title = log.title;
+    const feeling = ratingDisplay(log.rating, title?.type, tQuick);
     return {
       watchedAt: formatDateOnly(log.watchedAt),
       title: title?.name ?? "",
       type: typeLabel(title?.type, tQuick),
       status: log.status ? statusLabel(log.status, title?.type, tStatus) : "",
-      rating:
-        log.rating === null || log.rating === undefined
-          ? ""
-          : String(log.rating),
+      rating: feeling ? log.rating ?? null : null,
       note: log.note ?? "",
       place: log.place
         ? placeLabel(log.place, tCommon ? (k: any) => tCommon("placeLabels." + k) : undefined)
@@ -75,15 +75,21 @@ export function buildExportRows(
         ? occasionLabel(log.occasion, tCommon ? (k: any) => tCommon("occasionLabels." + k) : undefined)
         : "",
       ott_or_platform: log.ott ?? "",
+      feeling: feeling?.label ?? "",
     };
   });
 }
 
 export function rowsToCsv(rows: TimelineExportRow[], tCsv: any) {
   const columns = getCsvColumns(tCsv);
-  const header = columns.map((col) => col.label).join(",");
+  const header = columns.map((col) => escapeCsv(col.label)).join(",");
   const lines = rows.map((row) =>
-    columns.map((col) => escapeCsv(String(row[col.key] ?? ""))).join(","),
+    columns
+      .map((col) => {
+        const value = row[col.key];
+        return typeof value === "number" ? String(value) : escapeCsv(value ?? "");
+      })
+      .join(","),
   );
   return [header, ...lines].join("\r\n");
 }

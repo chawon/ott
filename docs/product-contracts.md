@@ -9,12 +9,19 @@
    1. TMDB 기반 검색 (헤더에 따른 다국어 검색 결과 반환)
    2. 도서 검색: 영어 선호(`Accept-Language`의 `en` 및 지역 변형)는 Google Books, 한국어·누락·잘못된 헤더는 Kakao를 사용한다. 같은 ISBN 판본의 기존 NAVER/KAKAO/GOOGLE_BOOKS 식별자를 유지한다. 기존 iOS 바이너리는 Kakao를 유지하고 출처 표시를 지원하는 새 바이너리(`X-Book-Search-Capability: google_books_v1`)부터 영어 검색을 전환한다.
    3. 응답: `provider(TMDB|NAVER|KAKAO|GOOGLE_BOOKS)`, `providerId`, `type(movie|series|book)`, `name`, `year`, `posterUrl`, `overview`, `author`, `publisher`, `isbn10`, `isbn13`, `pubdate`, `titleId`(기존 책이면 UUID, 없으면 null), `sourceUrl`(Google 검색의 원문 링크, 그 외 null). Google의 providerId는 ISBN이 아닌 volume ID다. 설정·배포 상태는 [google-books-en-search.md](google-books-en-search.md)를 따른다.
-2. `GET /api/titles/popular?limit=`
-   1. TMDB movie/tv 인기 작품을 혼합해 반환한다.
+2. `GET /api/titles/popular?limit=6&type=`
+   1. `limit`은 기본 6개, 1~20개다. `type=book` 외의 요청은 기존 순서로 TMDB movie/tv 인기 작품을 혼합해 반환한다.
    2. `Accept-Language`에서 language/watch region을 추정하고 공개일·첫 방영일·시청 가능 region을 기준으로 후보를 제한한다.
    3. 한국어(`ko-KR`) fallback은 TMDB 주간 트렌드에서 `original_language=ko` 또는 `origin_country=KR`인 항목만 노출한다.
    4. 한국어 fallback은 필터링 후 부족해지지 않도록 주간 트렌드를 최대 5페이지까지 overfetch한다.
-   5. 서버 내부에서 언어/지역별 1일 캐시하며, 홈의 함께 기록 부족분 보충에만 사용한다.
+   5. 영상은 서버 내부에서 언어/지역별 1일 캐시한다. 홈 첫 기록과 검색창의 인기 작품은 `includeLatestSeason=true`를 붙여 최신 공개 시즌을 요청할 수 있다.
+      - `latestSeason`은 시즌 2 이상인 시리즈에만 추가하며 기존 시즌 목록과 같은 `seasonNumber`, `name`, `episodeCount`, `posterUrl`, `year`를 담는다. 포스터가 없으면 `posterUrl`은 null이다. 원래 작품 ID·제목·연도·대표 포스터와 순서를 유지한다.
+      - 한국 날짜로 오늘까지 첫 방영일이 확인되고 회차 수가 양수인 정규 시즌 중 가장 최근 공개된 시즌을 고른다. 첫 방영일이 같으면 번호가 큰 시즌을 우선한다. 마지막 공개 회차 정보와 모순되는 후보, 스페셜, 공개 전·날짜 미상 시즌은 제외한다.
+      - TMDB 시리즈 ID와 언어별로 한국 날짜가 바뀔 때까지 결과를 재사용한다. 동시에 들어온 같은 조회는 한 번만 수행한다. 시즌 보강 전체를 최대 1.2초 기다리고, 실패하거나 늦은 시리즈에서는 필드를 생략한다. 실패한 외부 조회는 5분간 재시도를 억제한다.
+      - 옵션 생략·비활성, 영화·도서, 단일 시즌, 일반 검색에서는 `latestSeason`을 보내지 않는다. 시즌을 선택해도 원작 정보는 그대로 두고 기록의 시즌 필드만 채운다.
+   6. [첫 기록 도서](changes/first-log-book-popular-rail-2026-12-06.md)는 `type=book`에서 도서 검색과 동일한 언어·구형 iOS 호환 조건과 응답 형식을 쓴다. 한국어는 [정보나루](https://www.data4library.kr/apiUtilization)의 최근 완료 30일(KST) 전국 20~99세 대출 순위 ISBN-13과 Kakao 판본을 대조한다. 영어는 [Open Library](https://openlibrary.org/developers/api) 주간 순위의 ISBN 또는 제목·저자에 맞는 Google Books 영문 판본이 하나로 좁혀질 때만 표시한다. 두 경로 모두 표지가 필요하다.
+   7. 서버는 각 언어의 첫 요청에서 상위 20건까지 조회한다. 한 인스턴스 안에서 동시에 들어온 요청의 갱신을 한 번으로 모으고 외부 결과를 24시간 재사용한다. `limit`은 응답에만 적용한다. 갱신이 5초를 넘기면 백그라운드에서 계속한다. 응답 대기 초과·외부 오류·일치 0건에는 직전 정상 목록 또는 `200 []`를 보낸다. 외부 오류 후에는 15분이 지나 다음 요청에서 재시도한다.
+   8. 서버 판본 ID는 응답마다 다시 확인한다. 같은 판본의 기존 `titleId`·`provider`·`providerId`를 반환해도 영문 원문 `sourceUrl`과 Google 표시는 유지한다. 신규 판본의 `titleId`는 null이다.
 3. `GET /api/titles/{id}`
    1. 내부 UUID title 스냅샷 반환
 4. `POST /api/titles/book-classifications/resolve`
@@ -35,15 +42,25 @@
 3. `POST /api/logs` (헤더에 따른 다국어 타이틀 정보 자동 생성)
 4. `PATCH /api/logs/{id}`
 5. `GET /api/logs/{id}/history?limit=`
+   1. `X-User-Id`와 `X-Device-Id`로 활성 기기를 확인한다. 기기 연결이 없거나 해제됐으면 401을 반환한다.
+   2. 해당 타임라인에 남아 있는 기록만 조회한다. 조회 대상에 해당하지 않거나 수정 이력이 없으면 빈 목록을 반환한다.
+   3. `recordedAt` 내림차순으로 정렬하고 시각이 같으면 이력 ID 내림차순으로 정렬한다. 기본값은 50건이다. `limit`이 1보다 작으면 1건, 200보다 크면 200건으로 제한한다. 재설치 후 전체 이력 복원은 [#280](https://github.com/chawon/ott/issues/280)에서 추적한다.
 6. 로그 주요 필드
    1. `status`, `rating`, `note`, `ott`, `watchedAt`, `place`, `occasion`, `updatedAt`
    2. `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`
+   3. `rating`(`numeric(2,1)`, wire `Double`)의 v2 신규·명시적 선택 저장값은 전 플랫폼 공통으로 상단 `5.0`·중간 `3.0`·하단 `1.0`을 쓴다. 기존 기록 수정(`PATCH /api/logs/{id}`, `POST /api/sync/push`)에서는 선택 필드 `Boolean clearRating`으로 명시적 느낌 지우기(`rating: null, clearRating: true` → 서버 `rating = null` 갱신, 동일 시각 재시도 멱등 처리)와 구버전·부분 수정의 느낌 미변경(`clearRating` 생략/`false`, `rating: null` 포함 → 기존 원점수 보존)을 구분한다. 새 클라이언트의 느낌 미변경 편집은 로컬 원점수를 보존하고 이미 대기 중인 느낌 변경이 없으면 요청에서 숫자와 지우기 신호를 생략한다. 다음 명시적 선택이나 지우기까지 오프라인 후속 편집은 앞서 대기 중인 느낌 변경을 유지한다. 이미 저장된 비프리셋 값(기존 Windows `4.5`·`1.5`, 구버전 별점 `0.5`~`5.0`)은 일괄 치환하지 않는다. 원시값을 읽는 모든 화면·공유 카드·CSV·MCP(`ChatGptTimelineLogDto`)의 읽기 경계는 유한 실수 `0.0 < rating <= 5.0` 범위에서 정확히 `4.5 <= rating <= 5.0` → 상단(`5`), `3.0 <= rating < 4.5` → 중간(`3`), `0.0 < rating < 3.0` → 하단(`1`), 범위 밖/`null` → 미선택(`null`)으로 통일한다. CSV 내보내기는 기존 열 위치(예: Web `A`~`I`열 및 `E열` 숫자 `평점`/`Rating`)를 보존한 채 끝 열에 부족한 `느낌`(`Feeling`) 또는 원시 숫자 `평점`(`Rating`)을 병기하고 문자열 셀의 선두 수식 문자(`=`, `+`, `-`, `@`, `\t`, `\r`)를 `'`로 방어한다. [느낌 점수·CSV 계약 #263](changes/feeling-score-and-csv-contract-2026-12-08.md)
 7. 사용자용 개별 삭제 API는 제공하지 않는다.
    1. 실수한 기록은 `PATCH`로 수정한다.
    2. 설정의 로컬 초기화는 해당 클라이언트의 로컬 저장소를 비우는 기능이다. 실제 제공 여부와 정리 경로는 각 앱에서 확인한다.
    3. 계정 단위 서버 데이터 전체 삭제는 설정의 별도 액션으로 제공한다.
 8. 일반·단일 OTT·복수 OTT 목록은 삭제된 행을 제외한 뒤 페이지 크기와 다음 커서를 계산한다. 배열·페이지 응답과 커서 형식을 유지하고, 기기는 `sync/pull`로 삭제 사실을 받는다. 2026년 11월 26일 운영 API `33942ae`에 적용했다. [#182 운영 계약](changes/api-active-log-lists-182-2026-11-26.md)
 9. 활성 목록의 부재만으로 로컬 기록을 삭제하지 않는다. Web/PWA는 업데이트 후 기존 계정의 기록을 한 번 전체 동기화한 뒤 새 계정별 체크포인트에서 증분 동기화를 재개한다. 응답을 현재 계정의 Dexie에 커밋하기 전에는 완료로 인정하지 않고, 실패 시 재시도하며 tombstone·이력·미전송 편집·outbox를 보존한다. 늦은 목록 응답으로 tombstone을 부활시키지 않으며 더 최신의 실제 sync 복구는 받는다.
+
+### 이야기 티켓
+
+- 활성 기기는 `POST /api/story-tickets`에 동기화한 본인의 완료·진행 기록 ID와 원본 수정 시각, 공개 옵션을 보내고 `Idempotency-Key`로 UUID를 지정한다. 같은 요청의 재시도는 기존 티켓을 반환한다. 발행자의 열린 티켓 목록은 `GET /api/story-tickets`로 조회한다.
+- 링크를 가진 사람은 `GET /api/story-tickets/{code}`로 발행 당시 공개한 한 건을 읽는다. `?view=preview`에는 작품과 공개 감상 상태·감상처만 담는다. 본문과 미리보기는 `no-store`로 응답한다.
+- 발행자가 `DELETE /api/story-tickets/{code}`로 닫으면 공개 내용이 지워져 조회 시 410을 반환한다. 계정 전체 삭제 후에는 404를 반환한다. 수신 화면은 두 경우 모두 같은 안내를 표시한다. [공개 항목과 검증](changes/story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인)
 
 ### TMDB 보조 API
 1. `GET /api/tmdb/tv/{providerId}/seasons`
@@ -188,6 +205,9 @@
 
 ### Sync
 1. `POST /api/sync/push`는 변경을 반영하고 거절된 변경을 응답으로 돌려준다.
+   - 시리즈 시즌을 직접 바꾸거나 해제하면 `changes.logs[].payload.replaceSeason=true`와 `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`를 함께 전송한다. 이때 null·누락된 필드는 지운다. 예를 들어 1기 7화에서 2기로 바꾸고 회차를 고르지 않았다면 `episodeNumber`는 null이 된다. 모두 해제하려면 네 값을 null로 보낸다. 이 표시를 생략하거나 false로 보내는 기존 클라이언트는 null·누락된 필드를 유지한다. 같은 기록이나 같은 작품에 대한 동일 시각 재시도는 네 필드가 일치하면 이력을 추가하지 않고, 명시적으로 교체한 값이 다르면 `stale`로 거절한다.
+   - 기존 서버 판본에서 연 첫 기록은 `changes.titles=[]`와 `changes.logs[].payload.titleId`만으로 해당 판본을 참조한다. `title_missing`이면 기록을 대기열에 유지하고 같은 판본을 확인한 뒤 재시도한다. 제목만으로 다른 판본을 선택하지 않는다.
+   - 신규 판본은 로컬 작품과 기록을 함께 보낸다. 저장 전에 다른 기기가 같은 판본을 등록했다면 기존 판본 ID로 기록을 연결하고 원래 서지·수정 시각을 유지한다. 재시도 시 기록 ID와 수정 시각을 유지한다.
 2. `GET /api/sync/pull?since=...`는 체크포인트 이후 변경을 반환한다.
 3. 로컬 우선 앱은 로컬 저장 → outbox → push/pull 순으로 반영한다. `stale` 거절 시 서버 값을 pull한 뒤 앱의 충돌 복구 흐름을 확인한다. 계약을 바꿀 때는 이전 앱의 응답 파싱, 기존 ID/판본, 중복 재시도와 기존 데이터 마이그레이션을 함께 검토한다.
 4. 구현 기준은 [SyncController](../apps/api/src/main/java/com/watchlog/api/web/SyncController.java), [SyncService](../apps/api/src/main/java/com/watchlog/api/service/SyncService.java), [DB 마이그레이션](../apps/api/src/main/resources/db/migration)이다.
@@ -198,7 +218,7 @@
 
 ### ChatGPT App
 
-현재 상태(`2026-10-10` 사용자 확인): 심사 탈락 후 서비스하지 않는다. 아래 연결 코드와 API 계약은 유지보수 대상으로 남아 있으며, 재제출 준비 범위는 [후속 채널 개편 방향](changes/v2-channel-strategy.md#chatgpt-앱)을 따른다.
+12월 19일 ChatGPT 앱 1.0.3의 공식 게시를 확인했다. 같은 날 [API와 Web에 커밋 `41e8129`를 운영 배포](changes/chatgpt-next-version-244-2026-12-19.md#12월-19일-운영-인수)했다. 1.1.0의 포털 심사와 게시는 별도로 진행한다.
 
 1. Public MCP endpoint
    1. `GET|POST|DELETE /chatgpt/mcp`
@@ -212,11 +232,18 @@
    1. `POST /chatgpt/oauth/register`
    2. `GET|POST /chatgpt/oauth/authorize`
    3. `POST /chatgpt/oauth/token`
-5. v1 범위
-   1. 읽기 전용만 지원한다.
-   2. 개인 도구는 `timeline.list_recent_logs` 하나만 제공한다.
-   3. 사용자는 OAuth 승인 화면에서 `Settings / Account`의 pairing code 또는 recovery code로 연결한다.
-   4. 쓰기(create/update/delete)는 지원하지 않는다.
+5. 타임라인 조회
+   1. `GET /api/chatgpt/timeline/logs`는 1.0.3의 배열이다. 작품, 상태, 느낌, 감상처, KST 감상일만 반환한다.
+   2. 새 Web은 `GET /api/chatgpt/timeline/v2/logs`를 호출한다. 성공의 `emptyReason`은 결과가 있으면 `null`, 제약 조건 없이 비어 있으면 `empty_timeline`, 필터로 0건이면 `no_matches`다. `sort`와 `limit`은 빈 상태 판단의 제약 조건에 포함하지 않는다.
+   3. `timeline.read` 토큰 중 해당 승인에서 선택 동의한 경우에만 메모·장소·상황을 포함한다. 선택 동의 없이 `place` 또는 `occasion`을 요청하면 `403 context_consent_required`다. 만료·해제된 토큰과 다른 커넥터의 토큰은 `401 invalid_token`이다.
+6. 승인과 세션
+   1. API `GET /oauth/chatgpt/authorize/prepare`는 OAuth 입력을 검증한다. 활성 일반 기기의 `X-User-Id`와 `X-Device-Id`를 함께 전달하면 계정의 기록 건수를 반환한다.
+   2. API `POST /oauth/chatgpt/authorize/onboarding`은 43자 base64url `Idempotency-Key`와 `authorization`, `mode=empty|local_sync`, 로컬 복사의 `snapshot`을 받는다. 브라우저는 응답 세션을 설치하고 승인 결정을 이어간다. 동일한 ChatGPT 클라이언트·키·요청의 재시도는 같은 세션을 반환한다. 새 빈 계정은 소유자가 없는 기존 기록과 격리된다. 스냅샷의 기록·이력 ID는 보존하며 충돌은 `409 onboarding_conflict`다.
+   3. API `POST /oauth/chatgpt/authorize/decision`은 `browser`, `code`, `review` 방식과 선택 `include_context=true`를 받는다. 승인·거부는 등록된 반환 경로에 `state`를 돌려준다. 코드 교환과 회전 갱신에서 같은 승인 범위를 유지한다.
+   4. ChatGPT는 기존 발행자·대상·서명 키를 사용한다. 공용 AI와 연결을 구분한다. 같은 계정·클라이언트로 재연결하면 기기를 재사용하며, 사용자가 기기를 해제하면 해당 접근·갱신이 즉시 중단된다.
+7. 개인 도구는 읽기 전용 `timeline.list_recent_logs`다. 첫 기록은 사용자가 ottline에서 저장한다.
+
+12월 19일 격리 PostgreSQL에서 구 Web·API `b1b71a9`로 발급한 접근 토큰 두 개와 미교환 승인 코드, 기존 공용 AI 갱신 토큰을 새 API에 그대로 옮겨 확인했다. 구 Web은 기존 배열로 한·영 MCP 조회를 계속 처리했다. 새 Web은 v2로 기존 토큰, 선택 동의와 필터, 빈 타임라인 첫 저장·재조회, 로컬 스냅샷 재시도, 심사자 로그인, 갱신·해제를 확인했다. [API #316](https://github.com/chawon/ott/issues/316) · [Web #317](https://github.com/chawon/ott/issues/317)
 
 ---
 

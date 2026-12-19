@@ -22,5 +22,7 @@ public record SyncLogPayload(
         LogOrigin origin,
         OffsetDateTime watchedAt,
         Place place,
-        Occasion occasion
+        Occasion occasion,
+        Boolean clearRating,
+        Boolean replaceSeason
 ) {}

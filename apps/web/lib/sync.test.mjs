@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { createContext, SourceTextModule, SyntheticModule } from "node:vm";
 import Dexie from "dexie";
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { IDBCursor, IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 function deferred() {
   let resolve;
@@ -20,6 +20,7 @@ function deferred() {
 
 async function harness({
   push,
+  lookup,
   pull,
   auth,
   pairing,
@@ -65,11 +66,16 @@ async function harness({
       const user = init.headers.get("X-User-Id");
       const device = init.headers.get("X-Device-Id");
       let result;
+      if (path.startsWith("/titles/") && lookup) {
+        const book = await lookup(path);
+        return book instanceof Response ? book : Response.json(book);
+      }
       if (path === "/sync/push") {
-        const log = JSON.parse(init.body).changes.logs[0];
+        const { changes } = JSON.parse(init.body);
+        const log = changes.logs[0];
         events.push(`push:${log.id}`);
         requests.push({ path, user, device, log });
-        result = (await push?.(log)) ?? { accepted: [log.id], rejected: [] };
+        result = (await push?.(log, changes)) ?? { accepted: [log.id], rejected: [] };
       } else {
         events.push("pull");
         requests.push({ path, user, device });
@@ -147,6 +153,136 @@ function assertState(h, status, failure = null) {
   assert.deepEqual({ ...h.state() }, { status, failure });
   assert.equal(h.state(), h.state(), "unchanged snapshots must be stable");
 }
+
+test("title lookup limits cursor work to the provider ID and keeps ISBN matching", async (t) => {
+  const h = await harness();
+  const movie = { type: "movie", provider: "TMDB", name: "Fixture movie" };
+  const book = { type: "book", name: "Fixture book" };
+  const isbn13 = "9788983921987";
+  await h.db.titles.bulkPut([
+    ...Array.from({ length: 40 }, (_, index) => ({
+      ...movie,
+      id: `movie-${index}`,
+      providerId: String(800000 + index),
+    })),
+    { ...movie, id: "movie-primary", providerId: "27205" },
+    { ...movie, id: "movie-secondary", providerId: "27205" },
+    { ...book, id: "book-id-collision", provider: "GOOGLE_BOOKS", providerId: "27205" },
+    { ...book, id: "book-isbn", provider: "NAVER", providerId: isbn13, isbn13 },
+  ]);
+  const advances = t.mock.method(IDBCursor.prototype, "continue");
+
+  const exact = await h.store.findTitleByProvider("TMDB", "27205");
+  assert.equal(exact?.id, "movie-primary");
+  assert.ok(advances.mock.callCount() <= 2, "lookup should skip unrelated TMDB titles");
+
+  const edition = await h.store.findTitleByProvider("KAKAO", "27205", { isbn13 });
+  assert.equal(edition?.id, "book-isbn");
+  const unrelated = await h.store.findTitleByProvider("LOCAL", "27205");
+  assert.equal(unrelated, undefined);
+});
+
+test("a discussion book keeps its offline bibliography and retries only the original log", async () => {
+  let missing = true;
+  const h = await harness({
+    push: async ({ id }) =>
+      missing ? { accepted: [], rejected: [{ id, reason: "title_missing" }] } : undefined,
+  });
+  const updatedAt = "2026-12-17T00:00:00Z";
+  const title = { id: "edition", type: "book", name: "Same title" };
+  const cached = {
+    ...title, provider: "KAKAO", providerId: "9788983921987",
+    isbn13: "9788983921987", author: "Author", publisher: "Original press", updatedAt,
+  };
+  await h.db.titles.bulkPut([cached, { ...cached, id: "other-edition", author: "Other" }]);
+  const log = {
+    id: "first", op: "upsert", updatedAt,
+    payload: { titleId: title.id, status: "DONE" },
+  };
+  h.online.onLine = false;
+  const saved = await h.store.enqueueCreateLog(
+    { id: log.id, title: { ...title, author: undefined }, syncStatus: "pending", updatedAt },
+    { logId: log.id, titleId: title.id, log, updatedAt },
+  );
+  await h.sync();
+  assert.deepEqual(h.events, []);
+  assert.deepEqual({ ...saved.title }, cached);
+  assert.deepEqual(await h.db.titles.get(title.id), cached);
+  assert.deepEqual((await h.db.logs.get(log.id)).title, cached);
+  h.online.onLine = true;
+  await h.sync();
+  assertState(h, "failed", "rejected");
+  const [queued] = await h.queue();
+  assert.equal(queued.payload.title, undefined);
+  assert.deepEqual(queued.payload.log, log);
+  missing = false;
+  await h.sync();
+  assert.equal((await h.queue()).length, 0);
+  assert.equal(await h.db.logs.count(), 1);
+  assert.deepEqual(h.requests.filter((r) => r.log).map((r) => r.log), [log, log]);
+});
+
+for (const provider of ["NAVER", "KAKAO", "local-only"]) {
+  test(`first book rechecks the ${provider} edition cached after search and freezes the retry`, async () => {
+    const localOnly = provider === "local-only";
+    const isbn13 = "9788983921987";
+    const cached = {
+      id: "edition", type: "book", provider: localOnly ? "KAKAO" : provider,
+      providerId: isbn13, isbn13, name: "Original book", author: "Author",
+      publisher: "Publisher", pubdate: "20200401", overview: "Original synopsis",
+      updatedAt: "2026-12-17T00:00:00.123456Z",
+    };
+    const sent = [];
+    let lookups = 0;
+    const h = await harness({
+      lookup: async (path) => {
+        assert.equal(path, "/titles/edition");
+        lookups++;
+        if (lookups === 1)
+          return Response.json({ message: "Other error" }, { status: 400 });
+        if (localOnly && !sent.length)
+          return Response.json({ error: "BAD_REQUEST", message: "Title not found: edition" }, { status: 400 });
+        return cached;
+      },
+      push: (_log, changes) => {
+        sent.push(changes);
+        if (sent.length === 1) throw new Error("lost acknowledgement");
+      },
+    });
+    const updatedAt = "2026-12-17T01:00:00Z";
+    const selected = { type: "book", name: "Search", provider: "KAKAO", providerId: isbn13, isbn13 };
+    await h.db.titles.put(cached);
+    const match = await h.store.findTitleByProvider("KAKAO", isbn13, selected);
+    const log = { id: "first", op: "upsert", updatedAt, payload: { titleId: match.id, status: "DONE" } };
+    h.online.onLine = false;
+    await h.store.enqueueCreateLog(
+      { id: log.id, title: { ...selected, id: match.id, updatedAt }, updatedAt, syncStatus: "pending" },
+      { logId: log.id, titleId: match.id, log, updatedAt, title: { id: match.id, payload: selected } },
+    );
+    await h.sync();
+    assert.equal(lookups, 0);
+    assert.deepEqual(await h.db.titles.get(match.id), cached);
+    assert.deepEqual((await h.db.logs.get(log.id)).title, cached);
+    h.online.onLine = true;
+    await h.sync();
+    assert.equal(sent.length, 0, "unrelated 400 never authorizes a title write");
+    assert.equal((await h.queue()).length, 1);
+    await h.sync();
+    assert.equal(sent[0].titles.length, Number(localOnly));
+    if (localOnly) {
+      assert.equal(sent[0].titles[0].payload.author, cached.author);
+      assert.equal(sent[0].titles[0].updatedAt, cached.updatedAt);
+    }
+    assert.deepEqual(sent[0].logs, [log]);
+    assert.equal((await h.queue()).length, 1);
+    await h.sync();
+    assert.equal(lookups, 2);
+    assert.deepEqual(sent[1], sent[0]);
+    assert.equal((await h.queue()).length, 0);
+    assert.equal(await h.db.logs.count(), 1);
+  });
+}
+
 let sequence = 0;
 function item(id) {
   return {
@@ -481,6 +617,117 @@ async function seed(h, row = operation("update_log", "operation")) {
   await h.enqueue(row);
   return local;
 }
+
+async function saveFeelingDraft(h, note, feeling) {
+  const local = await h.db.logs.get("record");
+  return h.store.saveLogEdit(
+    { ...local, note, syncStatus: "pending" },
+    { id: local.id, op: "upsert", updatedAt: sentAt, payload: { titleId: title.id, status: "DONE", note } },
+    history(note, note),
+    feeling,
+  );
+}
+
+test("a later offline note keeps a queued season switch and its empty episode", async () => {
+  const h = await harness();
+  const create = operation("create_log", "create");
+  const season = {
+    replaceSeason: true,
+    seasonNumber: 2,
+    episodeNumber: null,
+    seasonYear: 2026,
+    seasonPosterUrl: null,
+  };
+  Object.assign(create.payload.log.payload, season);
+  await seed(h, create);
+  await saveFeelingDraft(h, "memo");
+  const [queued] = await h.db.outbox.toArray();
+  const fields = queued.payload.log.payload;
+  assert.equal(fields.note, "memo");
+  for (const [key, value] of Object.entries(season)) {
+    assert.equal(fields[key], value);
+  }
+});
+
+test("an untouched edit keeps the raw score locally without updating a peer's feeling", async () => {
+  const h = await harness({
+    pull: async () => serverPull([serverRow({ rating: null, note: "memo" })]),
+  });
+  await h.store.upsertLogLocal({ ...serverRow({ rating: 4.5 }), title });
+  const saved = await saveFeelingDraft(h, "memo");
+  assert.equal(saved.rating, 4.5);
+  assert.equal((await h.db.history.get("memo")).rating, 4.5);
+  await h.sync();
+  const fields = h.requests.find((row) => row.log).log.payload;
+  assert.ok(!Object.hasOwn(fields, "rating") && !Object.hasOwn(fields, "clearRating"));
+  assert.equal((await h.db.logs.get("record")).rating, null);
+});
+
+for (const creating of [false, true]) {
+  for (const feeling of [null, 5]) {
+    test(`${creating ? "pending create" : "existing record"} keeps an explicit ${feeling === null ? "clear" : "selection"} across a later memo, restart and lost acknowledgement`, async () => {
+      const indexedDB = new IDBFactory();
+      const before = await harness({ indexedDB });
+      before.online.onLine = false;
+      if (creating) await seed(before, operation("create_log", "create"));
+      await before.store.upsertLogLocal({ ...serverRow({ rating: 4.5, updatedAt: sentAt }), title });
+      await saveFeelingDraft(before, "feeling", feeling);
+      await saveFeelingDraft(before, "memo");
+      assert.equal((await before.db.logs.get("record")).rating, feeling);
+      assert.equal((await before.db.history.get("feeling")).rating, feeling);
+      assert.equal((await before.db.history.get("memo")).rating, feeling);
+      before.db.close();
+
+      let committed = serverRow({ rating: 4.5 });
+      let loseResponse = true;
+      const after = await harness({
+        indexedDB,
+        push: (log) => {
+          committed = { ...committed, updatedAt: log.updatedAt, note: log.payload.note };
+          if (log.payload.clearRating || typeof log.payload.rating === "number") {
+            committed.rating = log.payload.rating;
+          }
+          if (loseResponse) {
+            loseResponse = false;
+            throw new TypeError("Acknowledgement lost");
+          }
+        },
+        pull: async () => serverPull([committed]),
+      });
+      const queued = await after.queue();
+      const latest = queued.at(-1).payload.log;
+      assert.equal(latest.payload.note, "memo");
+      assert.equal(latest.payload.rating, feeling);
+      assert.equal(latest.payload.clearRating, feeling === null);
+      await after.sync();
+      assert.equal((await after.queue()).length, queued.length);
+      await after.sync();
+      assert.equal((await after.queue()).length, 0);
+      const pushed = after.requests.flatMap((request) => request.log ? [request.log] : []);
+      assert.deepEqual(pushed[0], pushed[1], "retry preserves the original wire operation");
+      assert.equal(committed.note, "memo");
+      const other = await harness({ pull: async () => serverPull([committed]) });
+      await other.sync();
+      assert.equal((await other.db.logs.get("record")).rating, feeling);
+    });
+  }
+}
+
+test("a subsequent explicit selection supersedes earlier unsent clears", async () => {
+  const h = await harness();
+  await h.store.upsertLogLocal({ ...serverRow({ rating: 4.5, updatedAt: sentAt }), title });
+  await saveFeelingDraft(h, "clear", null);
+  await saveFeelingDraft(h, "memo");
+  await saveFeelingDraft(h, "reselect", 3);
+
+  const staged = Array.from(await h.queue(), (row) => row.payload.log);
+  assert.deepEqual(staged.map((log) => log.payload.note), ["clear", "memo", "reselect"]);
+  assert.ok(staged.slice(0, -1).every(({ payload }) => !Object.hasOwn(payload, "clearRating") && !Object.hasOwn(payload, "rating")));
+  assert.equal(staged.at(-1).payload.rating, 3);
+  assert.equal(staged.at(-1).payload.clearRating, false);
+  assert.equal((await h.db.history.get("clear")).rating, null);
+  assert.equal((await h.db.logs.get("record")).rating, 3);
+});
 
 test("recovery reads from the rejected change version and accepts sub-millisecond server proof before later create and update", async () => {
   const h = await harness({

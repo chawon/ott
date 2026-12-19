@@ -311,8 +311,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "msstore credentials check failed. Run 'msstore reconfigure' first."
 }
 
-$desiredTitleKo = if (-not [string]::IsNullOrWhiteSpace($TitleKo)) { $TitleKo } else { "ottline - 영화·드라마·책·독서 기록" }
-$desiredTitleEn = if (-not [string]::IsNullOrWhiteSpace($TitleEn)) { $TitleEn } else { "ottline: Movie, TV & Book Log" }
+$desiredTitleKo = if (-not [string]::IsNullOrWhiteSpace($TitleKo)) { $TitleKo } else { "ottline" }
+$desiredTitleEn = if (-not [string]::IsNullOrWhiteSpace($TitleEn)) { $TitleEn } else { "ottline" }
 
 $shortDescKo = "영화·드라마·OTT 시청 기록과 책·독서 기록을 한곳에, 가입 없이 타임라인과 Windows 11 위젯으로 남기는 감상 기록장 ottline(오티티라인)"
 $shortDescEn = "Track movies, TV series, and books on a calm local-first timeline with an official Windows 11 widget."

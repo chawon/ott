@@ -67,12 +67,19 @@ public class LogService {
     public List<ChatGptTimelineLogDto> listForChatGpt(
             UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit
     ) {
+        return listForAiTimeline(userId, titleType, status, ott, sortByHistory, limit, false, null, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatGptTimelineLogDto> listForAiTimeline(
+            UUID userId, TitleType titleType, Status status, String ott, boolean sortByHistory, int limit,
+            boolean contextAllowed, Place place, Occasion occasion, boolean includeSeriesPosition
+    ) {
         int safeLimit = Math.max(1, Math.min(limit, 50));
-        return findFiltered(null, status, null, ott, null, null, null, userId, sortByHistory,
-                titleType == null ? null : titleType.name(), null, null, safeLimit)
-                .stream()
-                .map(ChatGptTimelineLogDto::from)
-                .toList();
+        return findFiltered(null, status, null, ott, null,
+                contextAllowed ? place : null, contextAllowed ? occasion : null, userId, sortByHistory,
+                titleType == null ? null : titleType.name(), null, null, safeLimit).stream()
+                .map(log -> ChatGptTimelineLogDto.from(log, contextAllowed, includeSeriesPosition)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -133,6 +140,8 @@ public class LogService {
     ) {
         String normalizedOtt = (ott == null || ott.isBlank()) ? null : ott.trim();
         String normalizedQuery = (query == null || query.isBlank()) ? null : query.trim();
+        String placeCode = place == null ? null : place.name();
+        String occasionCode = occasion == null ? null : occasion.name();
         String[] ottPatterns = null;
         if (normalizedOtt != null && normalizedOtt.contains(",")) {
             var parts = java.util.Arrays.stream(normalizedOtt.split(","))
@@ -153,8 +162,8 @@ public class LogService {
                     contentType,
                     ottPatterns,
                     normalizedQuery,
-                    place,
-                    occasion,
+                    placeCode,
+                    occasionCode,
                     cursorAt,
                     cursorId,
                     sortByHistory,
@@ -169,8 +178,8 @@ public class LogService {
                 contentType,
                 normalizedOtt,
                 normalizedQuery,
-                place,
-                occasion,
+                placeCode,
+                occasionCode,
                 cursorAt,
                 cursorId,
                 sortByHistory,
@@ -237,6 +246,10 @@ public class LogService {
 
     @Transactional
     public WatchLogEntity update(UUID id, UpdateWatchLogRequest req, UUID userId) {
+        boolean clearRating = Boolean.TRUE.equals(req.clearRating());
+        if (clearRating && req.rating() != null) {
+            throw new IllegalArgumentException("rating and clearRating cannot be provided together");
+        }
         writeLock.acquire(userId);
         var log = watchLogRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Log not found: " + id));
@@ -245,7 +258,7 @@ public class LogService {
         }
 
         if (req.status() != null) log.setStatus(req.status());
-        if (req.rating() != null) log.setRating(toRating(req.rating()));
+        if (clearRating || req.rating() != null) log.setRating(toRating(req.rating()));
         if (req.note() != null) log.setNote(req.note().trim().isEmpty() ? null : req.note().trim());
         if (req.ott() != null) log.setOtt(req.ott().trim().isEmpty() ? null : req.ott().trim());
         if (req.spoiler() != null) log.setSpoiler(req.spoiler());
@@ -264,8 +277,8 @@ public class LogService {
         return log;
     }
 
-    private static BigDecimal toRating(Double v) {
-        if (v == null) return null;
-        return BigDecimal.valueOf(v).setScale(1, RoundingMode.HALF_UP);
+    static BigDecimal toRating(Double rating) {
+        if (rating == null) return null;
+        return BigDecimal.valueOf(rating).setScale(1, RoundingMode.HALF_UP);
     }
 }

@@ -78,7 +78,8 @@ Phase 1 착수 전에는 Android에만 Google Play 전환 장치가 있었다. W
   1. **Android (`android-play`)**: 기존 동작 유지 (`twaSignal`이 있으면 미노출, 닫기/클릭 시 `PLAY_CTA_DISMISSED_AT_KEY` 14일 쿨다운).
   2. **Windows 데스크톱 (`windows-store`)**: `Windows NT` UA이면서 `standalone` 모드가 아닐 때 `beforeinstallprompt` 브라우저 PWA 안내를 띄우지 않고 **Microsoft Store 앱 설치 배너**를 노출한다. (핵심 소구: *"Windows 11 위젯, `Ctrl+Shift+O` 빠른 기록, 오프라인 보관함"*) 닫기/클릭 시 별도 `localStorage` 키로 14일 쿨다운 적용.
   3. **iOS (`ios-appstore`)**: 기존 `"Safari > 홈 화면에 추가"`(`ios-pwa`) 대신 **App Store에서 `ottline` 받기**로 전환하고, 닫기/클릭 시 14일 쿨다운을 적용한다.
-  4. **기타 데스크톱(`macOS`, `Linux` 등, `browser-pwa`)**: 네이티브 스토어 앱이 없는 OS에서만 기존 `beforeinstallprompt` 기반 PWA 설치 배너를 유지한다.
+  4. macOS 데스크톱(`macos-appstore`)에는 Mac App Store를 안내한다. iPad의 데스크톱 보기는 iPad로 구분한다. [macOS 출시 후 설치 정책](./desktop-protocol-and-extension-bridge-plan-2026-11-18.md#L119-L125)
+  5. Linux·ChromeOS(`browser-pwa`)에는 브라우저의 `beforeinstallprompt` 이벤트가 발생할 때 웹 앱 설치를 안내한다.
 - 인앱 WebView(`TossApp` 등 설치 전환이 부적절한 임베드 환경) 감지 시 배너를 과도하게 띄우지 않도록 예외 규칙을 unit test로 고정한다.
 
 #### 1-4. QuickLog 저장 직후 네이티브 스토어 안내 확장
@@ -95,6 +96,28 @@ Phase 1 착수 전에는 Android에만 Google Play 전환 장치가 있었다. W
 - `apps/web/lib/analytics.ts` 이벤트 타입에 아래 이벤트를 추가해 `/admin/analytics`에서 플랫폼별 클릭률을 비교할 수 있게 한다:
   - `windows_store_cta_impression` / `windows_store_cta_click` / `windows_store_cta_dismiss`
   - `ios_appstore_cta_impression` / `ios_appstore_cta_click` / `ios_appstore_cta_dismiss`
+
+#### 1-6. 서비스 소개에서 기기에 맞는 앱을 먼저 안내
+
+12월 6일 운영판의 한국어 `/about`과 영어 `/en/about`은 모든 데스크톱에 ‘웹과 설치형 PWA’를 첫 카드로 보여 준다. 제품 오너는 방문자가 자기 기기의 앱을 바로 찾고 설치 없이 웹으로도 계속할 수 있도록 다음 순서를 요청했다. [기획 요청 #258](https://github.com/chawon/ott/issues/258) · [전 플랫폼 문구·안내 정합성 변경안](./changes/ux-copy-and-content-alignment-2026-12-06.md)
+
+| 방문 환경 (`store-acquisition.mjs` 기준) | 첫 선택 (한국어 / 영어 확정 문구) | 함께 제공할 선택 (한국어 / 영어 확정 문구) |
+| --- | --- | --- |
+| Windows (`windows-store`) | `Microsoft Store에서 Windows 앱 받기` / `Get the Windows app from Microsoft Store` | `웹에서 계속하기` / `Continue on the web` |
+| macOS (`macos-appstore`, `appleDevice === "mac"`) | `Mac App Store에서 Mac 앱 받기` / `Get the Mac app on the Mac App Store` | `웹에서 계속하기` / `Continue on the web` |
+| iPhone·iPad (`ios-appstore`, iPad 데스크톱 보기 포함) | `App Store에서 iPhone·iPad 앱 받기` / `Get the iPhone & iPad app on the App Store` | `웹에서 계속하기` / `Continue on the web` |
+| Android (`android-play`) | `Google Play에서 Android 앱 받기` / `Get the Android app on Google Play` | `웹에서 계속하기` / `Continue on the web` |
+| Linux·ChromeOS, 브라우저 설치 가능 (`browser-pwa` + `beforeinstallprompt`) | `웹 앱 설치하기` / `Install web app` | `웹에서 계속하기` / `Continue on the web` |
+| Linux·ChromeOS 설치 미지원, 초기 SSR, 기기 미판별, 인앱·설치됨 | `웹에서 계속하기` / `Continue on the web` | `다른 기기용 앱 보기` / `See apps for other devices` (`#platforms`) |
+
+- **추가 문구 정합 기준**:
+  - 섹션 제목(`About.platformsTitle`)은 웹 중심 표현(`"웹에서 시작해, 더 다양한 곳으로"` / `"Started on the web, opened in more places"`) 대신 **`"어디서든 같은 타임라인으로"`** / **`"One timeline across your devices"`**로 바꾼다.
+  - 하단 전체 플랫폼 목록의 스토어 버튼도 동사 없는 `"Microsoft Store"` 단독 표기를 제거하고 **`"Microsoft Store에서 받기"`** / **`"Get it from Microsoft Store"`**, **`"Google Play에서 받기"`** / **`"Get it on Google Play"`**, **`"App Store에서 받기"`** / **`"Get it on the App Store"`**, **`"Mac App Store에서 받기"`** / **`"Get it on the Mac App Store"`**, **`"웹에서 열기"`** / **`"Open on the web"`**으로 통일한다.
+  - 데스크톱 `browser-pwa` 배너(`PwaInstall`) 역시 모바일 표현(`"홈 화면에 추가"` / `"Add to Home Screen"`) 대신 **`"웹 앱으로 설치"`** / **`"Install web app"`**을 쓴다.
+- **동작 및 Web 검증 조건**:
+  - 스토어 링크는 방문자가 직접 선택했을 때만 열며 기존 `about_platform_card` 캠페인 규격(개인·계정 식별자 배제)을 유지한다. `웹에서 계속하기` / `Continue on the web`은 같은 언어의 홈(`/` 또는 `/en`)으로 이동한다.
+  - iPad의 데스크톱 Safari(`Macintosh` UA + `maxTouchPoints > 1`)는 Mac이 아닌 `iPhone·iPad 앱`으로 구분하고, 초기 렌더링에서 레이아웃 흔들림(CLS)이 없도록 고정 높이 영역을 유지한다.
+  - 공개 시각과 전환 관찰은 [기존 스토어 이동 관찰 #175](https://github.com/chawon/ott/issues/175)에 기록하고, 실제 화면 구현·검증은 [Web/PWA 실행 #261](https://github.com/chawon/ott/issues/261)에서 추적한다.
 
 ---
 

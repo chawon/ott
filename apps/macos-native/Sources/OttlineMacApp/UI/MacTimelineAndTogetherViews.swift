@@ -199,8 +199,8 @@ public struct MacTimelineSpreadView: View {
                 Text(futureMode
                     ? OttlineStrings.tr("미래의 타임라인", "Future timeline", locale: locale)
                     : (nickname.isEmpty
-                        ? OttlineStrings.tr("내 타임라인", "My Timeline", locale: locale)
-                        : OttlineStrings.tr("\(nickname)의 타임라인", "\(nickname)'s Timeline", locale: locale))
+                        ? OttlineStrings.tr("내 타임라인", "My timeline", locale: locale)
+                        : OttlineStrings.tr("\(nickname)의 타임라인", "\(nickname)'s timeline", locale: locale))
                 )
                 .font(OttlineFont.semiBold(28))
                 .foregroundStyle(palette.ink)
@@ -215,6 +215,10 @@ public struct MacTimelineSpreadView: View {
                     .foregroundStyle(palette.mutedInk)
                 } else if let personaTitle {
                     Text(OttlineStrings.tr("\(personaTitle)로 쌓아가는 기록이에요", "Recorded with your \(personaTitle) point of view", locale: locale))
+                        .font(OttlineFont.regular(13.5))
+                        .foregroundStyle(palette.mutedInk)
+                } else {
+                    Text(OttlineStrings.tr("보고 읽은 기록이 시간 순서로 모여요", "What you watched and read, in chronological order", locale: locale))
                         .font(OttlineFont.regular(13.5))
                         .foregroundStyle(palette.mutedInk)
                 }

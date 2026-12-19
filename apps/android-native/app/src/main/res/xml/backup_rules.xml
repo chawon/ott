@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude local Room databases, WorkManager state, and device-bound preferences so
+         deviceId and local outbox/records never clone to another device via Auto Backup. -->
+    <exclude domain="database" path="ottline_v2.db" />
+    <exclude domain="database" path="ottline_v2.db-wal" />
+    <exclude domain="database" path="ottline_v2.db-shm" />
+    <exclude domain="database" path="ottline_v2.db-journal" />
+    <exclude domain="database" path="ottline.db" />
+    <exclude domain="database" path="ottline.db-wal" />
+    <exclude domain="database" path="ottline.db-shm" />
+    <exclude domain="database" path="androidx.work.workdb" />
+    <exclude domain="database" path="androidx.work.workdb-wal" />
+    <exclude domain="database" path="androidx.work.workdb-shm" />
+    <exclude domain="sharedpref" path="ottline.native_prefs.xml" />
+    <exclude domain="sharedpref" path="ottline.android_install.xml" />
+    <exclude domain="sharedpref" path="ottline.revisit_reminder.xml" />
+    <exclude domain="sharedpref" path="ottline.watch_reminder.xml" />
+    <exclude domain="sharedpref" path="ottline.recommendations.xml" />
+    <exclude domain="sharedpref" path="ottline.recommendations_v1.xml" />
+    <exclude domain="sharedpref" path="com.google.androidbrowserhelper.trusted.PREFS_FILE.xml" />
+</full-backup-content>

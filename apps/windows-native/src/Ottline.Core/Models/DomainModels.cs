@@ -83,6 +83,8 @@ public static class LogOriginExtensions
             : LogOrigin.LOG;
 
     public static string ToWire(this LogOrigin origin) => origin.ToString();
+
+    public static string ToServerWire(this LogOrigin origin) => origin == LogOrigin.REACTION ? "LOG" : origin.ToWire();
 }
 
 public enum DiscussionReactionType
@@ -798,7 +800,8 @@ public sealed record SyncPullResult(
     string ServerCursor,
     bool HasMore,
     IReadOnlyList<TitleSummary>? UpsertedTitles = null,
-    IReadOnlyList<SyncDeletedLog>? DeletedLogs = null
+    IReadOnlyList<SyncDeletedLog>? DeletedLogs = null,
+    bool HasServerTime = true
 )
 {
     public IReadOnlyList<TitleSummary> SafeUpsertedTitles => UpsertedTitles ?? Array.Empty<TitleSummary>();
@@ -927,3 +930,55 @@ public sealed record PendingRecommendationAttempt(
     string? BaselineGenerationId = null,
     string? CreatedAt = null
 );
+
+public enum PairReconnectOutcome
+{
+    Paired,
+    PairedSyncPending,
+    InvalidOrExpiredCode,
+    AccountMismatch,
+    HttpError,
+    NetworkError
+}
+
+public sealed record PairReconnectResult(
+    PairReconnectOutcome Outcome,
+    string? UserId = null,
+    string? DeviceId = null,
+    string? PairingCode = null,
+    int? StatusCode = null,
+    string? ErrorMessage = null
+)
+{
+    public bool IsSuccess => Outcome == PairReconnectOutcome.Paired;
+}
+
+public sealed record RevokedReconnectState(
+    string UserId,
+    string RevokedDeviceId,
+    string DetectedAt,
+    bool CodeRejected = false
+);
+
+public enum FeelingUpdateMode
+{
+    Auto,
+    PreserveExisting,
+    Explicit
+}
+
+public enum SyncFeelingIntentKind
+{
+    Unchanged,
+    Set,
+    Clear
+}
+
+public sealed record SyncLogFeelingIntent(SyncFeelingIntentKind Kind, double? Rating = null)
+{
+    public static SyncLogFeelingIntent Unchanged { get; } = new(SyncFeelingIntentKind.Unchanged);
+    public static SyncLogFeelingIntent Clear { get; } = new(SyncFeelingIntentKind.Clear);
+    public static SyncLogFeelingIntent Set(double rating) => new(SyncFeelingIntentKind.Set, rating);
+}
+
+public sealed record SyncPushLogChange(WatchLog Log, SyncLogFeelingIntent FeelingIntent);

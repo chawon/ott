@@ -25,13 +25,13 @@ export function resolveChatGptLocale(
 const sharedAccess = {
   ko: [
     "최근 기록의 작품명·연도·매체·표지, 상태·느낌·플랫폼·감상일을 읽어요.",
-    "메모·장소·상황은 ottline에 남아요.",
-    "읽기 전용 연결이라 연결한 앱에서 기록을 추가하거나 바꿀 수 없어요.",
+    "메모·장소·상황은 연결할 때 선택한 경우에만 읽어요.",
+    "연결한 앱에서는 기록을 읽을 수 있어요. 새 기록은 ottline에서 남겨요.",
   ],
   en: [
     "The app can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
-    "Notes, places, and occasions stay in ottline.",
-    "The connection is read-only. Your records stay as they are.",
+    "Notes, places, and occasions are shared only if you opt in during connection.",
+    "The connection is read-only. You keep new records in ottline.",
   ],
 } as const;
 
@@ -46,7 +46,7 @@ const chatGptCopy = {
       resourceDescription: "ChatGPT 안에서 ottline 최근 기록을 보여줘요.",
       recentLogsTitle: "최근 기록 가져오기",
       recentLogsDescription:
-        "사용자가 ottline에 동기화한 최근 영화·시리즈·책 기록을 조회합니다. 매체, 상태, 플랫폼으로 걸러 볼 수 있습니다.",
+        "사용자가 ottline에 동기화한 최근 영화·시리즈·책 기록을 읽어요. 매체, 상태, 플랫폼으로 걸러 볼 수 있고, 동의한 경우 장소와 상황도 조건으로 쓸 수 있어요.",
     },
     widget: {
       metaTitle: "ottline ChatGPT 위젯",
@@ -88,7 +88,9 @@ const chatGptCopy = {
       cards: {
         connectTitle: "연결하기",
         connectBody:
-          "ChatGPT에서 최근 기록을 요청해 보세요. 연결 화면이 열리면 내 공간이나 복구 카드에서 확인한 기록 연결 코드를 입력해요.",
+          "ChatGPT에서 최근 기록을 요청해 보세요. 연결 화면에서 이 브라우저의 타임라인을 연결하거나 새로 시작할 수 있어요. 다른 기기에서는 내 공간이나 복구 카드의 기록 연결 코드를 확인해 주세요.",
+        firstRecordTitle: "첫 기록 남기기",
+        firstRecordBody: "타임라인이 비어 있으면 ottline으로 돌아오는 링크를 보여 줘요. ottline에서 직접 첫 기록을 남긴 뒤 같은 연결에서 다시 물어보세요.",
         disconnectTitle: "연결 끊기",
         disconnectBody: disconnectBody.ko,
         mySpaceLink: "내 공간 열기",
@@ -104,10 +106,8 @@ const chatGptCopy = {
       title: "내 타임라인을 ‘{app}’에 연결할까요?",
       requestTitle: "타임라인 연결 요청",
       unnamedClient: "이름 없는 앱",
-      lead: "ottline에 남긴 영화·시리즈·책의 최근 기록을 대화에서 읽어올 수 있어요.",
       codeLabel: "기록 연결 코드",
       codeHint: "코드는 내 공간이나 보관해 둔 복구 카드에서 확인할 수 있어요.",
-      connect: "타임라인 연결하기",
       deny: "지금은 안 할래요",
       reviewLabel: "앱 심사자 전용 로그인",
       reviewUser: "심사자 아이디",
@@ -123,8 +123,6 @@ const chatGptCopy = {
     tools: {
       authRequired: "최근 기록을 보려면 ottline을 연결해 주세요.",
       recentLogsLoaded: "최근 기록을 불러왔어요.",
-      recentLogsEmpty: "표시할 최근 기록이 없어요.",
-      recentLogsUnavailable: "최근 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
     },
   },
   en: {
@@ -132,7 +130,7 @@ const chatGptCopy = {
       resourceDescription: "Shows recent ottline records in ChatGPT.",
       recentLogsTitle: "List recent records",
       recentLogsDescription:
-        "Retrieve recent movie, series, and book records the user synced to ottline. Filter by media type, status, or platform.",
+        "Read recent movie, series, and book records the user synced to ottline. Filter by media type, status, or platform, or by place and occasion with optional consent.",
     },
     widget: {
       metaTitle: "ottline ChatGPT widget",
@@ -174,7 +172,9 @@ const chatGptCopy = {
       cards: {
         connectTitle: "Connect ottline",
         connectBody:
-          "Ask ChatGPT for your recent records. On the ottline approval page, enter the record connection code from My space or your recovery card.",
+          "Ask ChatGPT for your recent records. On the approval page, connect a timeline from this browser or start a new one. To connect from another device, use the record connection code in My space or on your recovery card.",
+        firstRecordTitle: "Leave your first record",
+        firstRecordBody: "If your timeline is empty, follow the link back to ottline. Leave your first record there, then ask ChatGPT again using the same connection.",
         disconnectTitle: "Disconnect ottline",
         disconnectBody: disconnectBody.en,
         mySpaceLink: "Open My space",
@@ -190,10 +190,8 @@ const chatGptCopy = {
       title: "Connect your timeline to {app}?",
       requestTitle: "Timeline connection request",
       unnamedClient: "an unnamed app",
-      lead: "See the movies, series, and books you recently logged in ottline right in the chat.",
       codeLabel: "Record connection code",
       codeHint: "Find the code in My space or on your saved recovery card.",
-      connect: "Connect timeline",
       deny: "Not now",
       reviewLabel: "Reviewer sign-in (app review only)",
       reviewUser: "Reviewer username",
@@ -209,8 +207,6 @@ const chatGptCopy = {
     tools: {
       authRequired: "Connect ottline to view your recent records.",
       recentLogsLoaded: "Loaded your recent records.",
-      recentLogsEmpty: "No recent records found.",
-      recentLogsUnavailable: "Could not load recent records. Try again in a moment.",
     },
   },
 } as const;

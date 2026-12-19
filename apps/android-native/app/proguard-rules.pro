@@ -31,6 +31,7 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 
-# Google Play In-App Review & Install Referrer
+# Google Play In-App Review, Install Referrer & Block Store
 -dontwarn com.google.android.play.core.**
 -dontwarn com.android.installreferrer.**
+-dontwarn com.google.android.gms.**

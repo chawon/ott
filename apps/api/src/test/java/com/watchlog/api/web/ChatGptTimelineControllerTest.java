@@ -10,14 +10,18 @@ import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.ChatGptClientRegistrationRequest;
 import com.watchlog.api.repo.ChatGptAuthorizationCodeRepository;
 import com.watchlog.api.repo.WatchLogRepository;
+import com.watchlog.api.service.AccountWriteLock;
 import com.watchlog.api.service.AuthService;
 import com.watchlog.api.service.ChatGptOAuthService;
 import com.watchlog.api.service.ChatGptTokenService;
 import com.watchlog.api.service.LogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -32,12 +36,14 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.equalTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ChatGptTimelineControllerTest {
@@ -62,7 +68,8 @@ class ChatGptTimelineControllerTest {
         properties.setOauthIssuer(ISSUER);
         properties.setResourceServerUrl(RESOURCE);
         tokens = new ChatGptTokenService(properties);
-        oauth = new ChatGptOAuthService(properties, mock(ChatGptAuthorizationCodeRepository.class), tokens, auth);
+        oauth = new ChatGptOAuthService(properties, mock(ChatGptAuthorizationCodeRepository.class), tokens, auth,
+                mock(AccountWriteLock.class), mock(JdbcClient.class));
         http = MockMvcBuilders.standaloneSetup(
                 new ChatGptTimelineController(tokens, auth, new LogService(logs, null, null, null)),
                 new ChatGptOAuthController(oauth, properties)
@@ -101,7 +108,7 @@ class ChatGptTimelineControllerTest {
                         [{
                           "title":{"name":"Sample film","type":"movie","year":2025,
                                    "posterUrl":"https://image.tmdb.org/t/p/w342/sample.jpg"},
-                          "status":"DONE","rating":3,"ott":"Netflix","watchedAt":"2026-12-04"
+                          "status":"DONE","rating":5,"ott":"Netflix","watchedAt":"2026-12-04"
                         }]
                         """, JsonCompareMode.STRICT));
     }
@@ -111,6 +118,42 @@ class ChatGptTimelineControllerTest {
         when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
         http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read"))))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
+
+    @Test
+    void legacyTokenUsesBasicV2ButCannotFilterByPrivateContext() throws Exception {
+        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
+        String authorization = "Bearer " + legacyToken(List.of("timeline.read"));
+        String v2 = "/api/chatgpt/timeline/v2/logs";
+        http.perform(get(v2).header(HttpHeaders.AUTHORIZATION, authorization).queryParam("place", "HOME"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().json("{\"error\":\"context_consent_required\"}", JsonCompareMode.STRICT));
+        verifyNoInteractions(logs);
+        http.perform(get(v2).header(HttpHeaders.AUTHORIZATION, authorization).queryParam("sort", "history"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"items\":[],\"emptyReason\":\"empty_timeline\"}", JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+            "null,null", "-1.0,null", "0.0,null", "0.1,1", "2.99,1",
+            "3.0,3", "4.49,3", "4.5,5", "5.0,5", "5.01,null"
+    })
+    void serializesTheFeelingBucketAtTheExactBoundaries(String rating, Integer expected) throws Exception {
+        var title = new TitleEntity(UUID.randomUUID(), TitleType.movie, "Feeling boundary");
+        var log = new WatchLogEntity(UUID.randomUUID(), title, Status.DONE);
+        log.setRating(rating == null ? null : new BigDecimal(rating));
+
+        when(auth.isActiveChatGptDevice(USER, DEVICE)).thenReturn(true);
+        when(logs.findFiltered(USER, null, "DONE", null, null, null, null,
+                null, null, null, null, false, PageRequest.of(0, 20))).thenReturn(List.of(log));
+
+        var ratingField = jsonPath("$[0].rating");
+        http.perform(get(API).header(HttpHeaders.AUTHORIZATION, "Bearer " + legacyToken(List.of("timeline.read")))
+                        .queryParam("status", "DONE"))
+                .andExpect(status().isOk())
+                .andExpect(ratingField.hasJsonPath())
+                .andExpect(ratingField.value(equalTo(expected)));
     }
 
     @Test

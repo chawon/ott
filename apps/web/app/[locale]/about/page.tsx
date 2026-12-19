@@ -5,22 +5,24 @@ import {
   Globe,
   Laptop,
   type LucideIcon,
+  MessageCircle,
   MonitorDown,
   Puzzle,
   Smartphone,
   Store,
-  Wallet,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
+import AboutInstallOptions from "@/components/AboutInstallOptions";
 import BrowserExtensionJsonLd from "@/components/BrowserExtensionJsonLd";
 import SoftwareApplicationJsonLd from "@/components/SoftwareApplicationJsonLd";
 import StoreCampaignLink from "@/components/StoreCampaignLink";
 import { Link as IntlLink } from "@/i18n/routing";
 import { buildGooglePlayStoreUrl } from "@/lib/android-acquisition.mjs";
 import {
+  CHATGPT_DIRECTORY_URL,
   localizedAlternates,
   localizedBrowserExtensionUrls,
   localizedOpenGraph,
@@ -72,6 +74,20 @@ export default function AboutPage() {
   const locale = useLocale();
   const tAbout = useTranslations("About");
   const storeUrls = localizedStoreUrls(locale);
+  const aboutStoreLinks = {
+    "android-play": buildGooglePlayStoreUrl({
+      baseUrl: storeUrls.googlePlay,
+      campaign: "about_page",
+      content: "platform_card",
+    }),
+    "ios-appstore": storeUrls.appStore,
+    "macos-appstore": storeUrls.macAppStore,
+    "windows-store": buildNativeStoreUrl({
+      platform: "windows-store",
+      locale,
+      campaign: "about_platform_card",
+    }),
+  } satisfies Record<StorePlatform, string>;
   const browserExtensionUrls = localizedBrowserExtensionUrls(locale);
   const extensionLinks = [
     {
@@ -121,11 +137,7 @@ export default function AboutPage() {
       icon: Smartphone,
       links: [
         {
-          href: buildGooglePlayStoreUrl({
-            baseUrl: storeUrls.googlePlay,
-            campaign: "about_page",
-            content: "platform_card",
-          }),
+          href: aboutStoreLinks["android-play"],
           label: tAbout("platformAndroidLink"),
           external: true,
           icon: Store,
@@ -138,7 +150,7 @@ export default function AboutPage() {
       icon: Apple,
       links: [
         {
-          href: storeUrls.appStore,
+          href: aboutStoreLinks["ios-appstore"],
           storePlatform: "ios-appstore",
           label: tAbout("platformIosLink"),
           external: true,
@@ -152,7 +164,7 @@ export default function AboutPage() {
       icon: Laptop,
       links: [
         {
-          href: storeUrls.macAppStore,
+          href: aboutStoreLinks["macos-appstore"],
           storePlatform: "macos-appstore",
           label: tAbout("platformMacosLink"),
           external: true,
@@ -166,11 +178,7 @@ export default function AboutPage() {
       icon: MonitorDown,
       links: [
         {
-          href: buildNativeStoreUrl({
-            platform: "windows-store",
-            locale,
-            campaign: "about_platform_card",
-          }),
+          href: aboutStoreLinks["windows-store"],
           storePlatform: "windows-store",
           label: tAbout("platformWindowsLink"),
           external: true,
@@ -179,15 +187,21 @@ export default function AboutPage() {
       ],
     },
     {
-      title: tAbout("platformTossTitle"),
-      description: tAbout("platformTossDesc"),
-      icon: Wallet,
+      title: tAbout("platformChatgptTitle"),
+      description: tAbout("platformChatgptDesc"),
+      icon: MessageCircle,
       links: [
         {
-          href: "https://minion.toss.im/XYvjpUB2",
-          label: tAbout("platformTossLink"),
+          href: CHATGPT_DIRECTORY_URL,
+          label: tAbout("platformChatgptLink"),
           external: true,
-          icon: Wallet,
+          icon: MessageCircle,
+        },
+        {
+          href: "/ai/connect",
+          label: tAbout("platformChatgptGuideLink"),
+          external: false,
+          icon: ArrowRight,
         },
       ],
     },
@@ -220,23 +234,31 @@ export default function AboutPage() {
           </p>
         </section>
 
-        <section id="platforms" className="space-y-6">
+        <section aria-labelledby="platforms-title" className="space-y-6">
           <div className="space-y-2">
-            <h2 className="border-b border-border pb-2 text-xl font-semibold">
+            <h2
+              id="platforms-title"
+              className="border-b border-border pb-2 text-xl font-semibold"
+            >
               {tAbout("platformsTitle")}
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
               {tAbout("platformsDesc")}
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <AboutInstallOptions storeLinks={aboutStoreLinks} />
+          <div
+            id="platforms"
+            tabIndex={-1}
+            className="scroll-mt-20 grid gap-4 sm:grid-cols-2"
+          >
             {platforms.map((platform, index) => {
               const PlatformIcon = platform.icon;
 
               return (
                 <article
                   key={platform.title}
-                  className="rounded-2xl border border-border bg-muted/30 p-5"
+                  className="rounded-lg border border-border bg-card p-5"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-xs font-semibold tracking-[0.18em] text-muted-foreground">
@@ -258,19 +280,21 @@ export default function AboutPage() {
                           <>
                             <LinkIcon
                               aria-hidden="true"
-                              className="h-3.5 w-3.5"
+                              className="size-3.5 shrink-0"
                             />
-                            <span>{link.label}</span>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                              {link.label}
+                            </span>
                             {link.external ? (
                               <ExternalLink
                                 aria-hidden="true"
-                                className="h-3 w-3"
+                                className="size-3 shrink-0"
                               />
                             ) : null}
                           </>
                         );
                         const className =
-                          "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-card";
+                          "inline-flex min-h-12 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
                         return link.storePlatform ? (
                           <StoreCampaignLink
                             key={link.href}

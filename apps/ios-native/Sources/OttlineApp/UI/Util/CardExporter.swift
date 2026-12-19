@@ -218,7 +218,7 @@ public enum CardExporter {
                     isEn ? "Weekly record recap" : "지난주 기록 회고",
                     isEn
                         ? "\(report.previousWeekLogs) records from last week, gathered into one card."
-                        : "지난주 남긴 \(report.previousWeekLogs)개의 기록을 한 장에 모았습니다.",
+                        : "지난주 남긴 \(report.previousWeekLogs)개의 기록을 한 장에 모았어요.",
                     [
                         (isEn ? "Last week" : "지난주 기록", "\(report.previousWeekLogs)"),
                         (isEn ? "Total records" : "총 기록", "\(report.totalLogs)"),
@@ -233,10 +233,10 @@ public enum CardExporter {
                     topGenre != "-"
                         ? (isEn
                             ? "Your most logged genre this month is \(topGenre) (\(report.monthlyTopGenreCount))."
-                            : "이번 달 가장 많이 남긴 장르는 \(topGenre)입니다. 총 \(report.monthlyTopGenreCount)회 기록했어요.")
+                            : "이번 달 가장 많이 남긴 장르는 \(topGenre)예요. 총 \(report.monthlyTopGenreCount)번 기록했어요.")
                         : (isEn
                             ? "Log more this month to enrich your genre card."
-                            : "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해집니다."),
+                            : "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해져요."),
                     [
                         (isEn ? "This month" : "이번 달 기록", "\(report.thisMonthLogs)"),
                         (isEn ? "Top genre" : "이번 달 최다 장르", topGenre),
@@ -406,7 +406,7 @@ public enum CardExporter {
             let brandFont = pretendardFont(name: "Pretendard-ExtraBold", size: 46, weight: .heavy)
             ("ottline" as NSString).draw(at: CGPoint(x: 128, y: 120), withAttributes: [.font: brandFont, .foregroundColor: navy])
             let subBrandFont = pretendardFont(name: "Pretendard-Bold", size: 20, weight: .bold)
-            ("ON THE TIMELINE · PRIVATE RECOVERY CARD" as NSString).draw(
+            ((isEn ? "ON THE TIMELINE · OTTLINE RECOVERY CARD" : "ON THE TIMELINE · ottline 복구 카드") as NSString).draw(
                 at: CGPoint(x: 128, y: 180),
                 withAttributes: [.font: subBrandFont, .foregroundColor: orange]
             )
@@ -432,8 +432,8 @@ public enum CardExporter {
             )
 
             let guideText = isEn
-                ? "1. Open ottline on your new phone or browser.\n2. Go to My Space → Link with code.\n3. Enter the code above to restore your timeline."
-                : "1. 새 휴대폰이나 웹에서 ottline을 열어요.\n2. [내 공간 → 연결 코드로 이어받기]를 선택해요.\n3. 위의 연결 코드를 입력하면 타임라인이 그대로 이어져요."
+                ? "1. Open ottline on your new device or browser.\n2. Open My space and enter this record connection code.\n3. Your saved timeline will continue right away."
+                : "1. 새 기기나 웹에서 ottline을 열어요.\n2. 내 공간에서 기록 연결 코드를 입력해 주세요.\n3. 저장해 둔 타임라인이 그대로 이어져요."
             let guideFont = pretendardFont(name: "Pretendard-Regular", size: 30, weight: .regular)
             _ = drawWrappedText(guideText, font: guideFont, color: muted, x: 128, y: 660, maxWidth: w - 256, maxHeight: 240)
 

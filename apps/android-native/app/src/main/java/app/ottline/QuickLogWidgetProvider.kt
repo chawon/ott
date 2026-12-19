@@ -352,7 +352,7 @@ class QuickLogWidgetProvider : AppWidgetProvider() {
                     ""
                 }
                 "$prefix${item.titleName}"
-            } ?: if (isEn) "Quick Record" else "빠른 기록"
+            } ?: if (isEn) "Quick record" else "빠른 기록"
 
             views.setTextViewText(R.id.widget_btn_record_label, label)
             val mainIntent = snapshot.continueItem?.takeIf { it.isInProgress }?.let { cont ->
@@ -372,7 +372,7 @@ class QuickLogWidgetProvider : AppWidgetProvider() {
         private fun buildCompactViews(context: Context, snapshot: WidgetSnapshot): RemoteViews {
             val isEn = snapshot.isEnglish
             val views = RemoteViews(context.packageName, R.layout.widget_quick_log)
-            views.setTextViewText(R.id.widget_btn_record_label, if (isEn) "Quick Record" else "빠른 기록")
+            views.setTextViewText(R.id.widget_btn_record_label, if (isEn) "Quick record" else "빠른 기록")
             views.setTextViewText(R.id.widget_btn_video_label, if (isEn) "Video" else "영상")
             views.setTextViewText(R.id.widget_btn_book_label, if (isEn) "Book" else "책")
 
@@ -405,7 +405,7 @@ class QuickLogWidgetProvider : AppWidgetProvider() {
             val isEn = snapshot.isEnglish
             val views = RemoteViews(context.packageName, R.layout.widget_quick_log_medium)
             views.setTextViewText(R.id.widget_month_badge, snapshot.monthBadge)
-            views.setTextViewText(R.id.widget_btn_record_label, if (isEn) "Quick Record" else "빠른 기록")
+            views.setTextViewText(R.id.widget_btn_record_label, if (isEn) "Quick record" else "빠른 기록")
             views.setTextViewText(R.id.widget_btn_video_label, if (isEn) "Video" else "영상")
             views.setTextViewText(R.id.widget_btn_book_label, if (isEn) "Book" else "책")
 
@@ -569,7 +569,7 @@ class QuickLogWidgetProvider : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.widget_empty_subtitle,
-                        if (isEn) "Log movies, series, and books in seconds" else "방금 본 영상이나 읽던 책을 가볍게 기록해보세요"
+                        if (isEn) "Record movies, series, and books in seconds" else "방금 본 영상이나 읽던 책을 가볍게 기록해보세요"
                     )
                 }
                 views.setOnClickPendingIntent(

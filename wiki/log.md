@@ -1,5 +1,63 @@
 # Wiki Log
 
+## 2026-12-16 첫 기록 전후의 홈
+
+[Web/PWA `2fb25fd`](https://github.com/chawon/ott/actions/runs/49685216099)에서 홈 하단의 인기 작품 보충을 종료했다. 기록이 없는 경우에만 공개 이야기를 최대 4건 보여 준다. 첫 기록 추천과 ‘함께’ 탭은 유지한다. Android팀이 09시 55분(KST)에 [정식 트랙에 제출한 `2.0.11 (35)`](https://github.com/chawon/ott/actions/runs/49687079240)를 12시 39분에 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 확인했다. 실기기 검증은 [Android #305](https://github.com/chawon/ott/issues/305)에서 이어간다. [홈 동작](pages/features/home-popular-fallback.md) · [출시와 검증](../docs/changes/home-record-state-2026-12-16.md)
+
+## 2026-12-15 Apple 2.0.4 공개 확인
+
+10시 22분(KST) 한국([iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone) · [iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad) · [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac))과 미국([iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone) · [iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad) · [Mac](https://apps.apple.com/us/app/id6780318110?platform=mac))의 여섯 페이지에서 최신 버전 `2.0.4`를 확인했다. [12월 14일 제출한 빌드 31](https://github.com/chawon/ott/issues/277#issuecomment-7698210007)의 기준 커밋은 [`4f22539`](https://github.com/chawon/ott/commit/4f2253933951e43371e2b3c33b045d449de8ee47)이다.
+
+한국어 설명의 `ottline(오티티라인)` 표기와 한·영 기기별 안내를 확인했다. iPhone·iPad는 잠금 화면과 공유 시트, Mac은 `⌘N`과 알림 센터를 안내한다. iPhone·iPad에는 연말 결산과 공유 카드가 포함됐다. Mac은 TestFlight에서 검증했고 iPhone·iPad 정식 설치판 검증은 남았다. [플랫폼 현황](../docs/platforms.md) · [검증 항목](../docs/changes/feeling-score-and-csv-contract-2026-12-08.md#출시와-복구)
+
+## 2026-12-14 Apple 2.0.4 (31) App Store 심사 제출
+
+21시 03분(KST) App Store Connect에 [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110) `2.0.4 (31)`(`OttlineApp.ipa`)과 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac) `2.0.4 (31)`(`ottline.pkg`, Universal `x86_64`·`arm64`) 심사를 제출했다(`Waiting for Review`). 서명 빌드 기준은 [`4f22539`](https://github.com/chawon/ott/commit/4f2253933951e43371e2b3c33b045d449de8ee47)이며 병합 후 [iOS CI](https://github.com/chawon/ott/actions/runs/49124327855)·[macOS CI](https://github.com/chawon/ott/actions/runs/49124327905)·[미서명 iOS 아카이브 검사](https://github.com/chawon/ott/actions/runs/49124349641)를 통과했다. [Mac TestFlight 실기기](https://github.com/chawon/ott/issues/277#issuecomment-7697732891) `2.0.4 (31)`에서 기존 세션·연결 코드 보존과 Keychain 기반 오프라인 복구([#237](https://github.com/chawon/ott/issues/237)), 느낌 선택 지우기·한·영 11열 CSV([#277](https://github.com/chawon/ott/issues/277)), 한·영 문구([#266](https://github.com/chawon/ott/issues/266)), Spotlight 브랜드 검색(`오티티`, [#187](https://github.com/chawon/ott/issues/187))을 확인했다. 제출 당시 공개판은 `2.0.2`였다. [플랫폼 현황](../docs/platforms.md) · [변경안 검증](../docs/changes/feeling-score-and-csv-contract-2026-12-08.md#출시와-복구) · [iOS Wiki](pages/platforms/native.md) · [macOS Wiki](pages/platforms/macos-native.md) · [제출 보고 #277](https://github.com/chawon/ott/issues/277)
+
+## 2026-12-14 이야기 티켓 공개
+
+[API](https://github.com/chawon/ott/actions/runs/49215589675)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/49215926881)를 같은 커밋 `53ad93f`로 배포했다. Chromium에서 운영 Web에 접속해 수신 후 저장과 링크 닫기를 확인했다. [이용 방법](pages/features/share-card.md#이야기-티켓) · [검증 범위와 남은 실기기 확인](../docs/changes/story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인)
+
+## 2026-12-14 네이티브 스토어 확인
+
+21시 18분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) Microsoft Store 공개 카탈로그에서 Windows `2.0.6.0`의 x64·arm64 배포를 확인했다. [공개판 빌드 및 제출](pages/platforms/ms-store.md) · [정식 설치판 확인 #275](https://github.com/chawon/ott/issues/275)
+
+10시 10분(KST) [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 `app.ottline` 버전 `2.0.10`을 확인했다. [Play 배포](https://github.com/chawon/ott/actions/runs/49119801172)의 버전 코드는 `34`다. 기존 설치판의 기록·연결 보존과 한·영 CSV는 [Android #276](https://github.com/chawon/ott/issues/276)에서 추적한다.
+
+오전 확인 당시 [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `2.0.6.0`은 Partner Center에서 `PreProcessing`이었다. [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) 카탈로그에는 `2.0.5.0`이 표시됐다. [iPhone·iPad](https://apps.apple.com/kr/app/id6780318110)와 [Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)의 공개판은 `2.0.2`이며 [Apple #277](https://github.com/chawon/ott/issues/277)에서 `2.0.4 (31)` 서명판을 추적한다.
+
+## 2026-12-12 기록 수정 이력 조회
+
+[공통 API #292](https://github.com/chawon/ott/pull/292)의 [main 병합본 `146aab6`](https://github.com/chawon/ott/commit/146aab6b744e639779e5a993493ec0e1ec314f6f)이 [CI](https://github.com/chawon/ott/actions/runs/48968882788)를 통과했다. 같은 커밋으로 이미지를 다시 빌드해 [운영에 배포했다](https://github.com/chawon/ott/actions/runs/48976022566/attempts/2). [배포 설정](https://github.com/chawon/ott/commit/1656cf4940a436bbf8f5a73a3c68dc60fe58175e)과 실제 이미지, `APP_VERSION`이 일치했다. Web/PWA는 `54375ef`를 유지했다.
+
+- 활성 기기에서 해당 타임라인에 남아 있는 기록의 수정 이력을 조회한다. [정렬과 조회 범위](../docs/product-contracts.md#logs) · [전체 이력 복원 후속 #280](https://github.com/chawon/ott/issues/280)
+- [기동 준비 검사 #294](https://github.com/chawon/ott/pull/294)를 추가했다. 새 Pod가 준비되는 동안 기존 Pod가 요청을 처리했다. 전환 중 보낸 미인증 요청 세 건 모두 예상대로 401을 받았다. 교체 후 운영에서 미인증 이력 요청의 401 응답, 한·영 작품 검색, 영화 상세와 시즌 목록을 확인했다.
+- 운영 Pod의 실행 파일과 동일한 사본을 별도 PostgreSQL에서 구동했다. 합성 계정의 조회·기기 해제·계정 분리, 동일 시각의 수정 이력 순서와 조회 한도를 확인했다. 기존 설치판의 실기기 확인은 남아 있다.
+
+## 2026-12-12 공통 API와 Web/PWA 라이브러리 업데이트
+
+[라이브러리 업데이트 #286](https://github.com/chawon/ott/issues/286)를 반영한 `main` 커밋 [`54375ef0d36488c3347a97e3eabd762605a39c46`](https://github.com/chawon/ott/commit/54375ef0d36488c3347a97e3eabd762605a39c46)은 [API 검증](https://github.com/chawon/ott/actions/runs/48961655081)과 [Web 검증](https://github.com/chawon/ott/actions/runs/48962920802)을 통과했다. API를 먼저 배포하고 기존 Web과의 호환성을 확인한 뒤 같은 커밋으로 Web을 배포했다.
+
+- [공통 API 배포](https://github.com/chawon/ott/actions/runs/48963370608) 후 Spring Boot `4.2.0` 기동, 영화 검색, 한·영 ‘함께’ 조회와 기존 Web을 통한 DB 조회를 확인했다. 공용 AI와 ChatGPT 모두 인증 없이 타임라인을 요청하면 401을 반환했다.
+- [Web/PWA 배포](https://github.com/chawon/ott/actions/runs/48963636542) 후 Next.js `16.5.1`, React `19.3.1`, MCP 클라이언트·서버 `2.5.0` 등 패키지 11개의 설치 버전이 잠금 파일과 일치했다. 공개 사이트에서 한·영 AI 연결 안내와 OAuth 메타데이터, ChatGPT 읽기 전용 도구 목록을 확인했다. 운영 Web에서 공유 카드 PNG(1080×1920)를 생성했다.
+- 두 서비스의 운영 이미지와 `APP_VERSION`이 일치하고 Argo CD가 동기화됐다. DB 스키마 변경과 네이티브 앱 스토어 출시는 없었다.
+
+## 2026-12-12 이전 Expo iOS 앱 보관
+
+SwiftUI 업데이트에 필요한 [Expo 소스와 재현 절차](../archive/ios-expo/DEVELOPMENT.md)를 보관하고 루트 npm 설치에서 분리했다. 이전 기록의 `apps/native`는 당시 작업 경로다. [작업 이슈 #284](https://github.com/chawon/ott/issues/284)
+
+## 2026-12-09 AlternativeTo 외부 디렉터리 등재 (#190)
+
+00:11 KST에 영문 소프트웨어 디렉터리 [AlternativeTo](https://alternativeto.net/software/ottline/about/) 등재와 주요 대안 서비스(`Letterboxd`, `Goodreads`, `The StoryGraph`, `Serializd`, `Sequel`) 연결을 확인했다. 디렉터리 정책에 따라 공식 웹사이트 링크는 UTM 없는 정식 URL로 등록했으며, 유입·첫 기록 전환은 자체 `acquisition`의 `bySource`(`alternativeto.net`, `referral`) 기준으로 분리 추적한다. [GEO/SEO](pages/architecture/geo-seo.md) · [#190](https://github.com/chawon/ott/issues/190)
+
+## 2026-12-08 Windows 2.0.5.0 공개 확인 및 Store 업데이트 백필 검증 (#238)
+
+20:56 KST에 Partner Center Submission ID `1152921505702614581`(`main` `66d9700`, [PR #252](https://github.com/chawon/ott/pull/252), [병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848))의 `Published` 전환과 한국(`ko-KR`)·미국(`en-US`) Microsoft Store 카탈로그의 Windows `2.0.5.0`(`x64`·`arm64`) 및 한·영 제품 제목 `ottline`(정책 `10.1.1.1` 조치) 반영을 확인했다. ARM64 실기기 Store 정식 설치판(`ChawonLee.ottline` `2.0.5.0`, `Arm64`, `SignatureKind: Store`, `Status: Ok`)에서 `2.0.4.0 → 2.0.5.0` 업데이트 후 로컬 DB 보존과 Windows 자격 증명 관리자(`ottline:vault.device_local`, 사용자 SID·`pairingCode` 포함) 자동 백필을 비파괴로 확인했으며, 같은 PC 삭제·재설치 및 브라우저 `Windows ↔ Web` 교차 동기화 검증은 [#238](https://github.com/chawon/ott/issues/238)에서 계속 진행한다. [Microsoft Store](pages/platforms/ms-store.md) · [플랫폼 현황](../docs/platforms.md) · [#238](https://github.com/chawon/ott/issues/238)
+
+## 2026-12-06 Windows 2.0.5.0 Microsoft Store 심사 제출 (#238 · 스토어 제목 ottline 정리)
+
+[PR #252](https://github.com/chawon/ott/pull/252) 병합본 `main` `66d9700`([병합본 CI](https://github.com/chawon/ott/actions/runs/47647262848), `Ottline.Tests` `86/86` 통과)을 기준으로 `2.0.5.0` 멀티아키텍처 MSIXBundle(`x64`·`arm64`, SHA-256 `0646BBAB0B065A672715F1EB65110BD7FDE823695B3DEB56E1105FC535413BBD`, Store Publisher `CN=A486532B-583B-4088-AFDE-FC4377E51968`)을 빌드·검증해 Partner Center Submission ID `1152921505702614581`로 제출했고 오류 `0`건으로 `Certification` 단계 진입을 확인했다. 12월 1일 심사 리포트(정책 `10.1.1.1`) 조치로 제출 프리뷰의 모든 언어 등록정보(`ko`·`en`) `BaseListing.Title`·`ShortTitle`·`VoiceTitle`이 `ottline`으로 적용된 것을 확인했으며, Store 정식 공개 후 `2.0.4.0 → 2.0.5.0` 업데이트·같은 PC 재설치 복구 실기기 검증은 [#238](https://github.com/chawon/ott/issues/238)에서 계속 진행한다. [Microsoft Store](pages/platforms/ms-store.md) · [#238](https://github.com/chawon/ott/issues/238)
+
 ## 2026-12-06 Windows 2.0.4.0 스토어 설치판 교차 동기화 실기기 검증 완료 (#161 종결)
 
 Microsoft Store 정식 공개판 `2.0.4.0`(`ChawonLee.ottline`, `Arm64`, `SignatureKind: Store`, 제출 `1152921505702533827` `Published`, 기준 `main` `e333197`) 실기기에서 `2.0.3.0 → 2.0.4.0` 업데이트 후 기존 기록·수정 이력 보존, Windows↔Android 양방향 자동 교차 동기화(수동 `지금 동기화` 없이 타임라인·창 활성화 자동 pull), 빠른 기록 UX 개선과 함께 2단·큐레이터 미노출을 확인하고 `#161`을 완료로 종결했다. 12월 1일 심사 리포트(`Pass with required fix` · 정책 `10.1.1.1`)에 따른 스토어 제목 `ottline` 정리는 차기 제출([#238](https://github.com/chawon/ott/issues/238) 재설치 복구 주기)에 함께 반영한다. [#161 종결](https://github.com/chawon/ott/issues/161#issuecomment-7453770405) · [Microsoft Store](pages/platforms/ms-store.md) · [Windows Wiki](pages/platforms/windows-native.md)

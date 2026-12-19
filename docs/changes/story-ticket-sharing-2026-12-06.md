@@ -41,7 +41,7 @@
 
 - **담당 및 카드 구조**:
   - **기획 담당**: 제품 기획 담당 ([#246](https://github.com/chawon/ott/issues/246))
-  - **관리 본부**는 [12월 11일 AI 연결 인수 #223](https://github.com/chawon/ott/issues/223) 이후 1단계를 편성한다. 착수 목표는 **12월 14일(월, KST)**이며 운영 공개일은 통합 검증 후 확정한다. [API #248](https://github.com/chawon/ott/issues/248) · [Web/PWA #249](https://github.com/chawon/ott/issues/249) · [마케팅 #250](https://github.com/chawon/ott/issues/250)
+  - **관리 본부**는 [12월 11일 AI 연결 인수 #223](https://github.com/chawon/ott/issues/223) 이후 1단계를 편성했다. 12월 14일(월, KST) API와 Web/PWA를 공개했다. [API #248](https://github.com/chawon/ott/issues/248) · [Web/PWA #249](https://github.com/chawon/ott/issues/249) · [마케팅 #250](https://github.com/chawon/ott/issues/250)
 
 ---
 
@@ -117,9 +117,9 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **API** | 티켓 스냅샷 생성·단건 공개 조회·닫기(`DELETE`/비활성화) 엔드포인트 및 테이블 추가, [`AccountDeletionService.java`](../../apps/api/src/main/java/com/watchlog/api/service/AccountDeletionService.java) 계정 전체 삭제 시 발행 티켓 일괄 삭제 연동 | 비선택 개인 필드·식별자 미노출, `WISHLIST` 발행 거부, 티켓 닫기 및 계정 삭제 후 즉시 비노출, 생성 레이트리밋 검증 | [API #248](https://github.com/chawon/ott/issues/248) · 대기 |
-| **Web/PWA** | [`ShareBottomSheet.tsx`](../../apps/web/components/ShareBottomSheet.tsx)·[`share.ts`](../../apps/web/lib/share.ts)에 `티켓 건네기`(`Pass a story ticket`) 생성·공유·링크 복사·닫기 추가, 공개 수신 경로(예: `/[locale]/t/[code]`) 서버 OG 메타데이터·티켓 카드·OTT/서점 이동·`보고 싶어요 담아두기` 초안 연결 구현 | 한·영 라이트/다크, 카카오톡·모바일 브라우저 미리보기, OTT/ISBN 연결 정상 동작, 미설치 첫 방문자 `담아두기 → 기록 남기기` 로컬 우선 저장 확인 | [Web/PWA #249](https://github.com/chawon/ott/issues/249) · 대기 |
-| **마케팅** | 발행·공유 요청·수신자 실제 열람·감상처 이동·첫 저장을 정의한다. | 합성 티켓으로 미리보기·본인 확인·중복 세션 제외를 검증하고 공개 후 28일 결과를 집계한다. | [마케팅 #250](https://github.com/chawon/ott/issues/250) · 대기 |
+| **API** | 티켓 스냅샷 생성·단건 공개 조회·닫기(`DELETE`/비활성화) 엔드포인트 및 테이블 추가, [`AccountDeletionService.java`](../../apps/api/src/main/java/com/watchlog/api/service/AccountDeletionService.java) 계정 전체 삭제 시 발행 티켓 일괄 삭제 연동 | 비선택 개인 필드·식별자 미노출, `WISHLIST` 발행 거부, 티켓 닫기 및 계정 삭제 후 즉시 비노출, 생성 레이트리밋 검증 | [API #248](https://github.com/chawon/ott/issues/248) · [12월 14일 운영 반영](https://github.com/chawon/ott/actions/runs/49215589675) |
+| **Web/PWA** | [`ShareBottomSheet.tsx`](../../apps/web/components/ShareBottomSheet.tsx)·[`TicketPublisher.tsx`](../../apps/web/components/story-ticket/TicketPublisher.tsx)·[`TicketReceiver.tsx`](../../apps/web/components/story-ticket/TicketReceiver.tsx)에 `티켓 건네기`(`Pass a story ticket`) 생성·공유·링크 복사·닫기 추가, 공개 수신 경로 `/t/[code]`와 `/en/t/[code]`의 서버 OG 메타데이터·티켓 카드·OTT/서점 이동·`보고 싶어요 담아두기` 초안 연결 구현 | 한·영 라이트/다크, 카카오톡·모바일 브라우저 미리보기, OTT/ISBN 연결 정상 동작, 미설치 첫 방문자 `담아두기 → 기록 남기기` 로컬 우선 저장 확인 | [Web/PWA #249](https://github.com/chawon/ott/issues/249) · [12월 14일 운영 반영](https://github.com/chawon/ott/actions/runs/49215926881). 실제 휴대폰의 메신저와 OS 공유 창은 미확인 |
+| **마케팅** | 발행·공유 요청·수신자 실제 열람·감상처 이동·첫 저장을 정의한다. | 합성 티켓으로 미리보기·본인 확인·중복 세션 제외를 검증하고 공개 후 28일 결과를 집계한다. | [마케팅 #250](https://github.com/chawon/ott/issues/250) · 합성 세션 대조 완료. 12월 15일부터 28일간 관찰 |
 | **Android** | 2단계에서 공유 시트에 `티켓 건네기` 추가 및 Android `Intent.ACTION_SEND`로 티켓 링크 전달 (수신 앱 링크는 1단계 웹 경로와 호환 점검) | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPhone** | 2단계에서 `apple-core` 공유 시트에 `티켓 건네기`(`UIActivityViewController`) 추가 | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPad** | iPhone과 동일 (`apple-core` 공유, popover/sheet 대응) | 1단계 웹 전환 검증 후 확장 | **2단계 확장 예정** |
@@ -133,9 +133,19 @@
 
 ## 5. 출시와 복구
 
-- **선행 변경과 적용 순서**:
-  - **12월 11일(금)**은 기존 AI 공용 연결의 본부 인수일이다. **12월 14일(월) 착수 목표**로 API가 발행·공개 조회·닫기 예시를 Web에 먼저 공유한다. Web은 발송·수신 화면과 초안을, 마케팅은 두 수신 행동의 측정 정의를 병행한다. [AI 인수 일정](https://github.com/chawon/ott/issues/223#issuecomment-7450851973)
-  - **1단계 출시는 별도 인수한다.** 합성 계정으로 단건 공개·철회, 기존 기록 보존, 감상처와 수신자의 실제 저장을 검증한 뒤 동일한 `main` 전체 SHA로 API 배포 → 운영 실응답 → Web 배포 순서로 진행한다. [배포 절차](../../AGENTS.md)
+### 12월 14일 운영 확인
+
+[API #300](https://github.com/chawon/ott/pull/300)과 [Web #301](https://github.com/chawon/ott/pull/301)을 차례로 병합했다. [최종 커밋 `53ad93f4687fe351b46206a02e9a401ed39f426c`](https://github.com/chawon/ott/commit/53ad93f4687fe351b46206a02e9a401ed39f426c)의 [API CI](https://github.com/chawon/ott/actions/runs/49214794089)와 [Web CI](https://github.com/chawon/ott/actions/runs/49214790187)가 통과했다.
+
+- [운영 API](https://github.com/chawon/ott/actions/runs/49215589675)에 V37을 적용했다. 합성 기록에서 첫 발행은 201, 같은 요청 재시도는 200과 동일 링크였다. 기본 공개 항목과 선택한 메모·장소를 구분했고 다른 계정은 원본으로 발행할 수 없었다.
+- [같은 커밋의 Web](https://github.com/chawon/ott/actions/runs/49215926881)을 배포한 뒤 운영 Pod에서 한·영 HTML과 1200×630 PNG를 확인했다. 메신저 미리보기용 HTML에 선택 메모가 없었다. Chromium 390×844에서 영어 초안 취소 후 기록과 대기열이 비었고, 한국어로 저장한 뒤에는 서버와 기기에 기록 한 건씩, 대기열은 0건이었다. 보낸 사람의 메모는 수신자 기록에 복사되지 않았다. 저장 직후 새 티켓을 발행하고 클립보드의 주소가 발행한 링크와 일치하는지 확인한 뒤 해당 티켓을 닫았다. 이 브라우저 검증의 분석 요청은 차단했다.
+- 14시(KST)에 공개 도메인에서도 한·영 티켓과 미리보기 PNG가 200을 반환했다. HTML 응답의 `no-store`, `no-referrer`, `noindex`를 확인했다. 링크를 닫자 본문 API와 미리보기 API 및 PNG가 410을 반환했다. 두 언어 모두 닫힘 안내를 표시했다. 임시 계정·기기·기록·티켓·작품을 정리한 뒤 해당 API는 404를 반환했다. 검증 전후 전체 기록과 수정 이력 건수는 같았다.
+- [API 배포 설정](https://github.com/chawon/ott/commit/66dc72f7906d014b3fdeb94e85c138108a42a065)과 [Web 배포 설정](https://github.com/chawon/ott/commit/b4df397390ac5d112bab3741e800232ec0aec33f)의 이미지 태그와 `APP_VERSION`을 운영에서 대조했다. 두 Pod 모두 1/1 준비, 재시작 0회였고 Argo CD는 `Synced / Healthy`였다.
+- [격리 검증](https://github.com/chawon/ott/issues/249#issuecomment-7687012496)에서 도서 표지와 영상, 한·영 재발행을 확인했다. 실제 휴대폰의 카카오톡·iMessage 미리보기와 OS 공유 창 동작은 남아 있다.
+
+### 출시 순서와 복구 기준
+
+- 합성 계정으로 발행·수신·저장과 원본 보존을 확인했다. [배포 절차](../../AGENTS.md)에 따라 API를 먼저 배포하고 운영 응답을 확인한 뒤 같은 커밋의 Web을 배포했다.
 - **기존 데이터 보존 및 되돌림**:
   - 별도 스냅샷 테이블만 읽고 쓰므로 원본 `watch_logs`·`watch_log_history`에는 변경이 없다.
   - 스팸·오남용 등 이상 징후 발생 시 신규 티켓 생성만 일시 중단하거나 수신 화면을 기본 작품 안내 모드로 전환할 수 있으며 사용자의 원본 기록은 보존된다.
@@ -143,6 +153,10 @@
 ---
 
 ## 6. 출시 후 개선 판단
+
+12월 14일은 일부 시간만 공개됐다. 첫 28일은 KST 기준 2026년 12월 15일부터 2027년 1월 11일까지로 잡고, 1월 12일부터 [#250](https://github.com/chawon/ott/issues/250)에서 발행률과 수신 후 감상처 이동·실제 저장을 비교한다. 발송자 본인으로 확인된 열람과 내부 검증은 제외한다. 다른 브라우저에서 같은 발송자를 식별하기 어려운 한계를 명시한다.
+
+[추천 한마디 검토 #302](https://github.com/chawon/ott/issues/302#issuecomment-7687638615)에 따라 이번에는 기존 감상 메모만 선택해 공개한다. 티켓마다 추천 문구를 새로 적는 기능은 첫 관찰 결과를 보고 별도로 판단한다. 현재 발행 이벤트에는 메모 포함 여부가 없다.
 
 - **확인 구간 및 제외 기준**. 1단계 공개 후 완료 28일(KST) 동안 두 수신 행동을 관찰한다. 비교 가능한 모수와 제외 기준, 귀속 불확실성을 함께 기록한다. [측정 #250](https://github.com/chawon/ott/issues/250)
 - **판단 기준**:

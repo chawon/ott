@@ -37,6 +37,9 @@ public class ChatGptAuthorizationCodeEntity {
     @Column(name = "device_id", nullable = false, columnDefinition = "uuid")
     private UUID deviceId;
 
+    @Column(name = "context_allowed", nullable = false)
+    private boolean contextAllowed;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -57,6 +60,7 @@ public class ChatGptAuthorizationCodeEntity {
             String resource,
             UUID userId,
             UUID deviceId,
+            boolean contextAllowed,
             OffsetDateTime expiresAt
     ) {
         this.code = code;
@@ -67,6 +71,7 @@ public class ChatGptAuthorizationCodeEntity {
         this.resource = resource;
         this.userId = userId;
         this.deviceId = deviceId;
+        this.contextAllowed = contextAllowed;
         this.expiresAt = expiresAt;
     }
 
@@ -102,6 +107,10 @@ public class ChatGptAuthorizationCodeEntity {
         return deviceId;
     }
 
+    public boolean isContextAllowed() {
+        return contextAllowed;
+    }
+
     public OffsetDateTime getExpiresAt() {
         return expiresAt;
     }
@@ -111,7 +120,7 @@ public class ChatGptAuthorizationCodeEntity {
     }
 
     public boolean isExpired() {
-        return expiresAt.isBefore(OffsetDateTime.now());
+        return !expiresAt.isAfter(OffsetDateTime.now());
     }
 
     public void markUsed() {

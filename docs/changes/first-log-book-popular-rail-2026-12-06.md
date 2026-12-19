@@ -94,8 +94,8 @@ Open Library 순위의 단위는 작품이다. 12월 6일 주간 응답 상위 3
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **API** | [`TitleController.java`](../../apps/api/src/main/java/com/watchlog/api/web/TitleController.java) `GET /api/titles/popular`에 선택적 `type=book` 추가(기본값은 기존 영상 유지), [`Data4LibraryClient.java`](../../apps/api/src/main/java/com/watchlog/api/data4library/Data4LibraryClient.java) `loanItemSrch` `ISBN-13` 추출 + Open Library 주간 인기 클라이언트 + [`BookSearchService.java`](../../apps/api/src/main/java/com/watchlog/api/book/BookSearchService.java) 매칭 및 언어별 1일 캐시·장애 폴백(`200 []`) 구현 | ① `type` 미지정 시 기존 영상 응답 100% 일치, ② KO(정보나루→Kakao) / EN(Open Library→Google Books `sourceUrl`) 정상 변환 및 기존 ISBN `titleId` 보존, ③ 정보나루 `bookImageURL` 미사용, ④ 외부 장애 시 `200 []` 폴백 테스트 | 1단계 배정 · [API #255](https://github.com/chawon/ott/issues/255) |
-| **Web/PWA** | [`page.tsx`](../../apps/web/app/%5Blocale%5D/page.tsx)에서 `discussions` 내 `book` 필터 전달 및 `GET /api/titles/popular?type=book` 호출 추가, [`FirstLogActivationPanel.tsx`](../../apps/web/components/FirstLogActivationPanel.tsx) `책` 탭을 2줄 표지 레일(`최근 이야기가 오간 책` + `요즘 많이 읽는 책`) + 하단 `다른 책 검색하기`로 개편, 영문 `GOOGLE_BOOKS` 노출 시 [`GoogleBooksAttribution.tsx`](../../apps/web/components/GoogleBooksAttribution.tsx) 표시 및 도서 표지 해상도 기준 적용 | 한·영 라이트/다크·모바일/데스크톱에서 표지 클릭 → 기록 초안 오픈 → `기록 남기기` 저장, 레일 0건 폴백, 표지 화질·출처 로고 검증 | 1단계 배정 · [Web/PWA #256](https://github.com/chawon/ott/issues/256) |
+| **API** | [`TitleController.java`](../../apps/api/src/main/java/com/watchlog/api/web/TitleController.java) `GET /api/titles/popular`에 선택적 `type=book` 추가(기본값은 기존 영상 유지), [`Data4LibraryClient.java`](../../apps/api/src/main/java/com/watchlog/api/data4library/Data4LibraryClient.java) `loanItemSrch` `ISBN-13` 추출 + Open Library 주간 인기 클라이언트 + [`BookSearchService.java`](../../apps/api/src/main/java/com/watchlog/api/book/BookSearchService.java) 매칭 및 언어별 1일 캐시·장애 폴백(`200 []`) 구현 | ① `type` 미지정 시 기존 영상 응답 100% 일치, ② KO(정보나루→Kakao) / EN(Open Library→Google Books `sourceUrl`) 정상 변환 및 기존 ISBN `titleId` 보존, ③ 정보나루 `bookImageURL` 미사용, ④ 외부 장애 시 `200 []` 폴백 테스트 | [12월 18일 운영 확인](#12월-18일-운영-확인) · [API #255](https://github.com/chawon/ott/issues/255) |
+| **Web/PWA** | [`page.tsx`](../../apps/web/app/%5Blocale%5D/page.tsx)에서 `discussions` 내 `book` 필터 전달 및 `GET /api/titles/popular?type=book` 호출 추가, [`FirstLogActivationPanel.tsx`](../../apps/web/components/FirstLogActivationPanel.tsx) `책` 탭을 2줄 표지 레일(`최근 이야기가 오간 책` + `요즘 많이 읽는 책`) + 하단 `다른 책 검색하기`로 개편, 영문 `GOOGLE_BOOKS` 노출 시 [`GoogleBooksAttribution.tsx`](../../apps/web/components/GoogleBooksAttribution.tsx) 표시 및 도서 표지 해상도 기준 적용 | 한·영 라이트/다크·모바일/데스크톱에서 표지 클릭 → 기록 초안 오픈 → `기록 남기기` 저장, 레일 0건 폴백, 표지 화질·출처 로고 검증 | [12월 18일 운영 확인](#12월-18일-운영-확인) · [Web/PWA #256](https://github.com/chawon/ott/issues/256) |
 | **Android** | 2단계에서 [`HomeScreen.kt`](../../apps/android-native/app/src/main/java/app/ottline/ui/screens/HomeScreen.kt) `FirstLogActivationCard` `책` 탭에 동일 API 연동 | 1단계 Web 전환 검증 후 확장 (구버전은 기존 영상 `/titles/popular` 그대로 동작) | **2단계 확장 예정** |
 | **iPhone** | 2단계에서 `OttlineCore` 온보딩 `책` 탭에 동일 API 및 Google Books 출처 표시 연동 | 1단계 Web 전환 검증 후 확장 | **2단계 확장 예정** |
 | **iPad** | iPhone과 동일 (`OttlineCore` 공유) | 1단계 Web 전환 검증 후 확장 | **2단계 확장 예정** |
@@ -109,18 +109,24 @@ Open Library 순위의 단위는 작품이다. 12월 6일 주간 응답 상위 3
 
 ## 5. 출시와 복구
 
-- **선행 변경과 적용 순서**:
-  - 신규 운영 시크릿 키 추가가 필요 없으므로(`DATA4LIBRARY`·`KAKAO`·`GOOGLE_BOOKS` 기존 운영 키 재사용), 코드 검증이 끝나면 **동일 검증 `main` SHA로 API 배포 → 한·영 `GET /api/titles/popular` 영상 기본값 및 `type=book` 실응답 확인 → Web 배포** 순서로 반영한다([AGENTS.md](../../AGENTS.md)).
-  - 본부는 12월 11일(금) AI 연결 인수와 14일(월) 이야기 티켓 착수 다음 순번으로 API·Web/PWA를 편성한다. 18일(금) 두 팀의 여력을 점검하며 21일(월)을 잠정 착수 목표로 둔다. 먼저 여력이 생기면 앞당긴다. 공개일은 통합 검증 뒤 정한다. [AI 인수](https://github.com/chawon/ott/issues/223#issuecomment-7450851973) · [이야기 티켓 일정](https://github.com/chawon/ott/issues/246#issuecomment-7453492301)
-- **기존 데이터 보존 및 되돌림**:
-  - 읽기 전용 추천 후보 조회만 추가하므로 기존 기록·수정 이력·동기화에는 영향이 없다.
-  - 만약 정보나루 또는 Open Library 응답 품질 이슈가 발생하면 서버 설정(또는 빠른 롤백)으로 `type=book`이 빈 배열(`[]`)을 반환하게 하여 즉시 `함께` 도서 레일 + 검색 버튼 모드로 안전하게 되돌릴 수 있다.
+- 정보나루·Kakao·Google Books의 기존 운영 키를 사용했다. 후보 조회는 읽기 전용이다. 저장할 때 같은 판본이 이미 있으면 기존 작품 ID와 서지 정보를 보존한다. 기기에만 있던 책인지 확인하지 못하면 동기화 대기열에 유지한다.
+- 외부 순위를 가져오지 못하면 마지막 정상 목록이나 빈 배열을 반환한다. 인기 도서가 비어도 최근 이야기가 오간 책과 직접 검색은 사용할 수 있다.
+- 배포를 되돌릴 때는 먼저 Web을 [직전 배포판 `2fb25fd`](https://github.com/chawon/ott/actions/runs/49685216099)으로 복구한다. API도 되돌려야 하면 [직전 배포판 `53ad93f`](https://github.com/chawon/ott/actions/runs/49215589675)으로 복구하고 기존 영상 조회와 동기화를 확인한다.
+
+### 12월 18일 운영 확인
+
+[API #310](https://github.com/chawon/ott/pull/310)과 [Web #309](https://github.com/chawon/ott/pull/309)를 병합했다. [공통 커밋 `b1b71a9`](https://github.com/chawon/ott/commit/b1b71a95ecad2684e1f40a7c28a2c0526908fff9)에서 [API 검사](https://github.com/chawon/ott/actions/runs/49988357334)와 [Web 검사](https://github.com/chawon/ott/actions/runs/49988325062)를 통과했다. [API 배포](https://github.com/chawon/ott/actions/runs/50195782551) 후 공개 주소로 응답을 확인하고 같은 커밋으로 [Web을 배포했다](https://github.com/chawon/ott/actions/runs/50196239840).
+
+- **운영 API**에서 첫 조회는 두 언어 모두 빈 목록이었다. 순위 갱신 후 `GET /api/titles/popular?type=book&limit=6`은 한국어 Kakao 6권과 영어 Google Books 6권을 반환했다. `limit=20`은 각각 20권과 6권이었다. 표지, 영문 원문 링크, 언어 미지정 시 한국어 응답, 구형 iOS의 한국어 유지와 출처 표시 지원 시 영어 전환을 확인했다. 두 언어 모두 `type` 생략과 `type=video`의 영상 6편과 순서가 같았다.
+- **운영 Web**에서 Chromium 160의 한국어 390px·영어 1280px 화면을 확인했다. 책 탭을 열 때 인기 도서를 한 번 요청했고, 한·영 각각 표지 6개와 영문 Google Books 출처·원문 링크를 확인했다. 직접 검색을 열었다 닫거나 키보드로 연 초안을 취소하면 기록과 대기열은 모두 0건이었다. 오프라인에서 직접 저장했을 때 선택한 판본의 기록과 동기화 대기열에 같은 기록 ID가 한 건씩 남았다.
+- **배포 직후** Argo CD는 `Synced / Healthy`였고 두 Pod의 이미지와 `APP_VERSION`은 위 커밋과 일치했다. 09시 55분(KST)에 `/.well-known/ottline-version`이 한 차례 502를 반환한 뒤 `b1b71a9`를 반환했다. 이어 `/`와 `/en`, 버전 주소를 각각 세 번 확인해 모두 200을 받았다.
+- **저장 검증**은 임시 브라우저에서 진행했다. 운영 서버로 테스트 기록과 분석 이벤트를 보내지 않았다. 서버 저장과 다른 기기 동기화는 [격리 API](https://github.com/chawon/ott/issues/255#issuecomment-7795032181)와 [Web 통합 검증](https://github.com/chawon/ott/issues/256#issuecomment-7795078139)에서 확인했다. 휴대폰 실기기는 이번 운영 확인에서 제외했다.
 
 ---
 
 ## 6. 출시 후 개선 판단
 
-- **확인 구간 및 제외 기준**: 1단계 배포 후 완료 28일(KST) 동안 운영자·QA 세션을 제외하고 온보딩 `책` 탭 진입 대비 표지 선택 및 도서 첫 기록 저장 추이를 확인한다.
+- **2026년 12월 19일부터 2027년 1월 15일까지** 28일간(KST) 운영자·QA 세션을 제외하고 온보딩 `책` 탭 진입 대비 표지 선택 및 도서 첫 기록 저장 추이를 확인한다.
 - **판단 기준**:
   - **2단계 네이티브 확대**는 Web 공개 후 28일의 표지 선택·직접 검색·실제 첫 저장 결과를 확인한 뒤 Android·Apple·Windows별로 결정한다.
   - **후보 구성 미세 조정**: 정보나루 인기대출 상위권에 아동 학습만화 등이 과도하게 섞이는 현상이 관찰되면, 정보나루 `loanItemSrch`의 성인/일반 KDC 필터 파라미터 적용 또는 직전 14일 대출 급상승(`hotTrend`) 혼합을 후속 조정한다.

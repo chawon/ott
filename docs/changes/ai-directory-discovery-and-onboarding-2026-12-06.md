@@ -130,7 +130,7 @@
 | **API** | 공용 OAuth·읽기 경로, 같은 브라우저 기기 확인, 로컬 전용 첫 동기화와 빈 계정 생성, 기존 코드 연결 | 계정 격리, 중단·재시도, 기존 ID·이력·대기열 보존, 토큰 만료·갱신·해제, 제출판 회귀 | [API #224](https://github.com/chawon/ott/issues/224) |
 | **Web/PWA · 공용 원격 연결** | 공용 승인 세 경로, 한·영 안내·텍스트와 위젯의 첫 기록 귀환, `내 공간` 기록 복사 | 한·영 라이트·다크에서 세 경로, 같은 브라우저에서 실제 저장 후 재조회, 필터·권한별 안내, 실제 Claude 연결, 제출판 회귀 | [Web/PWA #225](https://github.com/chawon/ott/issues/225) |
 | **마케팅 · 디렉터리** | 한·영 검색어·설명·실연결 캡처, Gemini 콘솔 자격 확인, Claude 공식 제출과 오픈 카탈로그 등록 | 신청·접수·게시·실제 유입을 채널별로 기록하고 공개 URL이 확인되면 안내 | [마케팅 #226](https://github.com/chawon/ott/issues/226) · [Claude #242](https://github.com/chawon/ott/issues/242) · [카탈로그 #243](https://github.com/chawon/ott/issues/243) |
-| **ChatGPT 앱** | 12월 5일 제출한 버전은 #227에서 심사와 첫 게시를 추적한다. 다음 버전의 공용 연결·첫 기록은 심사 결과 확인 뒤 검토한다. | 기존 제출 자료와 동작 회귀, 다음 버전의 실제 대화·귀환 | [심사 #227](https://github.com/chawon/ott/issues/227) · [후속 #244](https://github.com/chawon/ott/issues/244) |
+| **ChatGPT 앱** | 12월 19일 `1.0.3` 공개 완료(#227). 다음 버전(#244)에 공용 연결 전면 통합(3갈래 승인·선택 동의·첫 기록 귀환·`refresh_token`)을 추진한다. | 기존 `1.0.3` 토큰·경로 호환, 7개 입력·동의 분기·실대화·귀환 | [공개 확인 #227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795) · [다음 버전 #244 계획](chatgpt-next-version-244-2026-12-19.md) |
 | **Android · iPhone · iPad · macOS · Windows** | 이 안건의 네이티브 접점은 기존 기기의 기록 연결 코드와 연결 해제다. 귀환 링크는 ottline 웹 기록 화면을 기본으로 하며 설치 앱 전환은 기기에서 확인한 조합만 안내한다. | 기존 기기 연결·해제와 기록 보존. 네이티브 재설치 복구는 별도 안건이다. | [네이티브 복구 #234](https://github.com/chawon/ott/issues/234) |
 | **확장 프로그램 (Chrome·Edge·Whale)** | OTT 빠른 기록 전달 보조 채널로 직접 변경 없음 | 영향 없음 | **해당 없음** |
 | **토스 인앱** | 토스 내부 완결 미니앱 원칙상 외부 서비스 이동 제외 | 영향 없음 | **명시적 미지원** |
@@ -149,6 +149,23 @@
   - 문제가 생기면 영향받은 신규 연결 경로를 닫고 기존 기기·기록·수정 이력과 코드 입력을 보존한다. 재연결 전에는 기존 토큰 폐기, 원래 계정 복귀, 중복 생성 여부를 합성 계정에서 확인한다.
 
 ---
+
+### 12월 11일 운영 인수
+
+- API #232와 Web #233을 병합한 `96ce950db28ddfbf4af7520168674073f8bded2b`의 두 CI가 통과했다. 운영 API의 실제 권한별 응답을 확인한 뒤 같은 커밋의 Web을 배포했다. Argo CD 동기화, 이미지, 양쪽 앱 버전과 Pod 준비 상태를 확인했다. [API CI](https://github.com/chawon/ott/actions/runs/48784504835) · [Web CI](https://github.com/chawon/ott/actions/runs/48784476968) · [API 배포](https://github.com/chawon/ott/actions/runs/48785524138) · [Web 배포](https://github.com/chawon/ott/actions/runs/48786095163)
+- 운영 임시 계정에서 기본 동의는 메모·장소·상황을 제외하고 선택 동의는 해당 값을 반환했다. 갱신한 연결을 해제한 직후 조회는 401이었고, 원래 브라우저와 다른 연결에서 같은 기록을 읽었다. 기존 ChatGPT 제출판의 인증 메타데이터, 두 MCP 버전, 다섯 가지 도구 입력, 위젯 주소·형식·보안 설정은 배포 전과 일치했다. [본부 검증](https://github.com/chawon/ott/issues/223#issuecomment-7620907671)
+- 운영 데스크톱 Chromium에서 새 타임라인 승인, 첫 기록 링크, 작품 저장 후 같은 연결에서 재조회, 기존 브라우저 재승인, 한·영 오프라인 클립보드 복사를 확인했다. 공개 주소에서 로컬 전용 합성 기록을 연결해 원래 기록·이력 ID와 선택 동의 메모를 확인했다. 별도 브라우저에서는 연결 코드로 같은 작품의 기본 필드를 읽었다. 설치형 Chromium의 완전 종료 후 오프라인 재실행과 대기열 보존은 같은 소스의 격리 환경에서 확인했다. [한국어 안내](https://ottline.app/ai/connect) · [English guide](https://ottline.app/en/ai/connect)
+- 새 브라우저에서 첫 동기화가 작품 목록을 처리하는 동안 첫 저장이 대기하는 사례를 확인했다. 작품의 제공자 ID 인덱스를 사용하는 #282를 병합했다. 합성 작품 1,800편 조건에서 저장 버튼을 누른 뒤 같은 연결에서 읽기까지 70.26초에서 3.29초로 줄었다. [수정 및 측정](https://github.com/chawon/ott/pull/282) · [최종 API CI](https://github.com/chawon/ott/actions/runs/48794562283) · [최종 Web CI](https://github.com/chawon/ott/actions/runs/48794539315)
+- 최종 `88d3bd6ae3233051ac280e6ba1ef25b55691c5f0`으로 운영 API의 권한별 조회·갱신·해제를 다시 확인한 뒤 Web을 반영했다. 운영 데스크톱 Chromium의 새 프로필에서 저장 버튼을 누른 뒤 8초 안에 같은 MCP 연결로 같은 작품을 읽었다. 서버 기록 한 건과 빈 대기열을 확인하고 임시 계정을 정리했다. 양쪽 Pod가 각각 1/1이었고 재시작은 0회였다. [최종 API 배포](https://github.com/chawon/ott/actions/runs/48798604500) · [최종 Web 배포](https://github.com/chawon/ott/actions/runs/48799153659)
+- 제품 오너의 요청으로 로그인한 Claude 클라우드의 연결·갱신과 휴대폰에서 첫 기록을 저장한 뒤 같은 대화에서 재조회하는 확인은 다음 실기기 점검 때 본부가 이어간다. 마케팅은 한·영 자료와 측정 기준을 인계했다. 디렉터리 접수·게시 결과는 채널별 이슈에서 관리한다. [본부 인수 #223](https://github.com/chawon/ott/issues/223) · [마케팅 자료 #262](https://github.com/chawon/ott/pull/262) · [Claude #242](https://github.com/chawon/ott/issues/242) · [카탈로그 #243](https://github.com/chawon/ott/issues/243)
+
+### 12월 12일 Claude 커스텀 커넥터 확인
+
+운영 Web `88d3bd6`에서 최초 연결 확인 후 한 시간 이상 지난 뒤 제품 오너가 Claude 커스텀 커넥터로 ottline 기록을 다시 조회했다. 도구 실행을 계속 허용한 상태에서 ottline 로그인이나 연결 동의 화면을 다시 거치지 않고 결과를 받았다. 다음 실기기 점검에서는 Claude 연결 해제 뒤 이전 권한으로 조회·갱신이 거부되는지, 휴대폰에서 첫 기록을 저장한 뒤 같은 대화에서 다시 읽을 수 있는지 확인한다. [본부 인수 기록](https://github.com/chawon/ott/issues/223#issuecomment-7620907671) · [Claude 제출 추적 #242](https://github.com/chawon/ott/issues/242)
+
+### 12월 12일 Web 보안 패치
+
+Web `2008029`에 Zod `4.6.6`과 `source-map-js` `1.2.2`를 배포했다. 격리 환경에서 공용 MCP의 한·영 승인과 첫 저장 후 같은 연결로 다시 읽기, ChatGPT 제출판의 읽기 권한과 해제 처리를 확인했다. 운영 Web 컨테이너에서 두 패키지 버전을 대조했다. 운영에서는 두 경로의 OAuth 메타데이터, 인증 없는 기록 조회 거부, ChatGPT 두 프로토콜 버전의 읽기 도구 목록과 한·영 연결 안내를 확인했다. [패치 #283](https://github.com/chawon/ott/pull/283) · [Web CI](https://github.com/chawon/ott/actions/runs/48949933272) · [운영 배포](https://github.com/chawon/ott/actions/runs/48950422479)
 
 ## 6. 출시 후 개선 판단
 

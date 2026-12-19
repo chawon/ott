@@ -12,9 +12,10 @@
     <RootNamespace>Ottline.App</RootNamespace>
     <StartupObject>Ottline.App.Program</StartupObject>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <UseCurrentRuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">true</UseCurrentRuntimeIdentifier>
     <EnableDefaultWindowsAppSdkContentItems>false</EnableDefaultWindowsAppSdkContentItems>
     <EnableDefaultWindowsAppSdkPRIResourceItems>false</EnableDefaultWindowsAppSdkPRIResourceItems>
-    <Version>2.0.4.0</Version>
+    <Version>2.0.5.0</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
     <Company>Chawon Lee</Company>
@@ -27,7 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ottline.Core\Ottline.Core.csproj" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" PrivateAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="1.8.251231004" />
   </ItemGroup>
 

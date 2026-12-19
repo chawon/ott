@@ -1,8 +1,12 @@
 package app.ottline.ui.util
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -383,7 +387,7 @@ object CardExporter {
                 subtitle = if (isEn) {
                     "${report.previousWeekLogs} records from last week, gathered into one card."
                 } else {
-                    "지난주 남긴 ${report.previousWeekLogs}개의 기록을 한 장에 모았습니다."
+                    "지난주 남긴 ${report.previousWeekLogs}개의 기록을 한 장에 모았어요."
                 },
                 metrics = listOf(
                     (if (isEn) "Last week's records" else "지난주 기록") to "${report.previousWeekLogs}",
@@ -398,15 +402,15 @@ object CardExporter {
                 headline = if (isEn) "Monthly genre recap" else "이번 달 장르 회고",
                 subtitle = if (topGenre != "-") {
                     if (isEn) {
-                        "Your most logged genre this month is $topGenre, with ${report.monthlyTopGenreCount} records."
+                        "Your most recorded genre this month is $topGenre, with ${report.monthlyTopGenreCount} records."
                     } else {
-                        "이번 달 가장 많이 남긴 장르는 ${topGenre}입니다. 총 ${report.monthlyTopGenreCount}회 기록했어요."
+                        "이번 달 가장 많이 남긴 장르는 ${topGenre}${koreanCopula(topGenre)}. 총 ${report.monthlyTopGenreCount}번 기록했어요."
                     }
                 } else {
                     if (isEn) {
-                        "Log more this month to make your genre card richer."
+                        "Leave more records this month to make your genre card richer."
                     } else {
-                        "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해집니다."
+                        "이번 달 기록을 더 남기면 장르 회고 카드가 풍성해져요."
                     }
                 },
                 metrics = listOf(
@@ -698,7 +702,7 @@ object CardExporter {
             color = Color.parseColor("#76716A")
         }
         canvas.drawText(
-            if (locale == "en") "PRIVATE RECOVERY CARD" else "연결 코드 개인 보관 카드",
+            if (locale == "en") "PRIVATE RECOVERY CARD" else "개인 복구 카드",
             128f,
             232f,
             subPaint
@@ -746,9 +750,9 @@ object CardExporter {
             color = Color.parseColor("#4A4A4A")
         }
         val guideText = if (locale == "en") {
-            "1. Open ottline on your new phone or browser.\n2. Go to My space → Link with code.\n3. Enter the code above to restore your timeline."
+            "1. Open ottline on your new phone or browser.\n2. Go to My space → Link with code.\n3. Enter the record connection code above to restore your timeline."
         } else {
-            "1. 새 휴대폰이나 웹에서 ottline을 열어요.\n2. [내 공간 → 연결 코드로 이어받기]를 선택해요.\n3. 위의 연결 코드를 입력하면 타임라인이 그대로 이어져요."
+            "1. 새 휴대폰이나 웹에서 ottline을 열어요.\n2. [내 공간 → 연결 코드로 이어받기]를 선택해요.\n3. 위의 기록 연결 코드를 입력하면 타임라인이 그대로 이어져요."
         }
         drawMultilineText(canvas, guideText, guidePaint, 128f, 690f, w - 256, 6)
 
@@ -828,6 +832,34 @@ object CardExporter {
             }
         }
 
+    suspend fun savePngBytesToGallery(context: Context, pngBytes: ByteArray, fileNamePrefix: String): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(pngBytes.isNotEmpty()) { "Empty PNG payload" }
+                val fileName = "${fileNamePrefix}_${System.currentTimeMillis()}.png"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ottline")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("MediaStore insert failed")
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(pngBytes)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    uri
+                } else {
+                    writePngBytesToShareCache(context, pngBytes, fileNamePrefix)
+                }
+            }
+        }
+
     suspend fun shareBitmap(context: Context, bitmap: Bitmap, fileNamePrefix: String, chooserTitle: String) {
         val uri = withContext(Dispatchers.IO) {
             writeBitmapToShareCache(context, bitmap, fileNamePrefix)
@@ -838,6 +870,58 @@ object CardExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /**
+     * Shares raw server-rendered PNG bytes via Android Chooser with a `PendingIntent` callback so
+     * [onTargetChosen] runs ONLY when the user selects a share target (not when canceling the sheet).
+     */
+    suspend fun sharePngBytesWithCompletion(
+        context: Context,
+        pngBytes: ByteArray,
+        fileNamePrefix: String,
+        chooserTitle: String,
+        shareText: String? = null,
+        onTargetChosen: (() -> Unit)? = null
+    ) {
+        val uri = withContext(Dispatchers.IO) {
+            writePngBytesToShareCache(context, pngBytes, fileNamePrefix)
+        }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!shareText.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = if (onTargetChosen != null) {
+            val token = YearEndShareCompletionRegistry.register(onTargetChosen)
+            val callbackIntent = Intent(context, YearEndShareChosenReceiver::class.java).apply {
+                putExtra(YearEndShareChosenReceiver.EXTRA_TOKEN, token)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                token.hashCode(),
+                callbackIntent,
+                flags
+            )
+            Intent.createChooser(sendIntent, chooserTitle, pendingIntent.intentSender)
+        } else {
+            Intent.createChooser(sendIntent, chooserTitle)
+        }
+        context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun writePngBytesToShareCache(context: Context, pngBytes: ByteArray, prefix: String): Uri {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "${prefix}_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { out ->
+            out.write(pngBytes)
+        }
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
     suspend fun shareCsvText(context: Context, csvContent: String, fileName: String, chooserTitle: String) {
@@ -928,6 +1012,16 @@ object CardExporter {
             (gSum / count).toInt().coerceIn(0, 255),
             (bSum / count).toInt().coerceIn(0, 255)
         )
+    }
+
+    internal fun koreanCopula(word: String): String {
+        val last = word.trim().lastOrNull { it.isLetterOrDigit() } ?: return "예요"
+        val code = last.code
+        return if (code in 0xAC00..0xD7A3) {
+            if ((code - 0xAC00) % 28 != 0) "이에요" else "예요"
+        } else {
+            "예요"
+        }
     }
 
     internal fun formatShareCardDotDate(iso: String): String {
@@ -1179,5 +1273,37 @@ object CardExporter {
                 canvas.drawPath(frownPath, strokePaint)
             }
         }
+    }
+}
+
+object YearEndShareCompletionRegistry {
+    private val callbacks = ConcurrentHashMap<String, () -> Unit>()
+
+    fun register(onChosen: () -> Unit): String {
+        val token = UUID.randomUUID().toString()
+        callbacks[token] = onChosen
+        return token
+    }
+
+    fun consume(token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val cb = callbacks.remove(token) ?: return false
+        cb()
+        return true
+    }
+
+    fun clearForTest() {
+        callbacks.clear()
+    }
+}
+
+class YearEndShareChosenReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val token = intent?.getStringExtra(EXTRA_TOKEN)
+        YearEndShareCompletionRegistry.consume(token)
+    }
+
+    companion object {
+        const val EXTRA_TOKEN = "app.ottline.extra.YEAR_END_SHARE_TOKEN"
     }
 }

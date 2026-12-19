@@ -195,20 +195,36 @@ class OttlineCoreTest {
             RecordFeelings.resolveFeeling(5.0, isBook = true, locale = "ko")
         )
         assertEquals(
-            RecordFeelings.FeelingDisplay(value = 3, label = "Not bad"),
+            RecordFeelings.FeelingDisplay(value = 5, label = "Life-changing"),
             RecordFeelings.resolveFeeling(4.5, isBook = true, locale = "en")
+        )
+        assertEquals(
+            RecordFeelings.FeelingDisplay(value = 3, label = "Not bad"),
+            RecordFeelings.resolveFeeling(4.49, isBook = true, locale = "en")
+        )
+        assertEquals(
+            RecordFeelings.FeelingDisplay(value = 3, label = "볼만해요"),
+            RecordFeelings.resolveFeeling(3.0, isBook = false, locale = "ko")
+        )
+        assertEquals(
+            RecordFeelings.FeelingDisplay(value = 1, label = "Disappointing"),
+            RecordFeelings.resolveFeeling(2.99, isBook = false, locale = "en")
         )
         assertEquals(
             RecordFeelings.FeelingDisplay(value = 1, label = "아쉬워요"),
             RecordFeelings.resolveFeeling(2.0, isBook = false, locale = "ko")
         )
         assertEquals(null, RecordFeelings.resolveFeeling(0.0, isBook = false, locale = "ko"))
-        assertEquals(null, RecordFeelings.resolveFeeling(6.0, isBook = false, locale = "ko"))
+        assertEquals(null, RecordFeelings.resolveFeeling(5.01, isBook = false, locale = "ko"))
+        assertEquals(null, RecordFeelings.resolveFeeling(Double.NaN, isBook = false, locale = "ko"))
         assertEquals(null, RecordFeelings.resolveFeeling(null, isBook = false, locale = "ko"))
 
         val csv = CsvExporter.buildCsv(logs, "ko")
         assertTrue(csv.startsWith("\uFEFF"))
+        assertTrue(csv.contains("\r\n"))
         assertTrue(csv.contains("'=SUM(1,2) 위험한 수식 메모"))
+        val headerLine = csv.removePrefix("\uFEFF").split("\r\n").first()
+        assertEquals(14, headerLine.split(",").size)
 
         assertEquals(
             "채식주의자",

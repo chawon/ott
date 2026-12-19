@@ -17,6 +17,9 @@ import {
   shouldTrackAppOpenForSession,
 } from "./analytics-session.mjs";
 import { appleDevice } from "./store-acquisition.mjs";
+import { normalizeStoryTicketPath, storyTicketLocale } from "./story-ticket/path.mjs";
+import type { TicketLocale } from "./story-ticket/model";
+import type { Status, TitleType } from "./types";
 
 export {
   normalizeOwnedEntrySource,
@@ -157,11 +160,13 @@ function sessionValue(key: string, fallback: () => string) {
 
 function getCurrentPathname() {
   if (typeof window === "undefined") return "unknown";
-  return window.location.pathname || "/";
+  return normalizeStoryTicketPath(window.location.pathname || "/");
 }
 
 function getLandingPath() {
-  return sessionValue("watchlog.analytics.landingPath", getCurrentPathname);
+  return normalizeStoryTicketPath(
+    sessionValue("watchlog.analytics.landingPath", getCurrentPathname),
+  );
 }
 
 function getCurrentReferrerOrigin() {
@@ -295,6 +300,51 @@ function ensureSessionId(): string {
   return created;
 }
 
+export type TicketViewerRole = "sender_self" | "recipient";
+type TicketEvent = { titleType: TitleType; viewerRole: TicketViewerRole } & (
+  | { name: "story_ticket_share_sheet_open" | "story_ticket_issue" | "story_ticket_share" | "story_ticket_copy" | "story_ticket_open" }
+  | { name: "story_ticket_watch_click"; actionType: "direct_detail" | "platform_search" | "info_fallback" }
+  | { name: "story_ticket_draft_open"; status: "WISHLIST" | "DONE" }
+  | { name: "log_create" | "first_log_create"; status: Status; isFirstLog: boolean }
+);
+
+export async function trackStoryTicketEvent(locale: TicketLocale, event: TicketEvent) {
+  try {
+    const properties: Record<string, string | boolean> = {
+      landingPath: locale === "en" ? "/en/t/[ticket]" : "/t/[ticket]",
+      viewerRole: event.viewerRole,
+      titleType: event.titleType,
+    };
+    if (event.name === "story_ticket_watch_click") properties.actionType = event.actionType;
+    if (event.name === "story_ticket_draft_open") properties.status = event.status;
+    if (event.name === "log_create" || event.name === "first_log_create") {
+      properties.entryPoint = "story_ticket";
+      properties.status = event.status;
+      properties.isFirstLog = event.isFirstLog;
+    }
+    const response = await fetch("/api/nalytic/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      keepalive: true,
+      body: JSON.stringify({
+        eventId: safeUUID(),
+        eventName: event.name,
+        platform: detectRuntimeContext().platform,
+        sessionId: ensureSessionId(),
+        clientVersion: "web",
+        occurredAt: new Date().toISOString(),
+        properties,
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function trackEvent(
   eventName:
     | "app_open"
@@ -306,8 +356,11 @@ export async function trackEvent(
     | "activation_dismiss"
     | "activation_content_type_select"
     | "activation_status_select"
+    | "activation_search_open"
     | "title_search"
     | "title_select"
+    | "together_open"
+    | "home_wishlist_click"
     | "recommendation_open"
     | "recommendation_refresh"
     | "recommendation_dismiss"
@@ -327,6 +380,7 @@ export async function trackEvent(
     | "bookshelf_open"
     | "bookshelf_category_open"
     | "guide_cta_click"
+    | "ai_prompt_copy"
     | "android_play_cta_impression"
     | "android_play_cta_click"
     | "android_play_cta_dismiss"
@@ -350,10 +404,14 @@ export async function trackEvent(
   },
 ) {
   try {
+    // A bearer-link page only emits the explicitly shaped events above.
+    if (storyTicketLocale(getCurrentPathname())) return false;
     const runtimeContext = detectRuntimeContext();
     const platform = runtimeContext.platform;
-    const userId = getUserId();
-    const clientId = ensureAnalyticsClientId();
+    const promptCopy = eventName === "ai_prompt_copy";
+    const homeNavigation = eventName === "together_open" || eventName === "home_wishlist_click";
+    const userId = promptCopy ? null : getUserId();
+    const clientId = promptCopy ? null : ensureAnalyticsClientId();
 
     const res = await fetch("/api/nalytic/events", {
       method: "POST",
@@ -370,10 +428,12 @@ export async function trackEvent(
         sessionId: ensureSessionId(),
         clientVersion: "web",
         occurredAt: options?.occurredAt ?? new Date().toISOString(),
-        properties: {
-          ...buildContextProperties(runtimeContext, options?.contextScope),
-          ...(properties ?? {}),
-        },
+        properties: promptCopy
+          ? { success: properties?.success === true, includeContext: properties?.includeContext === true }
+          : homeNavigation ? properties : {
+              ...buildContextProperties(runtimeContext, options?.contextScope),
+              ...(properties ?? {}),
+            },
       }),
     });
 

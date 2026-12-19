@@ -88,10 +88,11 @@ public class ChatGptTokenService {
                 || !(payload.get("scp") instanceof List<?> scopes)) {
             throw new IllegalArgumentException("Invalid access token");
         }
-        return new AccessGrant(UUID.fromString(userId), UUID.fromString(deviceId), scopes.contains(TIMELINE_READ_SCOPE));
+        return new AccessGrant(UUID.fromString(userId), UUID.fromString(deviceId),
+                scopes.contains(TIMELINE_READ_SCOPE), Boolean.TRUE.equals(payload.get("ctx")));
     }
 
-    public record AccessGrant(UUID userId, UUID deviceId, boolean canReadTimeline) {}
+    public record AccessGrant(UUID userId, UUID deviceId, boolean canReadTimeline, boolean canReadContext) {}
 
     private String signPayloadSegment(String payloadSegment) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
