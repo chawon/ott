@@ -2,23 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import {
-  type AuthorizationRequest, type BrowserIdentity, browserSession, preparedApproval,
-} from "@/lib/ai/approvalContract";
+import type { AuthorizationRequest } from "@/lib/ai/approvalContract";
 import { approvalCopy } from "@/lib/ai/approvalCopy";
 import {
-  currentBrowserIdentity, installAiBrowserSession, localOnboardingSnapshot,
-  onboardingKey, rememberAiBrowser,
-} from "@/lib/ai/browserOnboarding";
-import { getDeviceId, getUserId } from "@/lib/localStore";
+  approvalConflict, approveBrowser, type BrowserApprovalMethod, type BrowserApprovalOption,
+  checkBrowserApproval, createApprovalBridge,
+} from "@/lib/ai/browserApproval";
 
 import styles from "./approval.module.css";
 
-type BrowserOption =
-  | { mode: "checking" | "unavailable" | "empty" }
-  | { mode: "local_sync"; count: number }
-  | { mode: "browser"; count: number; identity: BrowserIdentity };
-type Method = "browser" | "code" | "deny" | "empty" | "local_sync";
+type Method = BrowserApprovalMethod | "code" | "deny";
+const bridgePath = "/ai/oauth/authorize/bridge";
 type ErrorKey = "invalidRequest" | "invalidCode" | "invalidDevice" | "conflict" | "unavailable";
 
 export default function ApprovalForm({ locale, authorization, clientName }: {
@@ -27,7 +21,7 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
   clientName: string;
 }) {
   const copy = approvalCopy[locale];
-  const [option, setOption] = useState<BrowserOption>({ mode: "checking" });
+  const [option, setOption] = useState<BrowserApprovalOption>({ mode: "checking" });
   const [selected, setSelected] = useState(false);
   const [error, setError] = useState<ErrorKey>();
   const [busy, setBusy] = useState(false);
@@ -35,42 +29,13 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
   const codeInput = useRef<HTMLInputElement>(null);
   const warning = useRef<HTMLParagraphElement>(null);
 
-  async function bridge(input: object, key?: string) {
-    return fetch("/ai/oauth/authorize/bridge", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
-      body: JSON.stringify({ ...input, authorization }),
-      cache: "no-store",
-    });
-  }
-
   useEffect(() => {
     document.documentElement.lang = locale;
     let active = true;
-    const update = (next: BrowserOption) => { if (active) setOption(next); };
-    async function checkBrowser() {
-      const identity = currentBrowserIdentity();
-      if (identity) {
-        const response = await fetch("/ai/oauth/authorize/bridge", {
-          method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-          body: JSON.stringify({ operation: "prepare", authorization, identity }),
-        });
-        const result = preparedApproval.safeParse(await response.json());
-        const current = currentBrowserIdentity();
-        if (!response.ok || !result.success || result.data.browser.status !== "active" ||
-            current?.userId !== identity.userId || current.deviceId !== identity.deviceId) {
-          update({ mode: "unavailable" });
-          return;
-        }
-        update({ mode: "browser", count: result.data.browser.recordCount, identity });
-        return;
-      }
-      const snapshot = await localOnboardingSnapshot();
-      update(snapshot.logs.length ?
-        { mode: "local_sync", count: snapshot.logs.filter((log) => !log.deletedAt).length } :
-        { mode: "empty" });
-    }
-    void checkBrowser().catch(() => update({ mode: "unavailable" }));
+    const update = (next: BrowserApprovalOption) => { if (active) setOption(next); };
+    void checkBrowserApproval(createApprovalBridge(bridgePath, authorization))
+      .then(update)
+      .catch(() => update({ mode: "unavailable" }));
     return () => { active = false; };
   }, [authorization, locale]);
 
@@ -87,38 +52,12 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
     const pairingCode = codeInput.current?.value ?? "";
     const includeContext = selected;
     try {
-      async function decide() {
-        let expected = option.mode === "browser" ? option.identity : undefined;
-        if (method === "empty" || method === "local_sync") {
-          const snapshot = await localOnboardingSnapshot();
-          if ((method === "empty") !== (snapshot.logs.length === 0)) throw new Error("snapshot_changed");
-          const onboarding = method === "local_sync" ? { mode: method, snapshot } : { mode: method };
-          const key = await onboardingKey(authorization, onboarding);
-          const response = await bridge({ operation: "onboarding", onboarding }, key);
-          if (!response.ok) return response;
-          const session = browserSession.parse(await response.json());
-          installAiBrowserSession(session);
-          expected = { userId: session.userId, deviceId: session.deviceId };
-          setOption({ mode: "browser", count: snapshot.logs.filter((log) => !log.deletedAt).length, identity: expected });
-        }
-
-        if (method === "deny") return bridge({ operation: "decision", decision: { method } });
-        if (method === "code") return bridge({ operation: "decision", decision: { method, pairingCode, includeContext } });
-        const identity = currentBrowserIdentity();
-        if (!identity || identity.userId !== expected?.userId || identity.deviceId !== expected.deviceId) {
-          throw new Error("browser_changed");
-        }
-        const response = await bridge({ operation: "decision", decision: { method: "browser", includeContext, identity } });
-        if (response.ok) {
-          if (getUserId() !== identity.userId || getDeviceId() !== identity.deviceId) throw new Error("browser_changed");
-          rememberAiBrowser(identity);
-        }
-        return response;
-      }
-
-      const createsBrowser = method === "empty" || method === "local_sync";
-      const response = createsBrowser && navigator.locks ?
-        await navigator.locks.request("ottline-ai-onboarding", decide) : await decide();
+      const bridge = createApprovalBridge(bridgePath, authorization);
+      const response = method === "deny"
+        ? await bridge({ operation: "decision", decision: { method } })
+        : method === "code"
+          ? await bridge({ operation: "decision", decision: { method, pairingCode, includeContext } })
+          : await approveBrowser({ method, option, authorization, bridge, includeContext, connected: setOption });
       const result = await response.json();
       if (response.ok && typeof result.redirect === "string") {
         if (codeInput.current) codeInput.current.value = "";
@@ -130,8 +69,7 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
       else if (response.status === 409) setError("conflict");
       else setError(response.status === 400 ? "invalidRequest" : "unavailable");
     } catch (failure) {
-      const conflict = failure instanceof Error && ["browser_changed", "snapshot_changed"].includes(failure.message);
-      setError(conflict ? "conflict" : "unavailable");
+      setError(approvalConflict(failure) ? "conflict" : "unavailable");
     } finally {
       inFlight.current = false;
       setBusy(false);

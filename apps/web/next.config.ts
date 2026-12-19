@@ -48,8 +48,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/chatgpt/oauth/authorize",
-        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+        source: "/chatgpt/oauth/authorize/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
       },
       {
         source: "/((?!chatgpt(?:/|$)).*)",

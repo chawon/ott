@@ -8,14 +8,10 @@ import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
-import { z } from "zod";
-
-import {
-  listLogs,
-  TimelineRequestError,
-  timelineStatus,
-  timelineTitleType,
-} from "@/lib/chatgpt/backend";
+import { aiCopy } from "@/lib/ai/copy";
+import { firstRecordUrl } from "@/lib/ai/paths";
+import type { AiTimelineLog } from "@/lib/ai/timeline";
+import { chatGptTimelineInput, listLogs } from "@/lib/chatgpt/backend";
 import {
   CHATGPT_SCOPES,
   resolveChatGptPublicOrigin,
@@ -56,6 +52,7 @@ function createUnauthorizedResult(
       authRequired: true,
       scopes: CHATGPT_SCOPES,
       mode: "signed_out",
+      state: error,
     },
     _meta: {
       "mcp/www_authenticate": [
@@ -67,23 +64,29 @@ function createUnauthorizedResult(
 }
 
 function formatRecentLogs(
-  recentLogs: Awaited<ReturnType<typeof listLogs>>,
+  recentLogs: AiTimelineLog[],
   copy: ReturnType<typeof getChatGptCopy>,
+  timelineCopy: typeof aiCopy.ko | typeof aiCopy.en,
 ) {
   const labels = copy.widget.enums;
-  return recentLogs.map(({ title, status, rating, ott, watchedAt }) => {
-    const name = title.year ? `${title.name} (${title.year})` : title.name;
-    const isBook = title.type === "book";
-    const fields = [
-      name,
-      labels.type[title.type],
-      (isBook ? labels.bookStatus : labels.status)[status],
-      watchedAt,
-      rating && (isBook ? labels.bookRating : labels.rating)[rating],
-      ott,
-    ];
-    return fields.filter(Boolean).join(" · ").replace(/\s+/g, " ").trim();
-  });
+  return recentLogs.map(
+    ({ title, status, rating, ott, watchedAt, place, occasion, note }) => {
+      const name = title.year ? `${title.name} (${title.year})` : title.name;
+      const isBook = title.type === "book";
+      const fields = [
+        name,
+        labels.type[title.type],
+        (isBook ? labels.bookStatus : labels.status)[status],
+        watchedAt,
+        rating && (isBook ? labels.bookRating : labels.rating)[rating],
+        ott,
+        place && timelineCopy.place[place],
+        occasion && timelineCopy.occasion[occasion],
+        note,
+      ];
+      return fields.filter(Boolean).join(" · ").replace(/\s+/g, " ").trim();
+    },
+  );
 }
 
 function createServer(
@@ -95,6 +98,11 @@ function createServer(
     version: "0.1.0",
   });
   const copy = getChatGptCopy(locale);
+  const timelineCopy = aiCopy[locale];
+  const returnUrls = {
+    ko: firstRecordUrl(publicOrigin, "ko"),
+    en: firstRecordUrl(publicOrigin, "en"),
+  };
 
   registerAppResource(
     server,
@@ -108,15 +116,23 @@ function createServer(
         {
           uri: widgetUri,
           mimeType: RESOURCE_MIME_TYPE,
-          text: loadWidgetHtml({
-            defaultLocale: locale,
-            i18n: chatGptWidgetI18n,
-            tools: toolNames,
-          }, publicOrigin),
+          text: loadWidgetHtml(
+            {
+              defaultLocale: locale,
+              i18n: chatGptWidgetI18n,
+              timelineCopy: aiCopy,
+              returnUrls,
+              tools: toolNames,
+            },
+            publicOrigin,
+          ),
           _meta: {
             ui: {
               csp: {
-                resourceDomains: [new URL(publicOrigin).origin, ...publicCatalogCoverOrigins],
+                resourceDomains: [
+                  new URL(publicOrigin).origin,
+                  ...publicCatalogCoverOrigins,
+                ],
               },
             },
           },
@@ -131,13 +147,7 @@ function createServer(
     {
       title: copy.server.recentLogsTitle,
       description: copy.server.recentLogsDescription,
-      inputSchema: z.strictObject({
-        limit: z.number().int().min(1).max(50).default(20),
-        type: timelineTitleType.optional(),
-        sort: z.enum(["history"]).optional(),
-        status: timelineStatus.optional(),
-        ott: z.string().optional(),
-      }),
+      inputSchema: chatGptTimelineInput,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -148,68 +158,63 @@ function createServer(
         ui: { resourceUri: widgetUri },
       },
     },
-    async ({ limit, type, sort, status, ott }, context) => {
+    async (input, context) => {
       const toolCopy = copy.tools;
       const auth = context.http?.authInfo;
-      if (!auth || !CHATGPT_SCOPES.every((scope) => auth.scopes.includes(scope))) {
+      if (
+        !auth ||
+        !CHATGPT_SCOPES.every((scope) => auth.scopes.includes(scope))
+      ) {
         return createUnauthorizedResult(
           publicOrigin,
-          toolCopy.authRequired,
+          auth ? timelineCopy.states.insufficient_scope : toolCopy.authRequired,
           auth ? "insufficient_scope" : "invalid_token",
         );
       }
-      let recentLogs: Awaited<ReturnType<typeof listLogs>>;
-      try {
-        recentLogs = await listLogs({
-          token: auth.token,
-          limit,
-          titleType: type,
-          sort,
-          status,
-          ott,
-        });
-      } catch (error) {
-        if (
-          error instanceof TimelineRequestError &&
-          (error.status === 401 || error.status === 403)
-        ) {
-          return createUnauthorizedResult(
-            publicOrigin,
-            toolCopy.authRequired,
-            error.status === 401 ? "invalid_token" : "insufficient_scope",
-          );
-        }
+      const result = await listLogs(
+        auth.token,
+        input,
+        auth.extra?.includeContext === true,
+      ).catch(() => {
         console.error("Failed to load recent logs for ottline ChatGPT");
-        return {
-          content: [
-            {
-              type: "text",
-              text: toolCopy.recentLogsUnavailable,
-            },
-          ],
-          structuredContent: {
-            mode: "oauth",
-            recentLogs: [],
-          },
-          isError: true,
-        };
+        return { state: "unavailable" } as const;
+      });
+      const { state } = result;
+      if (state === "invalid_token" || state === "insufficient_scope") {
+        return createUnauthorizedResult(
+          publicOrigin,
+          timelineCopy.states[state],
+          state,
+        );
       }
+      const recentLogs = "items" in result ? (result.items ?? []) : [];
+      const returnUrl =
+        state === "empty_timeline" ? returnUrls[locale] : undefined;
       const heading =
-        recentLogs.length > 0
+        state === "loaded"
           ? toolCopy.recentLogsLoaded
-          : toolCopy.recentLogsEmpty;
+          : timelineCopy.states[state];
 
       return {
         content: [
           {
             type: "text",
-            text: [heading, ...formatRecentLogs(recentLogs, copy)].join("\n"),
+            text: [
+              heading,
+              ...formatRecentLogs(recentLogs, copy, timelineCopy),
+              returnUrl && `[${timelineCopy.firstRecord}](${returnUrl})`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
           },
         ],
         structuredContent: {
           mode: "oauth",
+          state,
           recentLogs,
+          ...(returnUrl ? { firstRecordUrl: returnUrl } : {}),
         },
+        ...("items" in result ? {} : { isError: true }),
       };
     },
   );
@@ -233,6 +238,7 @@ function buildAuthInfo(request: Request): AuthInfo | undefined {
     scopes: payload.scp,
     expiresAt: payload.exp,
     resource: new URL(payload.aud),
+    extra: { includeContext: payload.ctx === true },
   };
 }
 
