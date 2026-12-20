@@ -1,6 +1,8 @@
 # 2027년 1월 제품 계획 제안서 — 새해 회상 정착과 다중 기기·2단계 확장
 
-> **2026-12-20 현행화 (`main` [`1726a0a`](https://github.com/chawon/ott/commit/1726a0a) 기준, 초안 `2026-12-06` `0e07e38`)**: 달력 착수의 마지막 안전성 관문이던 Windows `2.0.4.0` 실기기 인수([#161](https://github.com/chawon/ott/issues/161)) 종결에 이어, 12월 중순 예정이던 신규 유입·첫 기록·홈 상태 파이프라인(`#223`·`#244` AI·ChatGPT `1.1.0` 공식 게시, `#249` 이야기 티켓, `#263` 느낌·10열 CSV, `#304`·`#305` 홈 ‘함께’ 숨김과 ‘아껴둔 이야기’, `#256` 첫 기록 책 탭 표지 레일, `#312` 인기 시리즈 최신 시즌, `#261` 서비스 소개 기기별 첫 안내)과 재설치 후 기록 수정 이력 복원 기획 인수([#280](reinstall-history-recovery-2026-12-13.md))까지 모두 완료됨에 따라, 즉시 착수 가능해진 **`#176` 월간 기록 달력**을 필두로 **2027년 1월 제품 우선순위와 데이터 판정 일정**을 현행화해 본부([#158](https://github.com/chawon/ott/issues/158))에 전달한다.
+> **2026년 12월 20일 본부 결정**
+>
+> 12월 21일 월간 기록 달력과 회상 카드 1단계 개발에 착수한다. [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 구현과 인수를 추적한다. 1월 첫째~둘째 주 공개가 목표다. 이력 복원은 기획을 마쳤으며 구현과 설치판 검증이 남아 있다. 나머지 후보는 관찰 결과와 선행 조건에 따라 [본부 #158](https://github.com/chawon/ott/issues/158)에서 순서를 정한다. [12월 19일 기획 제안](https://github.com/chawon/ott/issues/158#issuecomment-7866573967)을 기준으로 했다.
 >
 > **연결 문서**: [다음 사이클 제안서 (`2026-11`)](next-cycle-proposal-2026-11-22.md) · [기회 백로그 6선](product-opportunity-backlog-2026-11-29.md) · [월간 기록 달력 변경안](monthly-calendar-and-recall-2026-11-24.md) · [홈 상태와 ‘아껴둔 이야기’](home-record-state-2026-12-16.md) · [재설치 복구 안전망](native-reinstall-and-device-recovery-2026-12-05.md) · [수정 이력 복원 계약](reinstall-history-recovery-2026-12-13.md) · [QR 기기 연결 초안](qr-device-pairing-2026-11-22.md) · [문구 정합성 기준](ux-copy-and-content-alignment-2026-12-06.md) · [플랫폼 현황](../platforms.md) · [디자인 기준](../../DESIGN.md)
 
@@ -8,14 +10,14 @@
 
 ## 1. 12월 → 1월 전략 전환: ‘데려와서 첫 기록 남기기’에서 ‘돌아와서 계속 쌓기’로
 
-### 1-1. 12월 파이프라인 조기 완수 및 선행 관문 해소 현황 (`2026-12-20` `1726a0a` 기준)
+### 1-1. 12월 출시와 선행 조건 확인 (12월 20일 기준)
 
 1. **월간 기록 달력(`#176`) 선행 관문 `100%` 해소 완료**:
    - 데이터 안전성 4대 관문인 Web 충돌 복구([#162](https://github.com/chawon/ott/issues/162)), API 삭제 목록 제외·과거 동기화([#171](api-sync-delivery-171-2026-11-25.md) · [#182](api-active-log-lists-182-2026-11-26.md)), Apple `2.0.1` 실기기 계정 삭제 검증([#163](https://github.com/chawon/ott/issues/163#issuecomment-7251997105)), Windows `2.0.4.0` 실기기 교차 동기화 검증([#161](https://github.com/chawon/ott/issues/161))과 선행 기술 검토([API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180))가 모두 완료되었다.
 2. **12월 유입·첫 기록·보존 파이프라인 전량 운영 배포 완료 (`12/01 ~ 12/19`)**:
    - **2026 연말 결산 & 공유 카드 (`12/01~15`)**: API·Web 공개(`#194`)에 이어 Android `2.0.10`([#199](https://github.com/chawon/ott/issues/199)) · iPhone/iPad `2.0.4`([#200](https://github.com/chawon/ott/issues/200)) 스토어 공개 완료.
    - **네이티브 재설치 복구 1차 & 느낌·CSV 정합화 (`12/08~20`)**: 4대 네이티브 무로그인 자격 증명 금고 백필·복구([#234](native-reinstall-and-device-recovery-2026-12-05.md) → Windows `2.0.5.0`/`2.0.6.0` `#238`, Android `2.0.10` `#236`, Apple `2.0.4` `#237`) 및 느낌 점수 보존·명시적 지우기·10열 CSV 계약([#263](feeling-score-and-csv-contract-2026-12-08.md) 종결 → Web `986ffa4` `#274`, 네이티브 `#275`~`#277`) 공개 완료. 재설치 후 과거 수정 이력 복원 계약([#280](reinstall-history-recovery-2026-12-13.md), `1726a0a`)도 12월 20일 본부 기획 인수를 마쳐 바로 구현 단계로 넘어갈 수 있다.
-   - **외부 AI 공용 연결 & ChatGPT용 ottline 공식 게시 완료 (`12/11 & 12/19`)**: 공용 원격 MCP·오프라인 추천 질문 복사(`88d3bd6`, [#223](https://github.com/chawon/ott/issues/223)), ChatGPT 디렉터리 `1.0.3` 최초 공개(`15:43 KST`, [#227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795))에 이어, 같은 날 `22:27 KST`에 공용 3갈래 연결·선택 동의·첫 기록 귀환을 반영한 **`1.1.0`**(`41e8129`)의 OpenAI 심사 승인과 디렉터리 공식 게시까지 완료되어 [#244](chatgpt-next-version-244-2026-12-19.md#12월-19일-110-승인과-공식-게시)가 종결되었다.
+   - **외부 AI 공용 연결 & ChatGPT용 ottline 공식 게시 완료 (`12/11 & 12/19`)**: 공용 원격 MCP·오프라인 추천 질문 복사(`88d3bd6`, [#223](https://github.com/chawon/ott/issues/223)), ChatGPT 디렉터리 `1.0.3` 최초 공개(`15:43 KST`, [#227](https://github.com/chawon/ott/issues/227#issuecomment-7862574795))에 이어, 같은 날 `22:27 KST`에 공용 3갈래 연결·선택 동의·첫 기록 귀환을 반영한 **`1.1.0`**(`41e8129`)의 OpenAI 심사 승인과 디렉터리 공식 게시까지 완료되어 [#244](chatgpt-next-version-244-2026-12-19.md#12월-19일-110-승인과-공식-게시)가 종결되었다. 휴대폰의 첫 기록 저장 후 같은 대화에서 다시 조회하는 과정은 [#223](https://github.com/chawon/ott/issues/223)에서 확인한다.
    - **지인 추천 `이야기 티켓` 1단계 (`12/14`)**: API·Web `53ad93f` 운영 배포 완료([변경안](story-ticket-sharing-2026-12-06.md#12월-14일-운영-확인), `#248`·`#249`, 측정 `#250`).
    - **첫 기록 후 홈 ‘함께’ 숨김 & `‘아껴둔 이야기’` (`12/16`)**: Web `2fb25fd`([#304](https://github.com/chawon/ott/issues/304)) · Android `2.0.11`([#305](https://github.com/chawon/ott/issues/305)) 공개 완료([홈 변경안](home-record-state-2026-12-16.md), `보고 싶어요·읽고 싶어요`만 있는 사용자에게 최대 4건 노출, `12/17 ~ 12/30` 14일 1차 관찰 중).
    - **첫 기록 `책` 탭 표지 레일 · 인기 시리즈 최신 시즌 · `/about` 기기별 첫 안내 (`12/18~19`)**: 책 탭 인기·최근 도서 표지 레일(`b1b71a9`, [#256](first-log-book-popular-rail-2026-12-06.md#12월-18일-운영-확인)), 인기 시리즈 최신 공개 시즌 표시(`4fdcd2c`, [#312](popular-series-season-2026-12-19.md)), 서비스 소개 기기별 스토어 첫 선택(`ece9f67`, [#261](https://github.com/chawon/ott/issues/261))까지 예정일(`12/21`)보다 앞서 모두 운영에 반영되었다. *(현재 Web에 열려 있는 단기 품질 카드는 함께 목록 스크롤 버그 [#315](https://github.com/chawon/ott/issues/315)와 한·영 문구 1·2차 통합 [#264](https://github.com/chawon/ott/issues/264) · [PR #322](https://github.com/chawon/ott/pull/322) 2건뿐이다.)*
@@ -27,11 +29,11 @@
 
 ---
 
-## 2. 2027년 1월 우선순위별 제품 라인업 제안 (`12/20` 현행화)
+## 2. 2027년 1월 제품 우선순위 (12월 20일 기준)
 
 | 순위 | 과제명 | 목표 시점 (KST) | 대상 플랫폼 | 핵심 사용자 가치 및 12월 연계 고리 | 준비 상태 · 선행 조건 |
 | --- | --- | --- | --- | --- | --- |
-| **1순위** | **`포스터·표지 월간 기록 달력 + 저부담 회상 카드` 1단계** ([상세 변경안](monthly-calendar-and-recall-2026-11-24.md)) | **12월 4주차(`12/21~`) 카드 즉시 오픈 → 1월 첫째~둘째 주 공개** | **API(월 조회) → Web/PWA** | **새해 첫 달력 채우기 & 회상 정착.** 일별(`watchedAt`) 영상 포스터·책 표지 7열 달력과 과거 완료 기록 회상 카드로 “돌아보기 위해 다시 여는 이유” 제공 | **즉시 착수 가능**: 12월 Web/API 신규 큐 전량 배포 완료 + 기획(`#176`)·기술 검토(`#179`·`#180`)·안전성 관문(`#161`~`#163`·`#182`) 모두 충족 *(Web 단기 마감 `#315`·`#264` 병행)* |
+| **1순위** | [월간 기록 달력과 회상 카드 1단계](monthly-calendar-and-recall-2026-11-24.md) | 12월 21일 착수, 1월 첫째~둘째 주 공개 목표 | [월 조회 API #323](https://github.com/chawon/ott/issues/323) → [Web/PWA #324](https://github.com/chawon/ott/issues/324) | 7열 달력에 감상일·독서일별 포스터와 표지를 표시하고 과거 완료 기록 한 건을 다시 열 수 있게 한다. | 기획 #176, 기술 검토 #179·#180, 선행 검증 #161·#162·#163·#171·#182 완료. Web #315·#264는 별도 추적 |
 | **2순위** | **재설치 후 `기록 수정 이력` 복원([#280](reinstall-history-recovery-2026-12-13.md)) 구현 & 계측([#169](https://github.com/chawon/ott/issues/169)) 매듭 → `QR 코드 기기 연결`([#165](qr-device-pairing-2026-11-22.md))** | **1월 초~하순** *(이력 복원 구현 → 계측·QR 검토 → 구현)* | **API + Web/네이티브 4종** | **복구 무결성 마감 & 크로스 OS 2번째 기기 연결.** `#236`~`#238`의 남은 완료 조건인 수정 이력 복원을 마치고, 타 OS 간(`Web/Windows ↔ iPhone`, `Android ↔ iPad/Mac`) 연결을 카메라 스캔 한 번으로 단축 | **`#280` 기획 인수 완료(`1726a0a`)** · `#165` 초안 병합 완료(`#169` 연결 시도/성공 분모 확정 및 단기 만료·1회성 API 검토 선행) |
 | **3순위** | **`‘아껴둔 이야기’`([#304](https://github.com/chawon/ott/issues/304)·[#305](https://github.com/chawon/ott/issues/305)) 관찰 판정 연계 홈 정렬 및 완료 기록 보유자용 꺼내 보기(`A-3`)** | **1월 중순** *(`12/30` · `01/13` 관찰 직후)* | **Apple · Windows 정렬 / Web 경량 실험** | **찜 기록의 실제 감상 전환 확대.** `12/16` 선출시된 `WISHLIST` 전용 홈 `‘아껴둔 이야기’` 실측 후 Apple·Windows 적용 및 완료 기록 보유자의 예전 `WISHLIST` 저부담 재노출 여부 결정 | `12/17 ~ 12/30`(14일, 필요시 `~01/13` 28일) 관찰 진행 중 · 추가 API 변경 불필요 |
 | **조건부 4순위** | **12월 출시 6종의 만기일별 실측 판정 기반 ‘네이티브 2단계 확장 & 시즌 전환’** | **1월 초~말** *(아래 3-4절 판정 달력 순)* | **Android · iPhone/iPad · macOS · Windows · ChatGPT** | 감이 아닌 **출시 후 14~28일 실측 전환 데이터**로 검증된 과제만 네이티브·상시 기능으로 승격 | `12/30`~`01/31` 만기 도래 순 데이터 점검(네이티브 차기 릴리스에 `#259` 2차 문구 보완표 묶음 반영) |
@@ -40,12 +42,12 @@
 
 ## 3. 트랙별 세부 실행 기준과 가드레일
 
-### 3-1. [1순위] 월간 기록 달력 + 저부담 회상 카드 (`#176` 즉시 착수 인계 기준)
+### 3-1. [1순위] 월간 기록 달력과 회상 카드 인수 기준
 
 - **확정 범위 및 배포 순서 ([`#176` 정책](https://github.com/chawon/ott/issues/176#issuecomment-7123200833) · [`API #179`](https://github.com/chawon/ott/issues/179) · [`Web #180`](https://github.com/chawon/ott/issues/180))**:
   1. **보기 전환과 상태 정책**: `/timeline` 상단 `목록 | 달력` 전환에서 기본은 `봤어요·읽었어요`(`DONE`) + `보는 중·읽는 중`(`IN_PROGRESS`)을 `watchedAt` 기기 현지 날짜 칸에 배치하고, `보고 싶어요·읽고 싶어요`(`WISHLIST`)는 필터 선택 시 함께 표시한다. 월간 달력 이미지 공유는 1단계 반응을 본 뒤 후속 단계로 분리한다.
   2. **현지 반열린 월 조회와 빈 달 판정 (`API 선배포 → 실제 API 확인 → 동일 SHA Web 배포`)**: 기기 시간대 기준 `[현지 월초 00:00, 다음 달 월초 00:00)` UTC 구간으로 소프트 삭제 제외 현행 기록을 완전 조회한다. 부분 캐시·오프라인·요청 실패(`unknown`)를 절대 빈 달로 단정하지 않으며, 해당 계정·시간대·월·필터 전체 응답이 완료되고 활성 기록이 `0건`일 때만 빈 달을 표시한다. 회상 카드 자격(`eligible` / `ineligible` / `unknown`)은 실제 카드 노출·클릭과 분리 계측한다([`#169`](https://github.com/chawon/ott/issues/169) 연계).
-  3. **저부담 회상 카드 후보 구간·선정 순서 확정 (`#179` 5번 잔여 기획 항목 해소)**:
+  3. **회상 카드 후보 구간과 선정 순서**
      - 현재 기기 현지 날짜(`today`) 기준 **`1년 전(±3일)` → `6개월 전(±3일)` → `1개월 전(±2일)`** 순서로 현재 계정의 활성 완료(`DONE`) 기록(`watchedAt` 현지 날짜)을 확인해 **첫 매칭 구간에서 1건**만 고른다.
      - 같은 구간에 후보가 여러 건이면 **메모 또는 장소·상황이 있는 기록 우선 → 최신 `watchedAt` → 안정적 기록 ID 순**으로 고정한다. 세 구간 모두 완료 기록이 없거나 부분 캐시로 확신할 수 없을 때는 카드를 렌더링하지 않으며, 사용자가 닫은 기록은 같은 현지 달력 주간 동안 다시 띄우지 않는다.
   4. **1단계 한·영 확정 문구표 ([`DESIGN.md`](../../DESIGN.md#10-voice--tone) · [`#259` 상시 문구 규약](ux-copy-and-content-alignment-2026-12-06.md) 적용)**:
@@ -84,8 +86,8 @@
 | 판정 목표일 (KST) | 관찰 대상 (출시일 · 기준 SHA/버전) | 관찰 구간 | 판정할 다음 행동 |
 | --- | --- | --- | --- |
 | **`2026-12-30` (1차) / `2027-01-13` (2차)** | 홈 ‘함께’ 미리보기 숨김 & `‘아껴둔 이야기’` ([Web #304](https://github.com/chawon/ott/issues/304) `2fb25fd` · [Android #305](https://github.com/chawon/ott/issues/305) `2.0.11`, `12/16` 공개) | 14일 / 28일 (`12/17~`) | Apple(`iPhone·iPad·Mac`)·Windows 홈 동일 정책 확대 여부 및 완료 기록 보유자용 `A-3` 경량 확장 여부 |
-| **`~2027-01-02` (14일)** | `/about` 기기별 앱 받기 첫 안내 ([Web #261](https://github.com/chawon/ott/issues/261) `ece9f67` · [#175](https://github.com/chawon/ott/issues/175)) 및 AI 연결·ChatGPT `1.1.0` 공식 게시 ([#223](https://github.com/chawon/ott/issues/223) · [#244](https://github.com/chawon/ott/issues/244) `41e8129`, `12/19 22:27 KST` 게시 · [#226](https://github.com/chawon/ott/issues/226)) | 14일 (`12/19~`) | `placement="about_platform_card"` 스토어 이동·웹 진입 유지율 확인 및 `1.0.3`(`15:43 KST`)/`1.1.0`(`22:27 KST`) 코호트별 AI 연결·첫 기록 귀환 전환 점검 |
-| **`~2027-01-11` (28일)** | 지인 추천 `이야기 티켓` 1단계 ([Web #249](https://github.com/chawon/ott/issues/249) `53ad93f` · 측정 [#250](https://github.com/chawon/ott/issues/250), `12/14` 공개) | 28일 (`12/15~`) | 실제 수신 열람 → 감상처 이동·첫 기록 전환 확인 시 **Android · iPhone/iPad 공유 시트 2단계 확대** 여부 |
+| **`~2027-01-02` (14일)** | `/about` 기기별 앱 받기 첫 안내 ([Web #261](https://github.com/chawon/ott/issues/261) `ece9f67` · [#175](https://github.com/chawon/ott/issues/175)) 및 AI 연결·ChatGPT `1.1.0` 공식 게시 ([#223](https://github.com/chawon/ott/issues/223) · [#244](https://github.com/chawon/ott/issues/244) `41e8129`, `12/19 22:27 KST` 게시 · [#226](https://github.com/chawon/ott/issues/226)) | 14일 (`12/19~`) | `placement="about_platform_card"` 스토어 이동·웹 진입 유지율 확인 및 `1.0.3`(`15:43 KST`)/`1.1.0`(`22:27 KST`) [공개 시점별 유입·첫 기록 전환 비교](https://github.com/chawon/ott/issues/226#issuecomment-7868010795) |
+| **`~2027-01-11` (28일)** | 지인 추천 `이야기 티켓` 1단계 ([Web #249](https://github.com/chawon/ott/issues/249) `53ad93f` · 측정 [#250](https://github.com/chawon/ott/issues/250), `12/14` 공개) | [12월 15일~1월 11일 관찰, 1월 12일 판독](https://github.com/chawon/ott/issues/250#issuecomment-7720081550) | 실제 수신 열람 → 감상처 이동·첫 기록 전환 확인 시 **Android · iPhone/iPad 공유 시트 2단계 확대** 여부 |
 | **`~2027-01-15` (28일)** | 첫 기록 `책` 탭 인기·최근 도서 표지 레일 ([API #255](https://github.com/chawon/ott/issues/255) · [Web #256](https://github.com/chawon/ott/issues/256) `b1b71a9`, `12/18` 공개) | 28일 (`12/19~01/15`) | **4대 네이티브 첫 방문 책 탭 확대** 여부 및 정보나루 KDC 필터/`hotTrend` 미세 조정 여부 |
 | **`2027년 1월 중순`** | 인기 시리즈 최신 공개 시즌 표시 ([API #311](https://github.com/chawon/ott/issues/311) · [Web #312](https://github.com/chawon/ott/issues/312) `4fdcd2c`, `12/19` 공개) | 28일 관찰 병행 | 네이티브 인기 목록 적용 여부(시즌 선택·이전 회차 해제 보존 함께 검증) |
 | **`2027년 1월 말` (시즌 종료)** | 2026 연말 결산 & 공유 카드 ([#194](https://github.com/chawon/ott/issues/194) · [#199](https://github.com/chawon/ott/issues/199) · [#200](https://github.com/chawon/ott/issues/200) · [#197](https://github.com/chawon/ott/issues/197)) | 연말~1월 시즌 마감 | 시즌 종료 처리 및 상시 취향 공유 수요 확인 시 **`내 공간` 비공개 ‘인생 작품 4선 선반 & 취향 명함 공유 카드’(`B-4`)** 2월 기획 승격 여부 |
@@ -99,10 +101,8 @@
 
 ---
 
-## 5. 관리 본부([#158](https://github.com/chawon/ott/issues/158)) 조율 및 인수 요청 사항
+## 5. 관리 본부의 착수 결정과 인수 순서 ([#158](https://github.com/chawon/ott/issues/158))
 
-1. **월간 기록 달력(`#176`) 홀딩 해제 및 12월 4주차(`12/21~`) 즉시 착수 편성 요청**:
-   - 안전성 4대 관문(`#161`~`#163`·`#182`)과 기술 검토(`#179`·`#180`)에 더해 12월 예정이던 Web/API 신규 기능(`#249`, `#256`, `#304`, `#312`, `#261`, `#244` `1.1.0` 공식 게시)까지 12월 19일부로 모두 조기 완료되었습니다.
-   - 새해 첫 주(‘새해 첫 달력 채우기’ 시즌) 공개에 맞출 수 있도록 **`#179` 기준 API 월 조회 실행 카드 → `#180` 및 위 3-1절 문구·회상 규칙 기준 Web/PWA 달력 1단계 실행 카드** 발행을 요청합니다(Web 단기 카드 `#315`·`#264`와 병행 가능).
-2. **1월 중·하순 큐 및 데이터 판정 일정 확인**:
-   - `1순위 월간 달력(#176)` → `2순위 재설치 수정 이력 복원(#280) 구현 + 계측(#169)·QR 기기 연결(#165)` → `3순위 ‘아껴둔 이야기’(#304·#305) 관찰 판정 기반 Apple·Windows 정렬 및 A-3 경량 확장` 순서와 위 **3-4절 판정 달력**에 대한 본부 일정·인력 검토를 요청합니다.
+1. **12월 21일**에는 [월 조회 API #323](https://github.com/chawon/ott/issues/323)에서 현지 월 경계, 페이지 완전성, 회상 후보·자격 판정과 오류 응답 예시를 먼저 공유한다. [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 목록을 유지한 채 달력과 회상 카드를 구현하고 같은 예시와 실제 API로 검증한다. 네이티브 화면과 달력 이미지 저장·공유는 1단계에서 제외한다.
+2. **출시 전**에는 한·영 화면과 설치형 PWA의 부분 캐시·오프라인·재연결, 월 이동과 동시 편집을 대조한다. 본부가 검증한 같은 커밋으로 API를 먼저 배포하고 실제 월 조회를 확인한 뒤 Web을 배포한다. 출시 후 온전한 28일(KST)을 관찰한다.
+3. **후속 과제**인 수정 이력 복원(#280)과 계측(#169)은 각각 검증 근거를 확인한다. QR 기기 연결(#165)과 Apple·Windows 홈 변경은 선행 조건과 3-4절 관찰 결과에 맞춰 별도로 결정한다.
