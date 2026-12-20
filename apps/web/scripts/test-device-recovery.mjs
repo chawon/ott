@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { watchlogV30Stores } from "./watchlog-storage-fixture.mjs";
 
 const origin = new URL(process.env.WEB_RUNTIME_URL ?? "http://127.0.0.1:3000");
 assert.ok(origin.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname));
@@ -66,17 +67,11 @@ function setStorage(page, entries) {
 }
 
 async function openLegacyDatabase(page, version) {
-  await page.evaluate((version) => new Promise((resolve, reject) => {
+  const stores = watchlogV30Stores.filter(([name]) => version === 30 || name !== "bookClassifications");
+  await page.evaluate(({ version, stores }) => new Promise((resolve, reject) => {
     const request = indexedDB.open("watchlog", version);
     request.onupgradeneeded = () => {
       const db = request.result;
-      const stores = [
-        ["titles", "id", ["provider", "providerId", "type", "name", "updatedAt"]],
-        ["logs", "id", ["titleId", "status", "watchedAt", "updatedAt"]],
-        ["history", "id", ["logId", "recordedAt"]],
-        ["outbox", "id", ["type", "createdAt", "attempts"]],
-        ...(version === 30 ? [["bookClassifications", "isbn13", ["status", "kdcMajor", "fetchedAt"]]] : []),
-      ];
       for (const [name, keyPath, indexes] of stores) {
         const store = db.createObjectStore(name, { keyPath });
         for (const index of indexes) store.createIndex(index, index);
@@ -88,7 +83,7 @@ async function openLegacyDatabase(page, version) {
       resolve();
     };
     request.onerror = () => reject(request.error);
-  }), version);
+  }), { version, stores });
 }
 
 async function expectTryAgain(page, locale) {
