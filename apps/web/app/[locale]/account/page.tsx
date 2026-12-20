@@ -10,7 +10,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/components/AccountSpace.module.css";
 import AiTimelineCopySection from "@/components/AiTimelineCopySection";
 import ProfileAvatar from "@/components/ProfileAvatar";
@@ -20,15 +20,20 @@ import TicketManagement from "@/components/story-ticket/TicketManagement";
 import { Link as IntlLink } from "@/i18n/routing";
 import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
-import { api } from "@/lib/api";
+import { api, apiForDevice } from "@/lib/api";
 import { pairWithCode } from "@/lib/auth";
 import { downloadTimelineCsv } from "@/lib/export";
 import {
+  disconnectLocalDevice,
   getDeviceId,
+  getDeviceIdentity,
   getPairingCode,
   getUserId,
+  isCurrentDevice,
+  isDeviceDisconnectPending,
   listAllLogsLocal,
   resetLocalState,
+  subscribeToDeviceChanges,
 } from "@/lib/localStore";
 import { isPersonaKey } from "@/lib/profile";
 import { createPairingRecoveryCardBlob } from "@/lib/recoveryCard";
@@ -87,51 +92,71 @@ export default function AccountPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const { profile } = useUserProfile();
+  const deviceReadVersion = useRef(0);
 
   const loadDevices = useCallback(async () => {
-    if (!getUserId()) {
+    const version = ++deviceReadVersion.current;
+    const device = getDeviceIdentity();
+    if (!device || isDeviceDisconnectPending()) {
       setDevices(null);
       setDevicesError(false);
+      setDevicesLoading(false);
       return;
     }
     setDevicesLoading(true);
     setDevicesError(false);
     try {
-      setDevices(await api<DeviceSummary[]>("/auth/devices"));
+      const devices = await apiForDevice<DeviceSummary[]>(
+        "/auth/devices",
+        device,
+      );
+      if (version === deviceReadVersion.current && isCurrentDevice(device))
+        setDevices(devices);
     } catch {
+      if (version !== deviceReadVersion.current) return;
       setDevices(null);
       setDevicesError(true);
     } finally {
-      setDevicesLoading(false);
+      if (version === deviceReadVersion.current) setDevicesLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let readVersion = 0;
     function refreshAccount() {
-      setUserId(getUserId());
-      setDeviceId(getDeviceId());
-      setPairingCode(getPairingCode());
+      const disconnecting = isDeviceDisconnectPending();
+      setUserId(disconnecting ? null : getUserId());
+      setDeviceId(disconnecting ? null : getDeviceId());
+      setPairingCode(disconnecting ? null : getPairingCode());
       setShowAndroidAppSection(isGooglePlayTwaContext());
       setInitializing(false);
       void loadDevices();
       const version = ++readVersion;
-      void listAllLogsLocal().then((records) => {
-        if (version !== readVersion) return;
-        setLogs(records);
-        setLocalRecords("ready");
-      }, () => {
-        if (version !== readVersion) return;
-        setLocalRecords("unavailable");
-      });
+      if (disconnecting) {
+        setLogs([]);
+        setLocalRecords("loading");
+        return;
+      }
+      void listAllLogsLocal().then(
+        (records) => {
+          if (version !== readVersion) return;
+          setLogs(records);
+          setLocalRecords("ready");
+        },
+        () => {
+          if (version !== readVersion) return;
+          setLocalRecords("unavailable");
+        },
+      );
     }
     refreshAccount();
-    for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
-      window.addEventListener(event, refreshAccount);
+    const unsubscribe = subscribeToDeviceChanges(refreshAccount);
+    window.addEventListener("sync:updated", refreshAccount);
     return () => {
       readVersion++;
-      for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
-        window.removeEventListener(event, refreshAccount);
+      deviceReadVersion.current++;
+      unsubscribe();
+      window.removeEventListener("sync:updated", refreshAccount);
     };
   }, [loadDevices]);
 
@@ -167,6 +192,8 @@ export default function AccountPage() {
 
   async function revokeDevice(id: string) {
     if (loading) return;
+    const device = getDeviceIdentity();
+    if (!device) return;
     if (
       !confirm(
         copy(
@@ -178,15 +205,10 @@ export default function AccountPage() {
       return;
     setLoading(true);
     try {
-      await api(`/auth/devices/${id}`, { method: "DELETE" });
-      if (id === getDeviceId()) {
-        await resetLocalState();
-        setStatus(tAccount("statusResetAll"));
-        window.location.reload();
-      } else {
-        setStatus(tAccount("statusUnlinked"));
-        await loadDevices();
-      }
+      await apiForDevice(`/auth/devices/${id}`, device, { method: "DELETE" });
+      if (id === device.deviceId) await disconnectLocalDevice(device);
+      else await loadDevices();
+      setStatus(tAccount("statusUnlinked"));
     } catch (error) {
       setStatus(getErrorMessage(error, tAccount("statusUnlinkFailed")));
     } finally {
@@ -196,6 +218,8 @@ export default function AccountPage() {
 
   async function revokeAll() {
     if (loading) return;
+    const device = getDeviceIdentity();
+    if (!device) return;
     if (
       !confirm(
         copy(
@@ -207,10 +231,9 @@ export default function AccountPage() {
       return;
     setLoading(true);
     try {
-      await api("/auth/devices/all", { method: "DELETE" });
-      await resetLocalState();
+      await apiForDevice("/auth/devices/all", device, { method: "DELETE" });
+      await disconnectLocalDevice(device);
       setStatus(tAccount("statusResetAll"));
-      window.location.reload();
     } catch (error) {
       setStatus(getErrorMessage(error, tAccount("statusResetFailed")));
     } finally {
@@ -736,9 +759,17 @@ export default function AccountPage() {
         <section className={styles.panel}>
           <h2>{ticketCopy.managed}</h2>
           <p>{ticketCopy.manageDescription}</p>
-          <button type="button" className={styles.button} aria-expanded={ticketsOpen}
-            onClick={() => setTicketsOpen((open) => !open)}>{ticketCopy.manage}</button>
-          {ticketsOpen ? <TicketManagement key={deviceId} locale={ticketLocale} /> : null}
+          <button
+            type="button"
+            className={styles.button}
+            aria-expanded={ticketsOpen}
+            onClick={() => setTicketsOpen((open) => !open)}
+          >
+            {ticketCopy.manage}
+          </button>
+          {ticketsOpen ? (
+            <TicketManagement key={deviceId} locale={ticketLocale} />
+          ) : null}
         </section>
       ) : null}
       <div className={styles.lowerGrid}>

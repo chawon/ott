@@ -3,6 +3,7 @@ import {
   getDeviceId,
   getPairingCode,
   getUserId,
+  isDeviceDisconnectPending,
 } from "./localStore";
 import { hasSyncedLogCache } from "./sync";
 
@@ -12,13 +13,16 @@ export function getRecordScope() {
   const userId = getUserId();
   const deviceId = getDeviceId();
   const paired = Boolean(getPairingCode());
+  const disconnecting = isDeviceDisconnectPending();
   return {
     userId,
     deviceId,
     paired,
+    disconnecting,
     canConfirmEmpty:
-      (!userId && !deviceId && !paired) ||
-      Boolean(userId && deviceId && hasSyncedLogCache(userId)),
+      !disconnecting &&
+      ((!userId && !deviceId && !paired) ||
+        Boolean(userId && deviceId && hasSyncedLogCache(userId))),
   };
 }
 
@@ -33,9 +37,14 @@ export function classifyRecordState(
 export async function readRecordState(): Promise<RecordState> {
   try {
     const scope = getRecordScope();
+    if (scope.disconnecting) return "loading";
     const count = await countLogsLocal();
     const current = getRecordScope();
-    if (current.userId !== scope.userId || current.deviceId !== scope.deviceId)
+    if (
+      current.disconnecting ||
+      current.userId !== scope.userId ||
+      current.deviceId !== scope.deviceId
+    )
       return "loading";
     return classifyRecordState(
       count,

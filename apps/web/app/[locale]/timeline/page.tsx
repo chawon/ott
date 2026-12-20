@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import FiltersBar from "@/components/FiltersBar";
 import GoogleBooksAttribution from "@/components/GoogleBooksAttribution";
@@ -31,14 +32,29 @@ import { monthKey, monthLabel } from "@/components/timeline-v2/RecordParts";
 import styles from "@/components/timeline-v2/timeline.module.css";
 import { Link as IntlLink } from "@/i18n/routing";
 import { trackEvent } from "@/lib/analytics";
-import { apiWithAuth } from "@/lib/api";
+import { apiForDevice } from "@/lib/api";
 import { isKdcBookshelfLocale, normalizeBookIsbn13 } from "@/lib/bookshelf";
 import { getCachedClassificationsForLogs } from "@/lib/bookshelfStore";
 import { downloadTimelineCsv } from "@/lib/export";
 import { googleBooksUrl } from "@/lib/googleBooks";
-import { getUserId, listLogsLocal, upsertLogsLocal } from "@/lib/localStore";
+import {
+  getDeviceId,
+  getDeviceIdentity,
+  getUserId,
+  isDeviceDisconnectPending,
+  listLogsLocal,
+  subscribeToDeviceChanges,
+  upsertLogsLocal,
+} from "@/lib/localStore";
 import { isProfileComplete } from "@/lib/profile";
 import { recommendationRequest } from "@/lib/recommendationApi";
+import { getRecordScope } from "@/lib/recordState";
+import {
+  getSyncState,
+  IDLE_SYNC_STATE,
+  subscribeSyncState,
+  syncOutbox,
+} from "@/lib/sync";
 import { readMomentFilters } from "@/lib/timelineMoments";
 import type {
   BookClassification,
@@ -54,9 +70,15 @@ import { useUserProfile } from "@/lib/useUserProfile";
 import { cn } from "@/lib/utils";
 
 export default function TimelinePage() {
+  const session = useSyncExternalStore(
+    subscribeToDeviceChanges,
+    () =>
+      JSON.stringify([getUserId(), getDeviceId(), isDeviceDisconnectPending()]),
+    () => "[null,null,false]",
+  );
   return (
     <Suspense fallback={<TimelineLoadingSkeleton />}>
-      <TimelinePageContent />
+      <TimelinePageContent key={session} />
     </Suspense>
   );
 }
@@ -694,7 +716,16 @@ function TimelinePageContent() {
     Map<string, BookClassification>
   >(new Map());
   const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const disconnecting = isDeviceDisconnectPending();
+  const syncState = useSyncExternalStore(
+    subscribeSyncState,
+    getSyncState,
+    () => IDLE_SYNC_STATE,
+  );
+  const recovery =
+    loadFailed || (disconnecting && syncState.status === "failed");
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
@@ -709,6 +740,16 @@ function TimelinePageContent() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const retryRecords = useCallback(() => {
+    if (disconnecting) void syncOutbox().catch(() => {});
+    else setReadAttempt((attempt) => attempt + 1);
+  }, [disconnecting]);
+
+  useEffect(() => {
+    window.addEventListener("online", retryRecords);
+    return () => window.removeEventListener("online", retryRecords);
+  }, [retryRecords]);
 
   useEffect(() => {
     if (contentType === "ALL") {
@@ -758,8 +799,11 @@ function TimelinePageContent() {
   );
 
   useEffect(() => {
-    let cancelled = false;
+    if (disconnecting) return;
+    const controller = new AbortController();
     const generation = ++filterGenerationRef.current;
+    const current = () =>
+      !controller.signal.aborted && generation === filterGenerationRef.current;
 
     nextCursorRef.current = null;
     loadingMoreRef.current = false;
@@ -770,45 +814,51 @@ function TimelinePageContent() {
 
     const timer = setTimeout(async () => {
       setLoading(true);
-      setErr(null);
+      setLoadFailed(false);
       let hadLocal = false;
 
       try {
         const cached = await loadLocalPage(TIMELINE_PAGE_SIZE);
-        if (!cancelled && generation === filterGenerationRef.current) {
-          if (cached.logs.length > 0) hadLocal = true;
-          setLogs(cached.logs);
-          setHasMore(cached.hasMore);
-        }
+        if (!current()) return;
+        hadLocal = cached.logs.length > 0;
+        setLogs(cached.logs);
+        setHasMore(cached.hasMore);
 
-        const owner = getUserId();
-        if (owner) {
-          const res = await apiWithAuth<TimelinePageResponse>(serverPagePath());
-          await upsertLogsLocal(res.items, owner);
+        const device = getDeviceIdentity();
+        if (device) {
+          const res = await apiForDevice<TimelinePageResponse>(
+            serverPagePath(),
+            device,
+            { signal: controller.signal },
+          );
+          if (!current()) return;
+          await upsertLogsLocal(res.items, device.userId, device.deviceId);
           const refreshed = await loadLocalPage(TIMELINE_PAGE_SIZE);
-          if (!cancelled && generation === filterGenerationRef.current) {
-            nextCursorRef.current = res.nextCursor;
-            setLogs(refreshed.logs);
-            setHasMore(refreshed.hasMore || Boolean(res.nextCursor));
-          }
+          if (!current()) return;
+          nextCursorRef.current = res.nextCursor;
+          setLogs(refreshed.logs);
+          setHasMore(refreshed.hasMore || Boolean(res.nextCursor));
+        } else if (!hadLocal && !getRecordScope().canConfirmEmpty) {
+          setLoadFailed(true);
         }
-      } catch (error) {
-        if (!cancelled && generation === filterGenerationRef.current) {
-          setErr(getErrorMessage(error, "Failed to load records"));
+      } catch {
+        if (current()) {
+          setLoadFailed(true);
           if (!hadLocal) setLogs([]);
         }
       } finally {
-        if (!cancelled && generation === filterGenerationRef.current) {
+        if (current()) {
           setLoading(false);
         }
       }
     }, 250);
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      filterGenerationRef.current++;
       clearTimeout(timer);
     };
-  }, [loadLocalPage, serverPagePath]);
+  }, [disconnecting, loadLocalPage, readAttempt, serverPagePath]);
 
   useEffect(() => {
     if (!isKdcBookshelfLocale(locale)) {
@@ -835,7 +885,7 @@ function TimelinePageContent() {
 
   useEffect(() => {
     function handleSync() {
-      if (loadingMoreRef.current) return;
+      if (disconnecting || loadingMoreRef.current) return;
       const generation = filterGenerationRef.current;
       void loadLocalPage(visibleLimit)
         .then((page) => {
@@ -848,7 +898,7 @@ function TimelinePageContent() {
     }
     window.addEventListener("sync:updated", handleSync);
     return () => window.removeEventListener("sync:updated", handleSync);
-  }, [loadLocalPage, visibleLimit]);
+  }, [disconnecting, loadLocalPage, visibleLimit]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMoreRef.current) return;
@@ -861,13 +911,14 @@ function TimelinePageContent() {
 
     try {
       const cursor = nextCursorRef.current;
-      if (cursor && (typeof navigator === "undefined" || navigator.onLine)) {
-        const owner = getUserId();
-        const response = await apiWithAuth<TimelinePageResponse>(
+      const device = getDeviceIdentity();
+      if (cursor && device && navigator.onLine) {
+        const response = await apiForDevice<TimelinePageResponse>(
           serverPagePath(cursor),
+          device,
         );
         if (generation !== filterGenerationRef.current) return;
-        await upsertLogsLocal(response.items, owner);
+        await upsertLogsLocal(response.items, device.userId, device.deviceId);
         if (generation !== filterGenerationRef.current) return;
         nextCursorRef.current = response.nextCursor;
       }
@@ -946,13 +997,12 @@ function TimelinePageContent() {
 
   const headerSubtitle = useMemo(() => {
     if (futureMode) return null;
-    if (loading) return tTimeline("loading");
-    if (err) return err;
+    if (loading && !recovery) return tTimeline("loading");
     if (personaLabel) {
       return tTimeline("subtitlePersonalized", { persona: personaLabel });
     }
     return tTimeline("subtitleModern");
-  }, [futureMode, loading, err, personaLabel, tTimeline]);
+  }, [futureMode, loading, recovery, personaLabel, tTimeline]);
 
   function exportFileName() {
     const now = new Date();
@@ -1113,13 +1163,31 @@ function TimelinePageContent() {
             occasion={occasion}
             setOccasion={setOccasion}
           />
-          {loading && logs.length === 0 ? (
+          {loading && logs.length === 0 && !recovery ? (
             <div>
               <output className="sr-only">{tTimeline("loading")}</output>
               <TimelineLoadingSkeleton />
             </div>
           ) : null}
-          {!loading && logs.length === 0 && !err ? (
+          {recovery ? (
+            <div className={styles.recordRecovery} role="status">
+              <p>
+                {tTimeline(
+                  typeof navigator !== "undefined" && !navigator.onLine
+                    ? "loadOffline"
+                    : "loadError",
+                )}
+              </p>
+              <button
+                type="button"
+                className={styles.quietLink}
+                onClick={retryRecords}
+              >
+                {tTimeline("retryLoadMore")}
+              </button>
+            </div>
+          ) : null}
+          {!loading && logs.length === 0 && !recovery ? (
             <div className={styles.emptyTimeline}>
               <p>{tTimeline("emptyModern")}</p>
               <IntlLink href="/?quick=1" className={styles.quietLink}>

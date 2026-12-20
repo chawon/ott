@@ -248,6 +248,8 @@
     "yearSuffix": "",
     "loading": "Loading…",
     "loadMore": "Show earlier records",
+    "loadError": "Couldn’t load your records. Try again in a moment.",
+    "loadOffline": "We’ll load your records when you’re back online.",
     "loadingMore": "Loading earlier records…",
     "loadMoreError": "Earlier records couldn't be loaded.",
     "retryLoadMore": "Try again",

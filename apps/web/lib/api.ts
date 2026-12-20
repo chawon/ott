@@ -4,9 +4,15 @@ import {
   shouldAttemptAuthRecovery,
   shouldResetLocalAuth,
 } from "./client-recovery.mjs";
-import { getDeviceId, getUserId, resetLocalState } from "./localStore";
-
-let authRevocationInProgress = false;
+import {
+  type DeviceIdentity,
+  disconnectLocalDevice,
+  getDeviceId,
+  getUserId,
+  isCurrentDevice,
+  isDeviceDisconnectPending,
+  subscribeToDeviceChanges,
+} from "./localStore";
 
 export class ApiError extends Error {
   constructor(
@@ -34,9 +40,9 @@ function shouldReloadAfterAuthReset() {
   return true;
 }
 
-type SyncIdentity = { userId: string; deviceId: string };
+const DEVICE_REQUEST_TIMEOUT_MS = 20_000;
 
-function buildHeaders(init?: RequestInit, identity?: SyncIdentity) {
+function buildHeaders(init?: RequestInit, identity?: DeviceIdentity) {
   const headers = new Headers(init?.headers ?? {});
   const hasBody = init?.body !== undefined && init?.body !== null;
   const isFormData =
@@ -69,14 +75,24 @@ function buildHeaders(init?: RequestInit, identity?: SyncIdentity) {
 async function request<T>(
   path: string,
   init?: RequestInit,
-  syncIdentity?: SyncIdentity,
+  identity?: DeviceIdentity,
+  handleRevocation = true,
 ): Promise<T> {
-  const headers = buildHeaders(init, syncIdentity);
+  const headers = buildHeaders(init, identity);
+  const userId = headers.get("X-User-Id");
+  const deviceId = headers.get("X-Device-Id");
+  const device = userId && deviceId ? { userId, deviceId } : null;
+  function requireCurrentDevice() {
+    if (device && (!isCurrentDevice(device) || isDeviceDisconnectPending()))
+      throw new Error("The active device changed during the request");
+  }
+  requireCurrentDevice();
   const res = await fetch(`/api${path}`, {
     ...init,
     headers,
     cache: "no-store",
   });
+  requireCurrentDevice();
 
   if (!res.ok) {
     const shouldResetAuth = shouldResetLocalAuth(
@@ -84,17 +100,13 @@ async function request<T>(
       headers.has("X-User-Id"),
       headers.has("X-Device-Id"),
     );
-    if (shouldResetAuth && !syncIdentity) {
-      if (!authRevocationInProgress) {
-        authRevocationInProgress = true;
-        await resetLocalState();
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("auth:revoked"));
-          if (shouldReloadAfterAuthReset()) {
-            window.location.reload();
-          }
-        }
-      }
+    if (shouldResetAuth && handleRevocation && device) {
+      if (
+        (await disconnectLocalDevice(device)) &&
+        !getDeviceId() &&
+        shouldReloadAfterAuthReset()
+      )
+        window.location.reload();
       throw new Error("Device access has been revoked");
     }
     let msg = res.statusText;
@@ -108,18 +120,56 @@ async function request<T>(
     throw new ApiError(res.status, msg);
   }
   const text = await res.text();
+  requireCurrentDevice();
   if (!text) return null as T;
   return JSON.parse(text) as T;
+}
+
+async function requestForDevice<T>(
+  path: string,
+  device: DeviceIdentity,
+  init: RequestInit | undefined,
+  handleRevocation: boolean,
+) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const parent = init?.signal;
+  if (parent?.aborted) abort();
+  parent?.addEventListener("abort", abort, { once: true });
+  const unsubscribe = subscribeToDeviceChanges(() => {
+    if (!isCurrentDevice(device) || isDeviceDisconnectPending()) abort();
+  });
+  const timeout = setTimeout(abort, DEVICE_REQUEST_TIMEOUT_MS);
+  try {
+    return await request<T>(
+      path,
+      { ...init, signal: controller.signal },
+      device,
+      handleRevocation,
+    );
+  } finally {
+    parent?.removeEventListener("abort", abort);
+    unsubscribe();
+    clearTimeout(timeout);
+  }
+}
+
+export function apiForDevice<T>(
+  path: string,
+  device: DeviceIdentity,
+  init?: RequestInit,
+) {
+  return requestForDevice<T>(path, device, init, true);
 }
 
 // A background sync must retain unsent records on a failed request. Use the
 // same authenticated device for the push and its conflict read, even across pairing.
 export function apiForSync<T>(
   path: string,
-  identity: SyncIdentity,
+  identity: DeviceIdentity,
   init?: RequestInit,
 ): Promise<T> {
-  return request<T>(path, init, identity);
+  return requestForDevice<T>(path, identity, init, false);
 }
 
 // Now delegating to migration-aware ensureAuth in auth.ts
@@ -142,9 +192,9 @@ export async function apiWithAuth<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const { userId } = await ensureAuthIds({ register: true });
-  if (!userId) {
+  const { userId, deviceId } = await ensureAuthIds({ register: true });
+  if (!userId || !deviceId) {
     throw new Error("API auth required: missing user identity");
   }
-  return request<T>(path, init);
+  return request<T>(path, init, { userId, deviceId });
 }
