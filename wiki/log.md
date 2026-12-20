@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-20 AI 첫 기록과 기기 해제
+
+[Web/PWA `d348240`](https://github.com/chawon/ott/actions/runs/50594269946)에서 승인할 때 기록 연결 코드를 보관할 수 있게 했고 기기 해제 후 홈과 타임라인이 열리도록 수정했다. [배포 및 검증 범위](../docs/changes/ai-chat-timeline-connection-2026-12-04.md#7-12월-20일-첫-기록-연결과-기기-해제) · [Web/PWA](pages/platforms/pwa.md)
+
 ## 2026-12-16 첫 기록 전후의 홈
 
 [Web/PWA `2fb25fd`](https://github.com/chawon/ott/actions/runs/49685216099)에서 홈 하단의 인기 작품 보충을 종료했다. 기록이 없는 경우에만 공개 이야기를 최대 4건 보여 준다. 첫 기록 추천과 ‘함께’ 탭은 유지한다. Android팀이 09시 55분(KST)에 [정식 트랙에 제출한 `2.0.11 (35)`](https://github.com/chawon/ott/actions/runs/49687079240)를 12시 39분에 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 확인했다. 실기기 검증은 [Android #305](https://github.com/chawon/ott/issues/305)에서 이어간다. [홈 동작](pages/features/home-popular-fallback.md) · [출시와 검증](../docs/changes/home-record-state-2026-12-16.md)

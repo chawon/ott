@@ -13,6 +13,8 @@
 
 웹 PWA는 브라우저에서 설치한 데스크톱 앱과 기존 모바일 홈 화면 설치 사용자를 위한 채널이다. Google Play는 [Android Native](android-native.md)를, Microsoft Store는 [Windows Native](windows-native.md)를 배포한다. Android TWA와 Microsoft Store PWA에서 남은 데이터 이전은 전환 기록을 따른다. [Android 전환](../../../docs/android-native-v2-transition.md), [Windows 전환](../../../docs/windows-native-v2-transition.md)
 
+AI를 연결한 창과 첫 기록을 여는 창이 다르면 승인할 때 보관한 코드를 사용한다. 코드가 없으면 AI에서 ottline을 다시 연결한 뒤 저장한다. 현재 기기 연결을 해제해도 미전송 변경은 원래 계정에 다시 연결할 때까지 보존된다. [첫 기록 연결과 기기 해제](../../../docs/changes/ai-chat-timeline-connection-2026-12-04.md#7-12월-20일-첫-기록-연결과-기기-해제)
+
 PWA 기본 요건(manifest, icons, screenshots, 설치 배너, service worker)을 갖추고 있다.
 
 11월 26일 `33942ae`를 배포했다. 기존 설치판은 업데이트 후 연결 계정을 한 번 전체 동기화해 예전 목록에 남은 삭제 기록을 바로잡는다. 미전송 메모와 수정 이력은 보존되며 다음 동기화부터 변경분을 받는다. [기존 설치 PWA 검증](../../../docs/changes/api-active-log-lists-182-2026-11-26.md)

@@ -148,3 +148,23 @@
 - **판단 기준**:
   - `내 공간` 프롬프트 복사 사용이 확인되면 모바일·데스크톱 네이티브 앱(`Android · iPhone/iPad · macOS · Windows`) `내 공간`에도 동일한 복사 버튼을 확대한다.
   - 원격 MCP 재조회 사용이 확인되면, 읽기 전용 원칙 안에서 **연도·장르·매체별 통계 요약 조회 도구**(예: 최근 50건을 넘어 전체 시청 완료 제목만 경량 조회해 기시청 중복 추천을 완전 차단하는 보조 읽기 도구) 추가 여부를 다음 사이클에서 검토한다.
+
+## 7. 12월 20일 첫 기록 연결과 기기 해제
+
+2026년 12월 20일 16시 05분(KST) [공용 MCP와 ChatGPT 첫 기록 복구](https://github.com/chawon/ott/issues/330) 및 [기기 해제 후 홈·타임라인 복구](https://github.com/chawon/ott/issues/328)를 [Web/PWA `d348240`](https://github.com/chawon/ott/actions/runs/50594269946)에서 확인했다. API는 [기존 `41e8129`](https://github.com/chawon/ott/actions/runs/50465394274)를 유지한다. ChatGPT 디렉터리 공개판은 [1.1.0](chatgpt-next-version-244-2026-12-19.md#12월-19일-110-승인과-공식-게시)이다.
+
+### 사용자가 이어가는 방법
+
+- 빈 타임라인을 새로 만들면 승인 완료 전에 8자리 기록 연결 코드를 복사하거나 복구 카드를 저장할 수 있다. 이미 연결된 빈 타임라인을 선택하면 해당 타임라인을 그대로 쓴다.
+- 다른 브라우저에서는 원래 승인 화면이나 그때 저장한 카드에서 확인한 코드로 기기를 연결한다. 기기 연결만으로 원래 AI 대화와 같은 계정인지 판정할 수 없어 AI 승인 이력과 구분한다. 연결 중 계정이나 대기열이 바뀌면 기존 상태를 보존한다.
+- 원래 코드가 없거나 불확실하면 휴대폰의 AI 연결 설정에서 ottline을 다시 승인한다. 첫 기록 링크가 또 다른 창에서 열리면 방금 보관한 코드를 입력하거나 승인한 창에서 직접 저장한다. AI는 동기화된 기록을 읽기만 한다. [기획 결정](https://github.com/chawon/ott/issues/329#issuecomment-7881725713) · [코드 미보유 시 최종 순서](https://github.com/chawon/ott/issues/330#issuecomment-7881735501)
+- 현재 기기 또는 전체 기기를 해제하면 홈과 타임라인은 이전 기기의 늦은 조회 응답을 무시한다. 미전송 변경은 원래 계정에 다시 연결했을 때 전송한다. AI 기기만 해제하면 일반 기기와 기록은 유지된다. 일시적인 조회 실패에는 다시 시도할 수 있다.
+
+### 검증 범위와 남은 확인
+
+- [#331](https://github.com/chawon/ott/pull/331)과 [#332](https://github.com/chawon/ott/pull/332)의 충돌을 해결한 결합본 [`33ef881`](https://github.com/chawon/ott/commit/33ef8813ec3e5d6fdd7a6a6dee6c023a4892988d)과 최종 `main` [`d348240`](https://github.com/chawon/ott/commit/d348240560749ca69c61c42d210bd1fe9dbff113)의 파일 트리가 일치했다. [결합본 CI](https://github.com/chawon/ott/actions/runs/50593699606) · [main CI](https://github.com/chawon/ott/actions/runs/50593751220) · [운영 이미지 반영](https://github.com/chawon/ott/commit/1b3e64974d4d60c0185c14273f9aa21232eacfdf)
+- [격리 API와 합성 DB](https://github.com/chawon/ott/issues/330#issuecomment-7881959458)에서 공용 MCP 한국어와 ChatGPT 영어의 분리된 창, 코드 복구, 첫 저장 후 같은 연결 재조회와 취소를 확인했다. [기기 해제](https://github.com/chawon/ott/issues/328#issuecomment-7881773983)는 개별·전체·AI 기기로 나눠 확인했다. 최종 병합본에서 동기화 56개를 포함한 타임라인 관련 테스트 78개가 통과했다.
+- 운영에서 한·영 첫 기록 화면의 출처 확인, 입력 마스킹, 취소, AI 연결 안내와 온라인 복귀를 확인했다. 브라우저가 API 요청을 가로챈 상태로 가입·기기 연결·기록 전송 시도가 0건이었다. Web Pod의 한·영 홈·타임라인 8개 사례는 합성 기기 응답으로 검증했다. 공개 주소에서 두 연결의 OAuth 메타데이터를 확인했다. 공용 MCP는 인증 없는 요청에 인증 방법과 함께 401을 반환했고, ChatGPT는 읽기 전용 도구 1개와 입력 항목 7개를 제공했다.
+- 마케팅은 [Claude 제출 점검](https://github.com/chawon/ott/issues/242)에서 실제 휴대폰 앱 내 Chrome으로 첫 저장 후 같은 대화 재조회와 마지막 기기 해제를 확인한다. 두 건이 통과할 때까지 Claude 공식 디렉터리 제출을 보류한다. ChatGPT 휴대폰 실대화는 [공통 인수](https://github.com/chawon/ott/issues/223)에서 별도로 확인한다.
+
+되돌릴 때는 Web 운영 워크플로의 배포 대상을 이전 커밋 `41e8129316895a656ac7060d6e6fea1e971fff79`로 지정한다. 저장소나 대기열을 초기화하지 않는다.
