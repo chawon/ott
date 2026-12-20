@@ -167,4 +167,17 @@
 - 운영에서 한·영 첫 기록 화면의 출처 확인, 입력 마스킹, 취소, AI 연결 안내와 온라인 복귀를 확인했다. 브라우저가 API 요청을 가로챈 상태로 가입·기기 연결·기록 전송 시도가 0건이었다. Web Pod의 한·영 홈·타임라인 8개 사례는 합성 기기 응답으로 검증했다. 공개 주소에서 두 연결의 OAuth 메타데이터를 확인했다. 공용 MCP는 인증 없는 요청에 인증 방법과 함께 401을 반환했고, ChatGPT는 읽기 전용 도구 1개와 입력 항목 7개를 제공했다.
 - 마케팅은 [Claude 제출 점검](https://github.com/chawon/ott/issues/242)에서 실제 휴대폰 앱 내 Chrome으로 첫 저장 후 같은 대화 재조회와 마지막 기기 해제를 확인한다. 두 건이 통과할 때까지 Claude 공식 디렉터리 제출을 보류한다. ChatGPT 휴대폰 실대화는 [공통 인수](https://github.com/chawon/ott/issues/223)에서 별도로 확인한다.
 
-되돌릴 때는 Web 운영 워크플로의 배포 대상을 이전 커밋 `41e8129316895a656ac7060d6e6fea1e971fff79`로 지정한다. 저장소나 대기열을 초기화하지 않는다.
+16시 05분 배포 직전의 Web 커밋은 `41e8129316895a656ac7060d6e6fea1e971fff79`였다.
+
+## 8. 12월 20일 기기 해제 대기와 미전송 기록 복구
+
+2026년 12월 20일 19시 43분(KST)에 [Web/PWA `9706239` 운영 반영](https://github.com/chawon/ott/actions/runs/50614627354)을 확인했다. [#334](https://github.com/chawon/ott/pull/334)에서 [기기 해제](https://github.com/chawon/ott/issues/328)와 [AI 첫 기록](https://github.com/chawon/ott/issues/330) 화면이 브라우저 저장소의 응답을 기다리는 시간을 4초로 제한했다. API는 `41e8129`를 유지했다.
+
+- `fix/web-device-recovery-328-330`의 [검증본 `3b73958`](https://github.com/chawon/ott/actions/runs/50613086498)과 [병합 커밋 `9706239`](https://github.com/chawon/ott/commit/97062396c830518c2a87bfb4069298a910497687)의 파일 트리가 일치했다. [main 검사](https://github.com/chawon/ott/actions/runs/50614034133)와 [운영 이미지 반영](https://github.com/chawon/ott/commit/f3d7ab302392a82b1d99a7739d9846b284447439) 후 Argo CD는 Synced·Healthy였고 Web과 API의 이미지, `APP_VERSION`과 Pod 준비 상태를 확인했다.
+- 운영 주소에서 모바일 크기의 Chromium에 합성 저장소를 열어 업그레이드를 막고 API 응답은 브라우저에서 대체했다. 이전 버전은 15.6초 뒤에도 첫 기록을 확인 중이었고 내 공간에 영문 오류가 나타났다. 배포 후에는 한국어(저장소 v20)와 영어(v30) 모두 약 4.3초 뒤 첫 기록 화면에 재시도 버튼이 나타났다. 내 공간의 일반 진입과 AI 재연결 경로에서도 해제 대기 중 연결을 막았다. 새로고침 후에도 대기 상태를 유지했고 잠금을 풀고 다시 확인하자 코드 입력이 가능했다. 가입·기기 연결·기록 전송 시도는 0건이었다.
+- 운영 Web Pod에서 합성 응답으로 저장소 대기 4건과 한·영 홈·타임라인 8건을 확인했다. 기존 Chromium 프로필을 다시 열어 IndexedDB v30에서 v40으로 올렸을 때 기기·기록·이력·전송 대기열의 ID, 메모와 오프라인 검색이 유지됐다. 공개 주소에서 공용과 ChatGPT의 OAuth 메타데이터를 확인했다. 공용 MCP는 인증 없는 요청에 401을 반환했고 ChatGPT는 읽기 전용 도구에 입력 항목 7개를 제공했다.
+- [격리 API와 합성 DB](https://github.com/chawon/ott/issues/330#issuecomment-7884748713)에서는 원래 계정으로 재연결했을 때만 미전송 기록이 전송됐고, 첫 내용과 두 차례 수정 이력이 상세 화면에 한 번씩 표시됐다. 소유자를 확인할 수 없는 대기열은 보존한다.
+
+[휴대폰 재점검 #242](https://github.com/chawon/ott/issues/242#issuecomment-7882833543)은 같은 휴대폰의 Claude 앱 내 Chrome에서 첫 저장 후 같은 대화 재조회와 마지막 기기 해제 후 홈·타임라인 진입을 확인한다. 실제 휴대폰에서 지연이 시작된 원인은 확정되지 않았다. 두 항목이 통과할 때까지 Claude 공식 디렉터리 제출은 보류한다. [공통 인수 #223](https://github.com/chawon/ott/issues/223)에서 ChatGPT 휴대폰 실대화도 별도로 확인한다.
+
+직전 Web은 `d348240560749ca69c61c42d210bd1fe9dbff113`이다. v40에 미전송 기록 복구용 저장소가 추가됐으므로 이전 버전으로 되돌리기 전에 업그레이드한 프로필의 호환성을 확인한다. 브라우저 저장소나 대기열을 초기화하지 않는다.
