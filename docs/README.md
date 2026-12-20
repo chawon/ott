@@ -2,9 +2,9 @@
 
 기능을 바꿀 때는 [플랫폼 현황](platforms.md)에서 적용 대상을 찾고, [변경안 양식](changes/README.md)으로 공통 동작과 플랫폼별 검증을 정한다. 요청·응답, 저장과 동기화는 [공통 API와 데이터 계약](product-contracts.md)에서 시작한다.
 
-최신 Web·API 운영 반영은 [2026-11-22 통합 배포](web-api-rollout-2026-11-22.md)다. `c693fd8`의 병합·최종 CI·API → 실제 API 확인 → 동일 SHA Web, 데이터 보존과 남은 설치판 검증을 확인한다.
+Web·API의 현재 운영 버전은 [플랫폼 현황](platforms.md)에서 확인한다. [2026-11-22 통합 배포](web-api-rollout-2026-11-22.md)에는 같은 커밋으로 API 검증 후 Web을 배포한 절차와 데이터 보존 확인 결과가 있다.
 
-지속 개선의 역할과 흐름은 [제품 기획 운영](product-planning.md)을 따른다. 공통으로 유지할 기능, 허용할 플랫폼 차이와 추가 반영이 필요한 항목은 [기능 기준표](feature-matrix.md)에서 확인한다.
+지속 개선의 역할과 흐름은 [제품 기획 운영](product-planning.md)을 따른다. 공통으로 유지할 기능, 허용할 플랫폼 차이와 추가 반영이 필요한 항목은 [기능 기준표](feature-matrix.md)에서 확인한다. [2027년 1월 제품 계획](changes/january-2027-product-plan-2026-12-06.md)에서 달력 착수 일정과 이력 복원 기준을 확인한다.
 
 ## 에이전트로 작업하기
 
