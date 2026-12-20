@@ -3,7 +3,7 @@ import {
   getDeviceId,
   getPairingCode,
   getUserId,
-  isDeviceDisconnectPending,
+  isLocalRecordCacheProtected,
 } from "./localStore";
 import { hasSyncedLogCache } from "./sync";
 
@@ -13,7 +13,7 @@ export function getRecordScope() {
   const userId = getUserId();
   const deviceId = getDeviceId();
   const paired = Boolean(getPairingCode());
-  const disconnecting = isDeviceDisconnectPending();
+  const disconnecting = isLocalRecordCacheProtected();
   return {
     userId,
     deviceId,

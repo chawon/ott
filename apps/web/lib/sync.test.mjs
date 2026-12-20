@@ -25,6 +25,8 @@ async function harness({
   auth,
   pairing,
   otherRequest,
+  pathname = "/",
+  search = "",
   indexedDB = new IDBFactory(),
 } = {}) {
   const events = [];
@@ -53,11 +55,12 @@ async function harness({
     FormData,
     URLSearchParams,
     AbortController,
+    AbortSignal,
     setTimeout,
     clearTimeout,
     Error,
     window: {
-      location: { hostname: "localhost", pathname: "/", search: "", reload: () => events.push("reload") },
+      location: { hostname: "localhost", pathname, search, reload: () => events.push("reload") },
       addEventListener: windowEvents.addEventListener.bind(windowEvents),
       removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
       dispatchEvent: (event) => {
@@ -147,6 +150,7 @@ async function harness({
   const store = (await load("./localStore")).namespace;
   return {
     sync: module.namespace.syncOutbox,
+    syncReconnected: module.namespace.syncReconnectedAccount,
     state: module.namespace.getSyncState,
     subscribe: module.namespace.subscribeSyncState,
     idle: module.namespace.IDLE_SYNC_STATE,
@@ -196,7 +200,7 @@ test("disconnect hides cached records and retries the owned outbox only after re
   });
   const saved = { ...serverRow({ id: "record" }), title };
   await h.store.upsertLogsLocal([saved]);
-  await h.enqueue(operation("update_log", "owned-change"));
+  await h.enqueue({ ...operation("update_log", "owned-change"), userId: "user" });
   await h.store.disconnectLocalDevice({ userId: "user", deviceId: "device" });
   assert.equal(h.store.getDeviceId(), null);
   assert.equal(await h.store.countLogsLocal(), 0);
@@ -1426,3 +1430,134 @@ test("a stale push before the upgrade pull cannot reassign an old list row's his
   assert.equal((await h.db.logs.get(deleted.id)).deletedAt, deletionTime);
   assert.equal((await h.db.history.get("old-list-history")).logId, deleted.id);
 });
+
+
+test("a detached unsent create restores its intermediate edits only for its original account", async () => {
+  let target = "different";
+  const h = await harness({
+    pairing: (request) => {
+      assert.deepEqual(Object.keys(request), ["code"]);
+      return { userId: target, deviceId: `${target}-new`, pairingCode: "PAIRCODE" };
+    },
+  });
+  const id = "offline-draft";
+  const initial = { ...serverRow({ id, note: "initial" }), title, syncStatus: "pending" };
+  const wire = operation("create_log", "fixture-create", id, initial.note).payload.log;
+  await h.store.enqueueCreateLog(initial, { logId: id, titleId: title.id, updatedAt: sentAt, log: wire });
+  await h.store.upsertHistoryLocal([{ ...history("offline-initial", "initial"), logId: id }]);
+  for (const [name, updatedAt] of [["intermediate", "2026-11-03T18:00:01Z"], ["final", "2026-11-03T18:00:02Z"]]) {
+    const draft = { ...initial, updatedAt, note: name };
+    await h.store.saveLogEdit(draft, {
+      ...wire, updatedAt, payload: { ...wire.payload, note: name },
+    }, { ...history(`offline-${name}`, name), logId: id, recordedAt: updatedAt });
+  }
+  assert.equal((await h.queue()).length, 1);
+  await h.store.disconnectLocalDevice({ userId: "user", deviceId: "device" });
+  assert.equal(await h.db.history.count(), 0);
+  assert.equal(await h.db.logs.count(), 0);
+
+  await h.pair("DIFFCODE");
+  assert.equal(await h.db.logs.count(), 0);
+  assert.equal(await h.db.history.count(), 0);
+  await h.sync();
+  assert.equal(h.requests.filter(({ path }) => path === "/sync/push").length, 0);
+  await h.store.disconnectLocalDevice({ userId: "different", deviceId: "different-new" });
+
+  target = "user";
+  await h.pair("PAIRCODE");
+  assert.equal((await h.db.logs.get(id)).note, "final");
+  assert.deepEqual((await h.store.listHistoryLocal(id, 10)).map(({ note }) => note), ["final", "intermediate", "initial"]);
+  await h.sync();
+  assert.deepEqual(h.requests.flatMap(({ log }) => log?.payload?.note ?? []), ["final"]);
+  const serverHi = { ...history("server-final", "final"), logId: id, recordedAt: "2026-11-03T18:01:00Z" };
+  const displayed = await h.store.listHistoryWithRecoveredLocal(id, [serverHi], 10);
+  assert.deepEqual(Array.from(displayed, ({ id }) => id), ["server-final", "offline-intermediate", "offline-initial"]);
+});
+
+test("guided My space sync sends only the explicitly reconnected owner's updates", async () => {
+  const h = await harness({
+    pathname: "/en/account",
+    search: "?ai_reconnect=1",
+    pairing: (request) => {
+      assert.deepEqual(Object.keys(request), ["code"]);
+      return { userId: "user", deviceId: "replacement", pairingCode: "PAIRCODE" };
+    },
+  });
+  const base = { ...serverRow({ id: "existing", note: "old" }), title, syncStatus: "synced" };
+  await h.store.upsertLogsLocal([base]);
+  const historyRows = [];
+  for (const [index, note] of ["first", "intermediate", "last"].entries()) {
+    const updatedAt = `2026-11-03T18:00:0${index + 1}Z`;
+    const { log } = operation("update_log", `edit-${note}`, base.id, note).payload;
+    const revision = { ...history(`edited-${note}`, note), logId: base.id, recordedAt: updatedAt };
+    historyRows.push(revision);
+    await h.store.saveLogEdit({ ...base, updatedAt, note }, { ...log, updatedAt }, revision);
+  }
+  await h.enqueue(
+    { ...operation("update_log", "other-owner", "unrelated"), userId: "different" },
+    operation("update_log", "unverified-legacy", "unknown-before-disconnect"),
+  );
+  await h.store.disconnectLocalDevice({ userId: "user", deviceId: "device" });
+  assert.equal((await h.queue()).length, 5);
+  await h.enqueue(operation("update_log", "unverified-later", "unknown-after-disconnect"));
+  const device = await h.pair("PAIRCODE");
+  await h.syncReconnected(device);
+  assert.equal(h.state(), h.idle);
+  const pushes = h.requests.filter(({ path }) => path === "/sync/push");
+  assert.deepEqual(pushes.map(({ user, device, log }) => [user, device, log.payload.note]), [
+    ["user", "replacement", "first"],
+    ["user", "replacement", "intermediate"],
+    ["user", "replacement", "last"],
+  ]);
+  assert.deepEqual((await h.queue()).map(({ id, userId, ownershipUnverified }) => [id, userId, ownershipUnverified]).sort(), [
+    ["other-owner", "different", undefined],
+    ["unverified-later", undefined, true],
+    ["unverified-legacy", undefined, true],
+  ]);
+  const serverHistory = historyRows.map((row, index) => ({ ...row, id: `server-${index}` }));
+  const displayed = await h.store.listHistoryWithRecoveredLocal(base.id, serverHistory, 10);
+  assert.equal(displayed.length, 3);
+  assert.ok(displayed.every(({ id }) => id.startsWith("server-")));
+});
+
+test("a device-only legacy marker stays protected until its original identity can be verified locally", async () => {
+  let pairCount = 0;
+  const h = await harness({ pairing: () => { pairCount++; } });
+  h.storage.delete("watchlog.userId");
+  h.storage.set("watchlog.deviceDisconnectPending.v1", "device");
+  await assert.rejects(h.store.resumeLocalDeviceDisconnect(), /Could not check/);
+  await assert.rejects(h.pair("PAIRCODE"), /Could not check/);
+  assert.equal(pairCount, 0);
+  assert.equal(h.storage.get("watchlog.deviceDisconnectPending.v1"), "device");
+  h.storage.set("watchlog.aiConfirmedBrowser.v1", JSON.stringify({ userId: "user", deviceId: "device" }));
+  await h.store.resumeLocalDeviceDisconnect();
+  assert.equal(h.storage.has("watchlog.deviceDisconnectPending.v1"), false);
+  assert.equal(h.storage.has("watchlog.deviceId"), false);
+});
+
+
+for (const knownOwner of [false, true]) {
+  test(`a ${knownOwner ? "verified" : "unverified"} legacy row alongside newer edits does not stall disconnect`, async () => {
+    const h = await harness({ pairing: () => ({ userId: "user", deviceId: "next", pairingCode: "PAIRCODE" }) });
+    if (knownOwner) h.storage.set("watchlog.lastSyncUserId", "user");
+    const base = { ...serverRow({ id: "legacy-log" }), title, syncStatus: "synced" };
+    await h.store.upsertLogsLocal([base]);
+    await h.enqueue(operation("update_log", "legacy-unowned", base.id, "legacy draft"));
+    for (const note of ["known first", "known second"]) {
+      const { log } = operation("update_log", "operation", base.id, note).payload;
+      await h.store.saveLogEdit({ ...base, note }, log, { ...history(note, note), logId: base.id });
+    }
+    await h.store.disconnectLocalDevice({ userId: "user", deviceId: "device" });
+    assert.equal(h.storage.has("watchlog.deviceDisconnectPending.v1"), false);
+    const legacy = (await h.queue()).find(({ id }) => id === "legacy-unowned");
+    assert.equal(legacy.userId, knownOwner ? "user" : undefined);
+    assert.equal(legacy.ownershipUnverified, knownOwner ? undefined : true);
+    await h.pair("PAIRCODE");
+    assert.equal((await h.db.logs.get(base.id)).note, "known second");
+    assert.equal((await h.store.listHistoryLocal(base.id, 10)).length, 2);
+    await h.sync();
+    assert.deepEqual(h.requests.flatMap(({ log }) => log?.payload?.note ?? []),
+      [...(knownOwner ? ["legacy draft"] : []), "known first", "known second"]);
+    assert.deepEqual((await h.queue()).map(({ id }) => id), knownOwner ? [] : ["legacy-unowned"]);
+  });
+}

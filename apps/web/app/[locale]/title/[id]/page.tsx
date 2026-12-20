@@ -12,19 +12,23 @@ import {
 } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import CommentsPanel from "@/components/CommentsPanel";
 import GoogleBooksAttribution from "@/components/GoogleBooksAttribution";
 import RecordFeelings from "@/components/RecordFeelings";
 import styles from "@/components/recording.module.css";
 import ShareBottomSheet from "@/components/ShareBottomSheet";
 import { Link } from "@/i18n/routing";
-import { api, apiWithAuth } from "@/lib/api";
+import { api, apiForDevice } from "@/lib/api";
 import { googleBooksUrl } from "@/lib/googleBooks";
 import {
   getTitleLocal,
   getUserId,
+  getDeviceIdentity,
+  getLocalRecordScopeKey,
   listHistoryLocal,
+  listHistoryWithRecoveredLocal,
+  subscribeToDeviceChanges,
   listLogsByTitleLocal,
   saveLogEdit,
   upsertHistoryLocal,
@@ -187,6 +191,11 @@ function bookMeta(item: Pick<Title, "author" | "publisher" | "year">) {
 }
 
 export default function TitlePage() {
+  const scope = useSyncExternalStore(subscribeToDeviceChanges, getLocalRecordScopeKey, () => "");
+  return <TitlePageContent key={scope} />;
+}
+
+function TitlePageContent() {
   const params = useParams<{ id: string }>();
   const rawId = params?.id;
   const titleId = Array.isArray(rawId) ? rawId[0] : rawId;
@@ -402,13 +411,14 @@ export default function TitlePage() {
       const t = await api<Title>(`/titles/${titleId}`);
       setTitle(t);
       await upsertTitleLocal(t);
-      const owner = getUserId();
-      if (!owner) return;
+      const device = getDeviceIdentity();
+      if (!device) return;
 
-      const logs = await apiWithAuth<WatchLog[]>(
+      const logs = await apiForDevice<WatchLog[]>(
         `/logs?titleId=${encodeURIComponent(titleId)}&limit=1`,
+        device,
       );
-      await upsertLogsLocal(logs, owner);
+      await upsertLogsLocal(logs, device.userId, device.deviceId);
       const [current = null] = await listLogsByTitleLocal(titleId, 1);
       setLog(current);
 
@@ -436,15 +446,16 @@ export default function TitlePage() {
       setOrigin(current.origin ?? "LOG");
       setWatchedDate(recordDateInput(current.watchedAt));
 
-      const h = await apiWithAuth<WatchLogHistory[]>(
+      const h = await apiForDevice<WatchLogHistory[]>(
         `/logs/${current.id}/history?limit=50`,
+        device,
       );
-      await upsertHistoryLocal(h, owner);
+      await upsertHistoryLocal(h, device.userId, device.deviceId);
       const [latest] = await listLogsByTitleLocal(titleId, 1);
       if (latest?.id === current.id) {
         setHistory(
           latest.syncStatus === "synced"
-            ? h
+            ? await listHistoryWithRecoveredLocal(current.id, h, 50)
             : await listHistoryLocal(current.id, 50),
         );
       }

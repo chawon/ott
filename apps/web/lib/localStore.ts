@@ -1,5 +1,6 @@
 import { normalizeBookIsbn13 } from "./bookshelf";
-import { db, type LocalWatchLog, type OutboxItem } from "./db";
+import { db, type DetachedRecord, type LocalWatchLog, type LocalWatchLogHistory, type OutboxItem } from "./db";
+import { LocalDataUnavailable, waitForLocalData } from "./localDataDeadline";
 import type { Title, UserProfile, WatchLog, WatchLogHistory } from "./types";
 import { type FeelingScore, safeUUID } from "./utils";
 
@@ -7,10 +8,11 @@ const PROFILE_CACHE_KEY = "watchlog.profile.v1";
 const PROFILE_PROMPT_DISMISSED_KEY = "watchlog.profilePromptDismissed";
 export const LOG_CACHE_CHECKPOINT_KEY = "watchlog.logCacheCheckpoint.v1";
 const DISCONNECTED_DEVICE_KEY = "watchlog.deviceDisconnectPending.v1";
+const DISCONNECT_CONTEXT_KEY = "watchlog.deviceDisconnectContext.v1";
 
 export type DeviceIdentity = { userId: string; deviceId: string };
-let disconnecting: { device: DeviceIdentity; work: Promise<boolean> } | null =
-  null;
+type PendingDisconnect = { device: DeviceIdentity; marker: string | null; context: string | null };
+let disconnecting: { pending: PendingDisconnect; work: Promise<boolean> } | null = null;
 
 export function getDeviceIdentity(): DeviceIdentity | null {
   const userId = getUserId();
@@ -22,13 +24,69 @@ export function isCurrentDevice(device: DeviceIdentity) {
   return getUserId() === device.userId && getDeviceId() === device.deviceId;
 }
 
-export function isDeviceDisconnectPending() {
+function storedIdentity(value: string | null): DeviceIdentity | undefined {
+  try {
+    const parsed = JSON.parse(value ?? "null");
+    if (typeof parsed?.userId === "string" && parsed.userId &&
+      typeof parsed.deviceId === "string" && parsed.deviceId) return parsed;
+  } catch {
+    return;
+  }
+}
+
+function getPendingDisconnect(): PendingDisconnect | "unverified" | null {
+  if (typeof localStorage === "undefined") return null;
+  const userId = getUserId();
   const deviceId = getDeviceId();
-  return (
-    !!deviceId &&
-    (disconnecting?.device.deviceId === deviceId ||
-      localStorage.getItem(DISCONNECTED_DEVICE_KEY) === deviceId)
-  );
+  const marker = localStorage.getItem(DISCONNECTED_DEVICE_KEY);
+  const context = localStorage.getItem(DISCONNECT_CONTEXT_KEY);
+  const saved = storedIdentity(context);
+  const pendingId = marker ?? saved?.deviceId;
+  if (pendingId && (!deviceId || pendingId === deviceId)) {
+    const approved = storedIdentity(localStorage.getItem("watchlog.aiConfirmedBrowser.v1"));
+    const identity = saved?.deviceId === pendingId
+      ? saved
+      : deviceId && userId
+        ? { userId, deviceId }
+        : approved?.deviceId === pendingId ? approved : undefined;
+    if (!identity || (userId && userId !== identity.userId)) return "unverified";
+    return { device: identity, marker, context };
+  }
+  if ((!userId || !deviceId) && (userId || deviceId || getPairingCode())) return "unverified";
+  return null;
+}
+
+export function isDeviceDisconnectPending() {
+  return getPendingDisconnect() !== null;
+}
+
+function matchesDisconnect(pending: PendingDisconnect) {
+  const current = getPendingDisconnect();
+  return current !== null && current !== "unverified" &&
+    current.marker === pending.marker && current.context === pending.context &&
+    current.device.userId === pending.device.userId && current.device.deviceId === pending.device.deviceId;
+}
+
+export function isLocalRecordCacheProtected() {
+  if (isDeviceDisconnectPending()) return true;
+  if (typeof localStorage === "undefined") return false;
+  // A late cleanup may have lost its session while still owning the shared cache.
+  // A newer cache already confirmed for the current account remains usable.
+  const pending = storedIdentity(localStorage.getItem(DISCONNECT_CONTEXT_KEY));
+  const userId = getUserId();
+  return !!pending && pending.userId !== userId &&
+    localStorage.getItem("watchlog.lastSyncUserId") !== userId;
+}
+
+export function getLocalRecordScopeKey() {
+  return JSON.stringify([getUserId(), getDeviceId(), isLocalRecordCacheProtected()]);
+}
+
+async function readLocalRecords<T>(read: () => Promise<T>, unavailable: T) {
+  const scope = getLocalRecordScopeKey();
+  if (isLocalRecordCacheProtected()) return unavailable;
+  const result = await read();
+  return getLocalRecordScopeKey() === scope ? result : unavailable;
 }
 
 export function subscribeToDeviceChanges(listener: () => void) {
@@ -39,7 +97,9 @@ export function subscribeToDeviceChanges(listener: () => void) {
       [
         "watchlog.userId",
         "watchlog.deviceId",
+        "watchlog.pairingCode",
         DISCONNECTED_DEVICE_KEY,
+        DISCONNECT_CONTEXT_KEY,
       ].includes(event.key)
     )
       listener();
@@ -79,6 +139,7 @@ export async function upsertLogLocal(log: WatchLog) {
     ...log,
     titleId: log.title.id,
     updatedAt: log.updatedAt ?? nowIso(),
+    cachedFor: getUserId() ?? undefined,
   };
   await db.logs.put(local);
 }
@@ -87,7 +148,7 @@ function requireLogCacheOwner(userId: string | null, deviceId: string | null) {
   if (
     userId !== getUserId() ||
     deviceId !== getDeviceId() ||
-    isDeviceDisconnectPending()
+    isLocalRecordCacheProtected()
   )
     throw new Error("The active account changed during the log request");
 }
@@ -133,6 +194,7 @@ export async function upsertLogsLocal(
         syncStatus: log.syncStatus ?? "synced",
         titleId: log.title.id,
         updatedAt: log.updatedAt ?? nowIso(),
+        cachedFor: userId ?? undefined,
       });
     }
     if (toPut.length > 0) await db.logs.bulkPut(toPut);
@@ -143,12 +205,12 @@ export async function upsertLogsLocal(
 export async function upsertHistoryLocal(
   items: WatchLogHistory[],
   userId = getUserId(),
+  deviceId = getDeviceId(),
 ) {
-  const deviceId = getDeviceId();
   requireLogCacheOwner(userId, deviceId);
   if (items.length === 0) return;
   await db.transaction("rw", db.history, async () => {
-    await db.history.bulkPut(items);
+    await db.history.bulkPut(items.map((item) => ({ ...item, cachedFor: userId ?? undefined })));
     requireLogCacheOwner(userId, deviceId);
   });
 }
@@ -217,60 +279,101 @@ export async function listLogsLocal(params: {
     return true;
   });
   if (typeof limit === "number") {
-    return coll.limit(limit).toArray();
+    return readLocalRecords(() => coll.limit(limit).toArray(), []);
   }
-  return coll.toArray();
+  return readLocalRecords(() => coll.toArray(), []);
 }
 
 export async function listAllLogsLocal() {
-  const items = await db.logs.orderBy("watchedAt").reverse().toArray();
-  return items.filter((l) => !l.deletedAt);
+  return readLocalRecords(() => db.logs.orderBy("watchedAt").reverse().filter((log) => !log.deletedAt).toArray(), []);
 }
 
 export async function getTitleLocal(id: string) {
-  return db.titles.get(id);
+  return readLocalRecords(() => db.titles.get(id), undefined);
 }
 
 export async function removeTitleLocal(id: string) {
   await db.titles.delete(id);
 }
 
-export async function listLogsByTitleLocal(titleId: string, limit: number) {
-  return db.logs
+export function listLogsByTitleLocal(titleId: string, limit: number) {
+  return readLocalRecords(() => db.logs
     .where("titleId")
     .equals(titleId)
     .reverse()
     .filter((log) => !log.deletedAt)
     .limit(limit)
-    .toArray();
+    .toArray(), []);
 }
 
 /** A sync pull may replace a temporary title and merge its log into an older log. */
-export async function resolveLogLocal(logId: string, title: Title) {
-  const exact = await db.logs.get(logId);
-  if (exact && !exact.deletedAt) return exact;
-  const canonical =
-    title.provider && title.providerId
-      ? await findTitleByProvider(title.provider, title.providerId, title)
-      : await getTitleLocal(title.id);
-  if (!canonical) return undefined;
-  const logs = await db.logs
-    .where("titleId")
-    .equals(canonical.id)
-    .filter((log) => !log.deletedAt)
-    .sortBy("updatedAt");
-  return logs.at(-1);
+export function resolveLogLocal(logId: string, title: Title) {
+  return readLocalRecords(async () => {
+    const exact = await db.logs.get(logId);
+    if (exact && !exact.deletedAt) return exact;
+    const canonical =
+      title.provider && title.providerId
+        ? await findTitleByProvider(title.provider, title.providerId, title)
+        : await getTitleLocal(title.id);
+    if (!canonical) return undefined;
+    const logs = await db.logs
+      .where("titleId")
+      .equals(canonical.id)
+      .filter((log) => !log.deletedAt)
+      .sortBy("updatedAt");
+    return logs.at(-1);
+  }, undefined);
+}
+
+function newestHistory(items: WatchLogHistory[], limit: number) {
+  return items.sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt)).slice(0, limit);
 }
 
 export async function listHistoryLocal(logId: string, limit: number) {
-  const items = await db.history.where("logId").equals(logId).toArray();
-  return items
-    .sort((a, b) => {
-      const aTime = new Date(a.recordedAt).getTime();
-      const bTime = new Date(b.recordedAt).getTime();
-      return bTime - aTime;
-    })
-    .slice(0, limit);
+  const owner = getUserId();
+  const items = await readLocalRecords(() => db.history.where("logId").equals(logId)
+    .filter((revision) => !revision.recoveredFor || revision.recoveredFor === owner)
+    .toArray(), []);
+  return newestHistory(items, limit);
+}
+
+function historySnapshot(history: WatchLogHistory) {
+  return JSON.stringify([
+    history.status, history.rating ?? null, history.note || null, history.spoiler, history.ott || null,
+    history.seasonNumber ?? null, history.episodeNumber ?? null, history.seasonPosterUrl || null,
+    history.seasonYear ?? null, history.origin ?? "LOG", Date.parse(history.watchedAt),
+    history.place || null, history.occasion || null,
+  ]);
+}
+
+export function listHistoryWithRecoveredLocal(
+  logId: string,
+  server: WatchLogHistory[],
+  limit: number,
+) {
+  return readLocalRecords(async () => {
+    const userId = getUserId();
+    const recovered = await db.history.where("logId").equals(logId)
+      .filter((revision) => !!userId && revision.recoveredFor === userId)
+      .toArray();
+    if (!recovered.length) return server;
+
+    const serverIds = new Set(server.map(({ id }) => id));
+    const snapshots = new Map<string, number>();
+    for (const entry of server) {
+      const key = historySnapshot(entry);
+      snapshots.set(key, (snapshots.get(key) ?? 0) + 1);
+    }
+    // The server timestamps a replay at receipt and assigns a new history ID.
+    // Match each server snapshot once so repeated local revisions stay visible.
+    const local = newestHistory(recovered, recovered.length).filter((entry) => {
+      const key = historySnapshot(entry);
+      const count = snapshots.get(key) ?? 0;
+      if (count) snapshots.set(key, count - 1);
+      return !serverIds.has(entry.id) && count === 0;
+    });
+    return newestHistory([...server, ...local], limit);
+  }, []);
 }
 
 export async function updateLogLocal(id: string, updates: Partial<WatchLog>) {
@@ -450,28 +553,82 @@ export function clearUserProfileState() {
   localStorage.removeItem(PROFILE_PROMPT_DISMISSED_KEY);
 }
 
-async function clearRecordCache(device?: DeviceIdentity) {
+async function detachRecords(device: DeviceIdentity) {
+  // A legacy row can be attributed only when the saved cache belongs to this account.
+  const lastSyncUser = localStorage.getItem("watchlog.lastSyncUserId");
+  const owners = new Map<string, Set<string>>();
+  for (const item of await db.outbox.toArray()) {
+    const id = outboxLogId(item);
+    const owner = item.detachedFor ?? item.userId ??
+      (!item.ownershipUnverified && lastSyncUser === device.userId ? device.userId : "");
+    const candidates = owners.get(id) ?? new Set<string>();
+    candidates.add(owner);
+    owners.set(id, candidates);
+    if (!owner) await db.outbox.update(item.id, { ownershipUnverified: true });
+    else if (item.detachedFor !== owner || item.userId !== owner)
+      await db.outbox.update(item.id, { userId: owner, detachedFor: owner });
+  }
+
+  const ids = [...owners.keys()];
+  const drafts = await db.logs.bulkGet(ids);
+  const history = ids.length ? await db.history.where("logId").anyOf(ids).toArray() : [];
+  const records = new Map<string, DetachedRecord>();
+  function archived(userId: string, logId: string) {
+    const key = JSON.stringify([userId, logId]);
+    let record = records.get(key);
+    if (!record) {
+      record = { userId, logId, history: [] };
+      records.set(key, record);
+    }
+    return record;
+  }
+  function cacheOwner(logId: string, cachedFor: string | undefined) {
+    const candidates = owners.get(logId);
+    // A known local owner takes precedence over an unidentified legacy entry.
+    if (cachedFor && candidates?.has(cachedFor)) return cachedFor;
+    if (!cachedFor && candidates?.size === 1) return [...candidates][0];
+    // Keep ambiguous data quarantined. An active account never has a blank ID.
+    return "";
+  }
+  for (const draft of drafts) {
+    if (draft) archived(cacheOwner(draft.id, draft.cachedFor), draft.id).draft = draft;
+  }
+  for (const revision of history) {
+    const userId = revision.recoveredFor ?? cacheOwner(revision.logId, revision.cachedFor);
+    archived(userId, revision.logId).history.push(revision);
+  }
+  // Recovered intermediate edits can remain local even after the next sync.
+  await db.history.filter((revision) => !!revision.recoveredFor && !owners.has(revision.logId))
+    .each((revision) => archived(revision.recoveredFor!, revision.logId).history.push(revision));
+
+  if (!records.size) return;
+  const snapshots = [...records.values()];
+  const previous = await db.detachedRecords.bulkGet(snapshots.map(({ userId, logId }) => [userId, logId]));
+  await db.detachedRecords.bulkPut(snapshots.map((record, index) => {
+    const old = previous[index];
+    const byId = new Map(old?.history.map((revision) => [revision.id, revision]));
+    for (const revision of record.history) byId.set(revision.id, revision);
+    return { ...record, draft: record.draft ?? old?.draft, history: [...byId.values()] };
+  }));
+}
+
+async function clearRecordCache(pending?: PendingDisconnect) {
   return db.transaction(
     "rw",
-    [db.titles, db.logs, db.history, db.outbox, db.bookClassifications],
+    [db.titles, db.logs, db.history, db.outbox, db.bookClassifications, db.detachedRecords],
     async () => {
-      if (device && !isCurrentDevice(device)) return false;
+      if (pending && !matchesDisconnect(pending)) return false;
+      if (pending) await detachRecords(pending.device);
+      else {
+        await db.outbox.clear();
+        await db.detachedRecords.clear();
+      }
       await db.titles.clear();
       await db.logs.clear();
       await db.history.clear();
       await db.bookClassifications.clear();
-      if (device) {
-        // Keep unsent work tied to the account whose device was disconnected.
-        const owner =
-          localStorage.getItem("watchlog.lastSyncUserId") ?? device.userId;
-        await db.outbox
-          .filter((item) => !item.userId)
-          .modify({ userId: owner });
-        if (!isCurrentDevice(device))
-          throw new Error("The active device changed during disconnect");
-      } else {
-        await db.outbox.clear();
-      }
+      if (pending && !matchesDisconnect(pending))
+        throw new Error("The active device changed during disconnect");
       return true;
     },
   );
@@ -486,10 +643,10 @@ function forgetDevice() {
   localStorage.removeItem("watchlog.lastSyncAt");
   localStorage.removeItem("watchlog.lastSyncUserId");
   localStorage.removeItem(LOG_CACHE_CHECKPOINT_KEY);
-  localStorage.removeItem(DISCONNECTED_DEVICE_KEY);
   clearUserProfileState();
-  if (typeof window !== "undefined")
-    window.dispatchEvent(new CustomEvent("auth:revoked"));
+  localStorage.removeItem(DISCONNECTED_DEVICE_KEY);
+  localStorage.removeItem(DISCONNECT_CONTEXT_KEY);
+  window.dispatchEvent(new CustomEvent("auth:revoked"));
 }
 
 export async function resetLocalState() {
@@ -497,34 +654,72 @@ export async function resetLocalState() {
   forgetDevice();
 }
 
-export function disconnectLocalDevice(
-  device: DeviceIdentity,
-): Promise<boolean> {
-  if (!isCurrentDevice(device)) return Promise.resolve(false);
-  if (disconnecting?.device.deviceId === device.deviceId)
-    return disconnecting.work;
-  const pending = isDeviceDisconnectPending();
-  // A reopened page can finish the cleanup after the server accepted the unlink.
-  localStorage.setItem(DISCONNECTED_DEVICE_KEY, device.deviceId);
-  const work = clearRecordCache(device)
+function completeDeviceDisconnect(pending: PendingDisconnect): Promise<boolean> {
+  if (disconnecting && matchesDisconnect(disconnecting.pending)) return disconnecting.work;
+  const work = clearRecordCache(pending)
     .then((cleared) => {
-      if (!cleared || !isCurrentDevice(device)) return false;
+      if (!cleared || !matchesDisconnect(pending)) return false;
       forgetDevice();
       return true;
     })
     .finally(() => {
       if (disconnecting?.work === work) disconnecting = null;
     });
-  disconnecting = { device, work };
-  if (!pending && typeof window !== "undefined")
-    window.dispatchEvent(new CustomEvent("auth:changed"));
+  disconnecting = { pending, work };
   return work;
 }
 
+export async function disconnectLocalDevice(device: DeviceIdentity): Promise<boolean> {
+  if (!isCurrentDevice(device)) return false;
+  const existing = getPendingDisconnect();
+  if (existing === "unverified") throw new LocalDataUnavailable();
+  if (existing) return waitForLocalData(completeDeviceDisconnect(existing));
+  const context = JSON.stringify({ ...device, attempt: safeUUID() });
+  localStorage.setItem(DISCONNECT_CONTEXT_KEY, context);
+  localStorage.setItem(DISCONNECTED_DEVICE_KEY, device.deviceId);
+  const work = completeDeviceDisconnect({ device, marker: device.deviceId, context });
+  window.dispatchEvent(new CustomEvent("auth:changed"));
+  return waitForLocalData(work);
+}
+
 export async function resumeLocalDeviceDisconnect() {
-  const device = getDeviceIdentity();
-  if (device && isDeviceDisconnectPending())
-    await disconnectLocalDevice(device);
+  const pending = getPendingDisconnect();
+  if (pending === "unverified") throw new LocalDataUnavailable();
+  if (pending) await waitForLocalData(completeDeviceDisconnect(pending));
+}
+
+export async function hasRecoveryFor(userId: string) {
+  return await db.detachedRecords.where("userId").equals(userId).count() > 0 ||
+    await db.outbox.filter((item) => item.detachedFor === userId).count() > 0;
+}
+
+export async function hasDetachedWork(userId?: string) {
+  const saved = userId ? db.detachedRecords.where("userId").equals(userId) : db.detachedRecords;
+  return await saved.count() > 0 || await db.outbox.filter((item) => userId
+    ? !item.ownershipUnverified && item.userId === userId
+    : !!item.userId || !!item.ownershipUnverified).count() > 0;
+}
+
+// Restore the verified account before pushing its pending changes.
+export async function restoreDetachedRecords(device: DeviceIdentity) {
+  requireLogCacheOwner(device.userId, device.deviceId);
+  if (!await waitForLocalData(db.detachedRecords.where("userId").equals(device.userId).count())) return;
+  return waitForLocalData(db.transaction("rw", db.detachedRecords, db.titles, db.logs, db.history, db.outbox, async () => {
+    const sameDevice = () => requireLogCacheOwner(device.userId, device.deviceId);
+    sameDevice();
+    const snapshots = await db.detachedRecords.where("userId").equals(device.userId).toArray();
+    if (!snapshots.length) return;
+    const pending = new Set((await listCurrentOutbox()).map(outboxLogId));
+    for (const { logId, draft, history } of snapshots) {
+      if (draft && pending.has(logId)) await upsertLogLocal(draft);
+      const cached = await db.history.bulkGet(history.map((revision) => revision.id));
+      await db.history.bulkPut(history.filter((_, index) => !cached[index]).map((revision): LocalWatchLogHistory => ({
+        ...revision, recoveredFor: device.userId,
+      })));
+    }
+    await db.detachedRecords.bulkDelete(snapshots.map(({ userId, logId }) => [userId, logId]));
+    sameDevice();
+  }));
 }
 
 export async function findTitleByProvider(
@@ -583,10 +778,13 @@ export async function enqueueCreateLog(
   },
   beforeWrite?: () => void,
 ) {
+  const userId = getUserId();
+  const deviceId = getDeviceId();
+  requireLogCacheOwner(userId, deviceId);
   const item: OutboxItem = {
     id: safeUUID(),
     type: "create_log",
-    userId: getUserId() ?? undefined,
+    userId: userId ?? undefined,
     localLogId: payload.logId,
     payload,
     createdAt: nowIso(),
@@ -636,6 +834,7 @@ export async function enqueueCreateLog(
     beforeWrite?.();
     await db.outbox.put(item);
     beforeWrite?.();
+    requireLogCacheOwner(userId, deviceId);
     return saved;
   });
 }
@@ -730,6 +929,8 @@ export async function saveLogEdit(
   beforeWrite?: () => void,
 ) {
   const userId = getUserId();
+  const deviceId = getDeviceId();
+  requireLogCacheOwner(userId, deviceId);
   return db.transaction(
     "rw",
     db.titles,
@@ -746,7 +947,7 @@ export async function saveLogEdit(
         .orderBy("createdAt")
         .filter(
           (row) =>
-            (row.userId ?? legacyOwner) === userId && outboxLogId(row) === log.id,
+            !row.ownershipUnverified && (row.userId ?? legacyOwner) === userId && outboxLogId(row) === log.id,
         )
         .toArray();
       const last = pending.at(-1);
@@ -792,6 +993,7 @@ export async function saveLogEdit(
       await db.logs.put({
         ...saved,
         titleId: log.title.id,
+        cachedFor: userId ?? undefined,
       });
       const create = pending.find((row) => row.type === "create_log");
       if (!(await updatePendingCreatePayload(create, next, followup))) {
@@ -804,8 +1006,7 @@ export async function saveLogEdit(
       }
       await upsertHistoryLocal([{ ...history, rating }]);
       beforeWrite?.();
-      if (getUserId() !== userId)
-        throw new Error("The active account changed during save");
+      requireLogCacheOwner(userId, deviceId);
       return saved;
     },
   );
@@ -823,7 +1024,7 @@ export async function transferPairedOutbox(
     const legacyOwner =
       localStorage.getItem("watchlog.lastSyncUserId") ?? oldUserId;
     await db.outbox
-      .filter((item) => (item.userId ?? legacyOwner) === oldUserId)
+      .filter((item) => !item.ownershipUnverified && !item.detachedFor && (item.userId ?? legacyOwner) === oldUserId)
       .modify({ userId });
     checkSource();
   });
@@ -841,7 +1042,7 @@ export async function listCurrentOutbox() {
   const userId = getUserId();
   const legacyOwner = localStorage.getItem("watchlog.lastSyncUserId") ?? userId;
   return (await listOutbox()).filter(
-    (item) => (item.userId ?? legacyOwner) === userId,
+    (item) => !item.ownershipUnverified && (item.userId ?? legacyOwner) === userId,
   );
 }
 
