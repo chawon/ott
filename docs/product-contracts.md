@@ -44,7 +44,8 @@
 5. `GET /api/logs/{id}/history?limit=`
    1. `X-User-Id`와 `X-Device-Id`로 활성 기기를 확인한다. 기기 연결이 없거나 해제됐으면 401을 반환한다.
    2. 해당 타임라인에 남아 있는 기록만 조회한다. 조회 대상에 해당하지 않거나 수정 이력이 없으면 빈 목록을 반환한다.
-   3. `recordedAt` 내림차순으로 정렬하고 시각이 같으면 이력 ID 내림차순으로 정렬한다. 기본값은 50건이다. `limit`이 1보다 작으면 1건, 200보다 크면 200건으로 제한한다. 재설치 후 전체 이력 복원은 [#280](https://github.com/chawon/ott/issues/280)에서 추적한다.
+   3. `recordedAt` 내림차순으로 정렬하고 시각이 같으면 이력 ID 내림차순으로 정렬한다. 기본값은 50건이다. `limit`이 1보다 작으면 1건, 200보다 크면 200건으로 제한한다. 기존 설치판 호환을 위해 현 배열 응답을 유지한다.
+   4. **2026년 12월 20일 기획 확정 · 운영 미반영** — 재설치·기기 변경·새 브라우저 연결의 전체 이력 복원과 단건 전체 조회에 `GET /api/logs/history/page?logId=&limit=&cursor=`를 추가할 예정이다(동일 활성 기기·소유권·`Cache-Control: private, no-store`, `limit` 기본 50·범위 1~200, 계정·범위를 묶은 `(recordedAt DESC, id DESC)` 불투명 키셋 커서, 잘못된/계정·범위 불일치 커서 `400`, 응답 `{items, nextCursor}`). 기존 `GET /api/sync/pull` 계약은 유지하며, 클라이언트는 기록 본문과 이력의 진행 상태를 분리한다. 이력 복원 자체는 `sync/push`를 시작하지 않고 기기별 본문 커서와 조율되는 읽기 전용 변경분 확인(`reconciling`)을 거치며(`outbox` 대기 중 단독 실행 시 `push` 0회·편집 보존), 원본 `id` 기준 멱등 `UPSERT`·계정 전환 시 새 계정 첫 페이지 시작과 지연 응답 차단·설치형 PWA의 열린 화면 및 완전 종료 후 콜드 오프라인 이력 열람을 함께 적용한다. [이력 복원 계약 #280](changes/reinstall-history-recovery-2026-12-13.md)
 6. 로그 주요 필드
    1. `status`, `rating`, `note`, `ott`, `watchedAt`, `place`, `occasion`, `updatedAt`
    2. `seasonNumber`, `episodeNumber`, `seasonPosterUrl`, `seasonYear`
