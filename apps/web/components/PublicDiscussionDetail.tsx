@@ -71,13 +71,23 @@ export default function PublicDiscussionDetail({
   }, [discussionId, locale, attempt]);
 
   useEffect(() => {
-    if (
-      state.status !== "loading" &&
-      (document.activeElement === document.body ||
-        document.activeElement === requestFocusRef.current)
-    ) {
-      headingRef.current?.focus({ preventScroll: true });
-    }
+    const heading = headingRef.current;
+    if (!heading || state.status === "loading" ||
+      (document.activeElement !== document.body &&
+        document.activeElement !== requestFocusRef.current)) return;
+
+    heading.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== heading ||
+        getComputedStyle(heading).getPropertyValue("--together-compact").trim() !== "1") return;
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop ?? 0;
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const bounds = heading.getBoundingClientRect();
+      if (bounds.top < top || bounds.bottom > bottom)
+        heading.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [state.status]);
 
   const updateReactionSummary = useCallback(

@@ -729,9 +729,22 @@ try {
               return window.scrollY > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
             }),
           );
+          // A reply before the loading view paints must also show the title.
+          await page.evaluate((story) => {
+            const fetchNormally = window.fetch;
+            window.fetch = function (input, init) {
+              if (input === `/api/discussions/${story.id}`) {
+                window.fetch = fetchNormally;
+                document.documentElement.dataset.togetherImmediateDetail = "true";
+                return Promise.resolve(Response.json(story));
+              }
+              return fetchNormally.call(this, input, init);
+            };
+          }, stories.at(-1));
           await lastStory.click();
           await page.waitForURL((url) => url.pathname === routePath(locale, stories.at(-1).id));
           await ready(page, stories.at(-1).id);
+          assert.equal(await page.locator("html").getAttribute("data-together-immediate-detail"), "true");
           assert.equal(
             await page.getByTestId("together-list-pane").isVisible(),
             false,
