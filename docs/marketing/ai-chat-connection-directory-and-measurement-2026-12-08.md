@@ -8,12 +8,12 @@
 
 > 12월 9일 측정안 검토, 11일 공용 연결 배포, 12일 Claude 재조회 확인, 13일 공식 MCP Registry 게시, 19일 ChatGPT용 ottline `1.0.3`·`1.1.0` 공식 게시, **20일 Claude 공식 커넥터 디렉터리 제출 완료(`2026-12-20 20:37 KST`, 심사 대기)** 결과를 반영했습니다. 각 디렉터리의 심사와 게시 여부는 3-3절에서 구분합니다.
 > - **운영 확인 후 공개 원칙**: `12월 11일(금)` 본부가 동일 검증 커밋 `88d3bd6`으로 API → 실제 응답 확인 → Web을 운영 반영하고 실연결을 인수한 경로만 공개 안내합니다.
-> - **심사형 디렉터리 비노출 경계**: **OpenAI ChatGPT용 ottline**은 `1.0.3`([#227](https://github.com/chawon/ott/issues/227), `2026-12-19 15:43 KST`)에 이어 `1.1.0`([#244](https://github.com/chawon/ott/issues/244), `2026-12-19 22:27 KST`)까지 공식 게시되었습니다(`§1-4` Web 안내 초안은 `12/19 17:03:55 KST` `ece9f67` 배포 당시의 `1.0.3` 기록으로 보존). **Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242))**는 `2026-12-20 20:37 KST` 실기기 통과(`Web 9706239` · `API 41e8129`) 후 공식 제출 완료(심사 대기) 상태이며, **승인일과 실제 공개 URL 확인 전까지 공식 등재로 표기하지 않습니다.**
+> - **심사형 디렉터리 비노출 경계**: **OpenAI ChatGPT용 ottline**은 `1.0.3`([#227](https://github.com/chawon/ott/issues/227), `2026-12-19 15:43 KST`)에 이어 `1.1.0`([#244](https://github.com/chawon/ott/issues/244), `2026-12-19 22:27 KST`)까지 공식 게시되었습니다(`§1-4`는 `12/19 17:03:55 KST` `ece9f67` 배포 당시의 `1.0.3` 과거 기록으로만 보존하며, 현재 홍보·안내는 `1.1.0` 기준 [한국어 안내](https://ottline.app/ai/connect) · [영문 안내](https://ottline.app/en/ai/connect)를 사용). **Claude 공식 디렉터리([#242](https://github.com/chawon/ott/issues/242))**는 `2026-12-20 20:37 KST` 실기기 통과(`Web 9706239` · `API 41e8129`) 후 공식 제출 완료(심사 대기) 상태이며, **승인일과 실제 공개 URL 확인 전까지 공식 등재로 표기하지 않습니다.**
 > - **오프라인 복사 범위 정합 (`#259`)**: Web/PWA `내 공간`의 오프라인 추천 질문 복사는 **이미 열어 둔 `내 공간` 및 설치형 PWA 캐시 경로(`/account` · `/en/account`)** 기준으로 안내하며, 미캐시 콜드 오프라인 진입에서도 타임라인을 열 수 있는 것처럼 과장하지 않습니다.
 
 ---
 
-## 1. 실제 구현(`PR #232` · `PR #233`) 기준 한·영 사용자 안내 초안 (`#226`)
+## 1. 실제 구현(`PR #232` · `PR #233` · `PR #332` · `PR #334`, `Web 9706239`) 기준 한·영 사용자 안내 (`#226`)
 
 모든 한·영 안내 문구는 [DESIGN.md](../../DESIGN.md)의 해요체·sentence case 및 전 플랫폼 표준 용어(`내 공간` / `My space`, `기록 연결 코드` / `record connection code`, `복구 카드` / `recovery card`, `연결된 기기` / `Connected devices`, `기록 남기기` / `Keep this record`, 영상 `최고예요·볼만해요·아쉬워요` / 책 `인생책·무난해요·아쉬워요`)를 따릅니다.
 
@@ -39,17 +39,17 @@
 
 ### 1-2. 공용 읽기 전용 원격 연결(`https://ottline.app/mcp`) 및 Claude 커스텀 연결 안내
 
-> 실제 Web·API 계약 기준(`PR #232` · `PR #233`): 공용 연결 주소 `https://ottline.app/mcp`, 안내 페이지 `https://ottline.app/ai/connect` · `https://ottline.app/en/ai/connect`, OAuth 2.1 PKCE 발급자 `https://ottline.app/ai/oauth`, 도구 `timeline.list_recent_logs`(읽기 전용).
+> 실제 Web·API 계약 기준(`PR #232` · `PR #233` · `PR #332` · `PR #334`, [approvalCopy.ts](../../apps/web/lib/ai/approvalCopy.ts#L10-L29)): 공용 연결 주소 `https://ottline.app/mcp`, 안내 페이지 `https://ottline.app/ai/connect` · `https://ottline.app/en/ai/connect`, OAuth 2.1 PKCE 발급자 `https://ottline.app/ai/oauth`, 도구 `timeline.list_recent_logs`(읽기 전용).
 
 - **한국어 (`ko`) 안내 초안**
   > **AI와 내 타임라인 연결하기 (`ottline (오티티라인)`)**
   > Claude 등 원격 연결을 지원하는 AI에 아래 공용 주소를 등록하면 매번 복사하지 않고도 내 타임라인을 불러와 대화할 수 있어요. *(안내 페이지: `https://ottline.app/ai/connect`)*
   > - **원격 연결 주소**: `https://ottline.app/mcp`
   > - **내 상황에 맞는 3가지 연결 방법**:
-  >   1. **이 브라우저에 기록이 있다면**: **‘이 브라우저의 내 타임라인 바로 연결하기’**를 눌러 코드 입력 없이 바로 연결해요(로컬 전용 상태라면 동의 후 이 브라우저의 기록과 수정 이력을 먼저 동기화해요).
-  >   2. **ottline이 처음이라면**: **‘새 타임라인 만들고 바로 연결하기’**를 눌러 가입이나 코드 없이 바로 연결한 뒤 첫 작품을 기록해 갈 수 있어요.
-  >   3. **다른 기기(모바일·데스크톱 앱)에서 쓰고 있다면**: **‘다른 기기에 쓰던 기록 연결 코드가 있어요’**를 펼쳐 기존 기기 `내 공간`의 `기록 연결 코드`로 연결해요.
-  > - **읽기 전용 및 동의 기본값**: 연결된 AI는 기본적으로 **작품, 상태, 느낌, 플랫폼과 감상일**만 읽을 수 있어요. **`메모·장소·상황도 포함하기`**는 기본 해제이며 직접 허용할 때만 제공돼요. 외부 AI는 기록을 추가하거나 바꿀 수 없고, 남기고 싶은 작품은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장해요.
+  >   1. **이 브라우저에 기록이 있다면**: **‘이 브라우저의 내 타임라인 바로 연결하기’**를 눌러 코드 입력 없이 바로 연결해요(로컬 전용 상태라면 **‘이 브라우저의 기록을 동기화하고 연결하기’**로 이 브라우저의 기록과 수정 이력을 먼저 동기화해요).
+  >   2. **ottline이 처음이라면**: **‘새 타임라인 만들기’**를 눌러 가입 없이 새 타임라인과 **8자리 `기록 연결 코드`**를 먼저 만들어요. 같은 브라우저에서만 기록할 거라면 바로 연결을 마쳐도 되고, **PC에서 새 타임라인을 만든 뒤 휴대폰 앱이나 다른 브라우저에서 이어 쓸 사람(또는 시크릿 창을 닫을 예정인 경우)은 승인 완료 전(`새 타임라인이 준비됐어요` 단계)에 `코드 복사` 또는 `복구 카드 저장`으로 8자리 코드를 미리 보관**해 둘 수 있어요(승인 창이 열려 있는 동안에는 그 창의 `내 공간`에서도 다시 확인할 수 있어요).
+  >   3. **다른 기기(모바일·데스크톱 앱)에서 쓰고 있다면**: **‘다른 기기에 쓰던 기록 연결 코드가 있어요’**를 펼쳐 기존 기기 `내 공간`의 8자리 `기록 연결 코드`를 입력하고 **‘코드로 연결하기’**를 눌러요.
+  > - **읽기 전용 및 동의 기본값**: 연결된 AI는 기본적으로 **작품, 상태, 느낌, 플랫폼과 날짜(감상일)**만 읽을 수 있어요. **`메모·장소·상황도 포함하기`**는 기본 해제이며 직접 허용할 때만 제공돼요. 외부 AI는 기록을 추가하거나 바꿀 수 없고, 남기고 싶은 작품은 ottline에서 직접 **‘기록 남기기’**를 눌러 저장해요.
   > - **언제든 연결 해제**: **`내 공간 → 연결된 기기`**에서 연결을 끊으면 해당 AI의 조회와 토큰 갱신이 즉시 중단되며, 내 기록은 그대로 유지돼요.
 
 - **English (`en`) guide draft**
@@ -57,26 +57,33 @@
   > In Claude or another AI client that supports remote connections, add the address below to read your synced movie, series, and book records during a chat. *(Connection page: `https://ottline.app/en/ai/connect`)*
   > - **Remote connection address**: `https://ottline.app/mcp`
   > - **Three ways to connect**:
-  >   1. **Already logging in this browser**: Select **Connect my timeline from this browser** to approve without typing a code (if your records are local-only, you’ll confirm syncing them first).
-  >   2. **New to ottline**: Select **Start a new timeline and connect** to create an empty timeline with no sign-up or code, then start adding titles whenever you’re ready.
-  >   3. **Using another device or native app**: Open **I have a record connection code from another device** and enter the record connection code from **My space**.
+  >   1. **Already logging in this browser**: Select **Connect my timeline from this browser** to approve without typing a code (if your records are local-only, select **Sync this browser’s records and connect** to sync your records and edit history first).
+  >   2. **New to ottline**: Select **Create a new timeline** to create an empty timeline and an **8-character record connection code** with no sign-up. If you’ll keep recording in this browser, you can finish right away; **if you’re creating a new timeline on PC (or in a private window) and plan to continue on your phone or in another browser, copy the 8-character code (`Copy code`) or save a recovery card (`Save recovery card`) on the “Your new timeline is ready” step before finishing approval** (while that window stays open, you can also check it in **My space**).
+  >   3. **Using another device or native app**: Open **I have a record connection code from another device**, enter the 8-character record connection code from **My space**, and select **Connect with a code**.
   > - **Read-only access and consent defaults**: By default, connected AI apps can read only **titles, status, ratings, platforms, and dates**. **Include notes, places, and occasions** is unchecked by default and shared only when you turn it on. Connected AI apps cannot create or edit records—open ottline and select **Keep this record** to save anything new.
   > - **Disconnect any time**: Remove the AI entry under **My space > Connected devices** to revoke access and refresh tokens immediately while keeping all of your records intact.
 
 ### 1-3. 기록이 없는 사용자(`0편`)의 첫 기록 귀환 안내
 
-> 실제 Web 구현 기준(`PR #233` `apps/web/app/[locale]/ai/first-record/page.tsx`): 조건 없는 조회로 실제 0편(`empty_timeline`)일 때만 **‘첫 기록 남기러 가기’**(`Leave your first record`) 링크 노출 → `/ai/first-record` 또는 `/en/ai/first-record`에서 연결된 브라우저 타임라인을 확인한 뒤 **‘작품 골라 기록하기’**(`Choose a title to log`)로 기록 초안 진입.
+> 실제 Web 구현 기준(`PR #233` · `PR #332` · `PR #334`, [`apps/web/app/[locale]/ai/first-record/page.tsx`](../../apps/web/app/%5Blocale%5D/ai/first-record/page.tsx) · [firstRecordCopy.ts](../../apps/web/lib/ai/firstRecordCopy.ts#L5-L64)): 조건 없는 조회로 실제 0편(`empty_timeline`)일 때만 **‘첫 기록 남기러 가기’**(`Leave your first record`) 링크 노출 → `/ai/first-record` 또는 `/en/ai/first-record`에서 연결된 브라우저 타임라인을 확인한 뒤 **‘작품 골라 첫 기록 남기기’**(`Choose a title to record`)로 기록 초안 진입.
 
 - **한국어 (`ko`)**:
-  - 아직 남긴 기록이 없다면 AI 응답이나 위젯의 **‘첫 기록 남기러 가기’**를 눌러 ottline으로 이동한 뒤 **‘작품 골라 기록하기’**에서 최근 인상 깊었던 영화·시리즈·책 한 편을 찾아 **‘기록 남기기’**를 눌러 주세요. 저장을 마친 뒤 사용하던 AI에서 다시 물어보면 방금 남긴 기록이 바로 반영돼요.
-  - 모바일 AI 앱의 내장 브라우저 등에서 연결해 현재 브라우저에서 원래 타임라인이 바로 확인되지 않으면, 안내에 따라 **`내 공간 열기`**로 이동해 원래 기기의 **`기록 연결 코드`**나 보관한 **`복구 카드`**로 먼저 연결한 뒤 기록을 남겨 주세요.
+  - **승인한 바로 그 브라우저인 경우 (`ready`)**: AI 응답이나 위젯의 **‘첫 기록 남기러 가기’**를 눌러 열린 화면에서 이 브라우저가 AI에 연결한 타임라인과 이어진 것이 확인되면, **‘작품 골라 첫 기록 남기기’**에서 영화·시리즈·책 한 편을 찾아 **‘기록 남기기’**를 눌러 저장해요. 저장한 뒤 사용하던 AI 대화에서 다시 조회하면 방금 남긴 기록을 바로 읽을 수 있어요.
+  - **휴대폰 앱 내 브라우저 등 다른 브라우저에서 원래 코드가 있는 경우 (`paired_by_code`)**: 첫 기록 화면(`/ai/first-record`)의 **‘원래 승인할 때 확인한 기록 연결 코드가 있어요’**에서, 입력 전에 원래 AI를 승인하던 화면·그때 저장한 `복구 카드`·또는 아직 열려 있는 승인 창의 `내 공간`에서 확인한 8자리 코드인지 먼저 확인(**‘원래 AI를 승인할 때 확인한 코드예요.’**)하고 **‘코드로 타임라인 연결하기’**로 직접 연결할 수 있어요. **원래 승인한 타임라인의 코드가 맞을 때만** 첫 기록을 남긴 뒤 재연결 없이 같은 대화에서 바로 다시 조회할 수 있어요. 다른 타임라인의 코드였거나 원래 타임라인인지 확인되지 않은 상태에서는 같은 대화에서 바로 조회되지 않으므로, 사용하던 AI의 연결 설정에서 `ottline`을 원하는 타임라인으로 다시 연결해 주세요.
+  - **원래 코드가 없거나 어느 코드인지 확실하지 않은 경우**: 첫 기록 화면의 **‘원래 코드가 없거나 어느 코드인지 확실하지 않아요’** 안내에 따라, 지금 사용 중인 휴대폰의 AI 연결 설정에서 `ottline`을 해제한 뒤 다시 연결(승인)해 주세요. 휴대폰에 이미 열려 있는 타임라인이나 미동기화 기록이 있으면 그 타임라인(또는 `내 공간`의 코드)을 선택할 수 있고, 새 타임라인을 만들면 승인 화면에서 받은 새 8자리 `기록 연결 코드`를 보관해 다른 창에서 열린 첫 기록 화면에 입력하거나 승인한 브라우저에서 첫 기록을 남길 수 있어요. *(기기를 해제한 뒤 아직 동기화되지 않은 기록이 남아 있다면 `내 공간`에서 원래 타임라인을 다시 연결해 이어서 볼 수 있어요.)*
 - **English (`en`)**:
-  - If your timeline is empty, select **Leave your first record** in the AI response or widget, choose **Choose a title to log** in ottline, and save one movie, series, or book with **Keep this record**. Ask the same AI again afterward to see your saved record reflected right away.
-  - If you connected inside an in-app browser and this browser cannot confirm the same timeline, select **Open My space** and reconnect with the **record connection code** or **recovery card** from your original device before saving.
+  - **Same browser where you approved (`ready`)**: Select **Leave your first record** in the AI response or widget. When ottline confirms this browser is linked to the timeline you connected to your AI, select **Choose a title to record**, save one movie, series, or book with **Keep this record**, and ask the same AI chat to read your timeline again.
+  - **Another browser or mobile in-app browser with your original code (`paired_by_code`)**: On the first-record screen (`/en/ai/first-record`), under **I have the record connection code from my original approval**, first confirm that the 8-character code came from your original AI approval screen, the recovery card you saved then, or **My space** in that still-open approval window (**This is the code from my original AI approval.**), and connect directly with **Connect timeline with code**. **The same AI chat can read your saved first record without reconnecting only if that code came from your originally approved timeline.** If it belongs to a different timeline or the original timeline cannot be confirmed, it won’t appear in that chat automatically—reconnect `ottline` to the timeline you want in your AI’s connection settings.
+  - **No original code or not sure which code it is**: Following **I don’t have the original code or I’m not sure**, open your AI’s connection settings on your phone, disconnect `ottline`, and reconnect (re-approve) it. If your phone already has an open timeline or unsynced records, choose that timeline (or its code in **My space**); if you create a new timeline, save the new 8-character record connection code from the approval screen to enter if the first-record link opens in another window, or save your first record in the browser you approved from. *(If this device was disconnected with unsynced records waiting, reconnect your original timeline in **My space** to see them again.)*
 
-### 1-4. ChatGPT용 ottline (`1.0.3`) 공개 안내 초안 (`/about` · `/en/about` · `/ai/connect` · 스토어 반영용)
+### 1-4. [과거 자료 · `1.0.3` 당시 기록] ChatGPT용 ottline 초기 공개 초안 (현재 홍보 재사용 금지 — 현행 `1.1.0` 안내 참조)
 
-> **`1.0.3` 사실 경계**: `2026-12-19 15:43 KST` 공식 게시된 **`1.0.3`**([디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)) 기준입니다. 기존 ottline의 **`기록 연결 코드`**를 **`ottline 승인 화면`**에 입력해 연결하는 읽기 전용 조회만 안내하며, 차기 [#244](https://github.com/chawon/ott/issues/244) 범위(코드 없는 새 타임라인·선택 맥락 동의·ChatGPT 내 `0편` 첫 기록 귀환)는 배포·승인 전까지 포함하지 않습니다.
+> **현재 운영 기준 (`1.1.0`, `2026-12-19 22:27 KST` 공식 게시 · `Web/API 41e8129`~) — 이전 문구 재사용 금지**:
+> 현재 홍보·스토어·외부 안내에는 아래 `1.0.3` 당시 초안을 재사용하지 않고 **[현재 한국어 안내 (`https://ottline.app/ai/connect`)](https://ottline.app/ai/connect)**와 **[영문 안내 (`https://ottline.app/en/ai/connect`)](https://ottline.app/en/ai/connect)**(서비스 소개: [`/about`](https://ottline.app/about) · [`/en/about`](https://ottline.app/en/about), 구현 원문: [`ko.json`](../../apps/web/messages/ko.json) · [`en.json`](../../apps/web/messages/en.json))를 따릅니다.
+> - **`1.1.0` 현행 범위 ([#244](https://github.com/chawon/ott/issues/244))**: 공용 3갈래 연결·빈 타임라인 첫 기록 귀환을 지원하며, **메모·장소·상황은 기본 제외되고 사용자가 승인 화면에서 `메모·장소·상황도 포함하기`(`Include notes, places, and occasions`)를 직접 선택한 경우에만 공유**됩니다.
+>   - **KO 현행 (`AiConnect.chatgptAccess`)**: `ChatGPT는 읽기 전용으로 작품명·연도·종류·표지·상태·느낌·플랫폼·감상일을 확인해요. 메모·장소·상황은 기본적으로 제외돼요. 승인 화면에서 ‘메모·장소·상황도 포함하기’를 선택한 경우에만 공유돼요.`
+>   - **EN 현행 (`AiConnect.chatgptAccess`)**: `ChatGPT has read-only access to titles, years, media types, covers, statuses, feelings, platforms, and dates. Notes, places, and occasions are off by default. They’re shared only if you select “Include notes, places, and occasions” on the approval page.`
+> - **과거 기록 보존 목적**: 아래 `1-4`, `1-4-1`, `1-4-2` 본문은 `2026-12-19 15:43 KST` `1.0.3` 최초 게시([디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec)) 직후 `17:03:55 KST` Web `ece9f67`([#261](https://github.com/chawon/ott/issues/261)) 배포 시점의 이력 대조용 과거 자료로만 보존합니다.
 
 - **한국어 (`ko`)**
   > **ChatGPT용 ottline (`1.0.3`)**
@@ -90,14 +97,14 @@
   > - **How to connect**: Open ottline in ChatGPT and ask for your recent records or recommendations to open the **ottline approval page**. Enter the **record connection code** from **My space** or your saved **recovery card** on the **ottline approval page** (never paste the code into ChatGPT chat). Approval screens, responses, and widgets switch automatically between Korean and English.
   > - **Read-only and basic fields only**: ChatGPT can read titles, release years, media types, statuses, feelings, platforms, and dates. **Personal notes, places, and occasions are not shared.** Open ottline and select **Keep this record** to save anything new, and disconnect anytime under **My space → Connected devices**.
 
-#### 1-4-1. 서비스 소개(`/about` · `/en/about` · `llms.txt`) `06`번 카드 교체 확정안 (안 A: 토스 인앱 → ChatGPT용 ottline)
+#### 1-4-1. [과거 자료 · `1.0.3` / `Web ece9f67` 당시] 서비스 소개(`/about` · `/en/about` · `llms.txt`) `06`번 카드 초기 교체 기록
 
-2026년 12월 19일 제품 오너 확정(**안 A**)과 제품 기획 문구 확정안([`#261` 댓글](https://github.com/chawon/ott/issues/261#issuecomment-7863246770): 앱 주체 구별·`ottline 승인 화면` 코드 입력 위치 명시·중복 제거 및 영상/책 대칭)을 함께 반영했습니다. `/about`과 `/en/about`의 `#platforms` `06`번 카드(`토스 인앱` / `Toss in-app`)를 **ChatGPT용 ottline(`1.0.3`)**으로 1:1 교체하고, 소개 페이지에서 토스 인앱 링크를 완전히 내립니다(하단 토스 별도 링크 미유지). `sm:grid-cols-2` 3×2 대칭을 유지하고 `/en/about`의 한국 전용 토스 진입 막다른 길을 해소하는 구성이며, [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 미배포 기능은 제외합니다.
+2026년 12월 19일 제품 오너 확정(**안 A**)과 제품 기획 문구 확정안([`#261` 댓글](https://github.com/chawon/ott/issues/261#issuecomment-7863246770): 앱 주체 구별·`ottline 승인 화면` 코드 입력 위치 명시·중복 제거 및 영상/책 대칭)을 `12/19 17:03:55 KST` Web `ece9f67`에 1차 반영했던 과거 기록입니다. `/about`과 `/en/about`의 `#platforms` `06`번 카드(`토스 인앱` / `Toss in-app`)를 **ChatGPT용 ottline(`1.0.3`)**으로 1:1 교체하고 소개 페이지에서 토스 인앱 링크를 내렸으며, 당시에는 [#244](https://github.com/chawon/ott/issues/244) `1.1.0` 게시 이전이라 `1.0.3` 범위만 기재했습니다. 같은 날 `41e8129` 배포 및 `22:27 KST` `1.1.0` 공식 게시 이후 현재 서비스 소개 문구는 [`https://ottline.app/about`](https://ottline.app/about) · [`https://ottline.app/en/about`](https://ottline.app/en/about)의 선택 동의 기준(`메모·장소·상황은 직접 동의한 경우에만 공유돼요` / `Notes, places, and occasions are shared only if you opt in.`)으로 갱신되었습니다.
 
 | 위치 / 키 | 한국어 (`ko`) | 영어 (`en`) | 비고 |
 | --- | --- | --- | --- |
 | `06`번 카드 제목 (`About.platformChatgptTitle`) | `ChatGPT용 ottline` | `ottline for ChatGPT` | [about/page.tsx:180-192](../../apps/web/app/%5Blocale%5D/about/page.tsx) |
-| `06`번 카드 설명 (`About.platformChatgptDesc`) | `ChatGPT에서 ottline을 열고, ottline 승인 화면에 기록 연결 코드를 입력하면 내 타임라인을 바탕으로 다음 볼 작품이나 읽을 책을 물어볼 수 있어요. 읽기 전용으로 기본 기록만 확인하며 메모·장소·상황은 전달되지 않아요.` | `Open ottline in ChatGPT and enter your record connection code on the ottline approval page to ask what to watch or read next from your timeline. Read-only access to basic records—notes, places, and occasions are not shared.` | 공개판 `1.0.3` 실제 제공 범위만 기재 |
+| `06`번 카드 설명 (`About.platformChatgptDesc`) | `ChatGPT에서 ottline을 열고, ottline 승인 화면에 기록 연결 코드를 입력하면 내 타임라인을 바탕으로 다음 볼 작품이나 읽을 책을 물어볼 수 있어요. 읽기 전용으로 기본 기록만 확인하며 메모·장소·상황은 전달되지 않아요.` | `Open ottline in ChatGPT and enter your record connection code on the ottline approval page to ask what to watch or read next from your timeline. Read-only access to basic records—notes, places, and occasions are not shared.` | 당시 공개판 `1.0.3` 기준 기록 *(현재 `1.1.0`은 선택 동의 반영)* |
 | `06`번 카드 주 버튼 (`About.platformChatgptLink`, 외부 링크) | `ChatGPT에서 열기` | `Open in ChatGPT` | `https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec` |
 | `06`번 카드 보조 버튼 (`About.platformChatgptGuideLink`, `IntlLink`) | `AI 연결 안내` | `AI connection guide` | `/ai/connect` (EN `/en/ai/connect`) |
 | `About.description` (`ko.json:582` · `en.json:582`) | `ottline(오티티라인)은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·드라마·책 독서 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱에서 같은 기록을 이어 쓰고, ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천받아 볼 수 있어요.` | `ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web, continue across the installable PWA, iPhone, iPad, macOS, Android, and Windows apps, and connect ottline in ChatGPT for recommendations from your timeline.` | `SoftwareApplicationJsonLd`([about/page.tsx:197-200](../../apps/web/app/%5Blocale%5D/about/page.tsx))에 공통 사용 |
@@ -109,15 +116,15 @@
   - [MacSecondaryPages.swift](../../apps/macos-native/Sources/OttlineMacApp/UI/MacSecondaryPages.swift) (`L948-965`)
   - [InfoPagesContent.cs](../../apps/windows-native/src/Ottline.Core/Domain/InfoPagesContent.cs) (`L451, L463, L502, L514`)
 
-#### 1-4-2. AI 연결 안내 (`/ai/connect` · `/en/ai/connect`) 두 경로 구분 확정 문구
+#### 1-4-2. [과거 자료 · `1.0.3` / `Web ece9f67` 당시] AI 연결 안내(`/ai/connect` · `/en/ai/connect`) 초기 두 경로 기록
 
-[`apps/web/app/[locale]/ai/connect/page.tsx`](../../apps/web/app/%5Blocale%5D/ai/connect/page.tsx)에서 공개판 `1.0.3`의 연결 코드 방식과 공용 원격 MCP 주소(`https://ottline.app/mcp`) 방식을 명확히 구분합니다(미출시 `#244` 기능 및 미승인 Claude 공식 디렉터리 등재는 기재하지 않음).
+`12/19 17:03:55 KST` Web `ece9f67` 배포 당시 [`apps/web/app/[locale]/ai/connect/page.tsx`](../../apps/web/app/%5Blocale%5D/ai/connect/page.tsx)에 적용했던 `1.0.3` 기준 초기 두 경로 기록입니다. 같은 날 `41e8129` 배포 및 `22:27 KST` `1.1.0` 공식 게시 이후 현재 운영 문구는 **[현재 한국어 안내 (`https://ottline.app/ai/connect`)](https://ottline.app/ai/connect)**와 **[영문 안내 (`https://ottline.app/en/ai/connect`)](https://ottline.app/en/ai/connect)**(`메모·장소·상황은 기본적으로 제외 · 승인 화면에서 직접 선택한 경우에만 공유`)로 대체되었습니다.
 
 | 영역 | 한국어 (`ko`, 해요체) | 영어 (`en`, `sentence case`) |
 | --- | --- | --- |
 | 페이지 제목 (`h1`) | `AI와 내 타임라인 연결하기` | `Use your timeline with AI` |
 | 도입 안내 | `사용하는 AI 환경에 맞는 방법으로 ottline 타임라인을 읽기 전용으로 연결할 수 있어요.` | `Connect your ottline timeline in read-only mode using the method that fits your AI app.` |
-| **1. ChatGPT용 ottline** (`1.0.3` 공개판) | **제목**: `ChatGPT용 ottline`<br>**연결 방법**: `ChatGPT에서 ottline을 열고 최근 기록이나 추천을 요청하면 ottline 승인 화면이 열려요. 기록이 있는 기기의 ‘내 공간’이나 보관해 둔 복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력해 주세요.`<br>**공유 범위**: `읽기 전용으로 작품명·연도·종류·상태·세 가지 느낌·플랫폼·감상일만 확인하며, 메모·장소·상황은 전달되지 않아요.`<br>**링크 버튼**: `ChatGPT에서 열기` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) | **Title**: `ottline for ChatGPT`<br>**How to connect**: `Open ottline in ChatGPT and ask for your recent records or recommendations to open the ottline approval page. Enter the record connection code from My space or your saved recovery card on the ottline approval page.`<br>**Shared scope**: `Read-only access covers titles, years, media types, statuses, feelings, platforms, and dates. Notes, places, and occasions are not shared.`<br>**Action link**: `Open in ChatGPT` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) |
+| **1. ChatGPT용 ottline** (`1.0.3` 당시 기록) | **제목**: `ChatGPT용 ottline`<br>**연결 방법**: `ChatGPT에서 ottline을 열고 최근 기록이나 추천을 요청하면 ottline 승인 화면이 열려요. 기록이 있는 기기의 ‘내 공간’이나 보관해 둔 복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력해 주세요.`<br>**공유 범위**: `읽기 전용으로 작품명·연도·종류·상태·세 가지 느낌·플랫폼·감상일만 확인하며, 메모·장소·상황은 전달되지 않아요.`<br>**링크 버튼**: `ChatGPT에서 열기` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) | **Title**: `ottline for ChatGPT`<br>**How to connect**: `Open ottline in ChatGPT and ask for your recent records or recommendations to open the ottline approval page. Enter the record connection code from My space or your saved recovery card on the ottline approval page.`<br>**Shared scope**: `Read-only access covers titles, years, media types, statuses, feelings, platforms, and dates. Notes, places, and occasions are not shared.`<br>**Action link**: `Open in ChatGPT` (`https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec`) |
 | **2. 원격 MCP 주소로 연결** (`{endpoint}`) | **제목**: `원격 MCP 주소로 연결`<br>**연결 방법**: `원격 MCP 연결을 직접 추가할 수 있는 AI 앱에서는 아래 주소를 입력해 주세요. 이어서 열리는 ottline 승인 화면에서 연결할 타임라인과 읽기를 허용할 범위를 고를 수 있어요.`<br>**주소 표시**: `{endpoint}` (`https://ottline.app/mcp`) | **Title**: `Connect with a remote MCP URL`<br>**How to connect**: `In AI apps where you can add a remote MCP connection yourself, enter the address below. On the ottline approval page that opens, choose which timeline to connect and what it may read.`<br>**Address**: `{endpoint}` (`https://ottline.app/mcp`) |
 | 공통 하단 보호·해제 안내 | `AI 연결은 모두 읽기 전용이에요. 새 기록은 ottline에서 직접 ‘기록 남기기’로 저장하고, 연결은 언제든 ‘내 공간 → 연결된 기기’에서 해제할 수 있어요.` | `All AI connections are read-only. Save new records in ottline with ‘Keep this record’, and disconnect anytime under My space → Connected devices.` |
 
