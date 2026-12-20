@@ -192,7 +192,7 @@ async function overlappingTransaction(locale, store, switchDevice) {
       assert.equal(await page.evaluate(() => localStorage.getItem("watchlog.deviceId")), current.deviceId);
       const home = await context.newPage();
       await home.goto(url("/"));
-      await expectTryAgain(home, locale);
+      await home.getByRole("status").getByRole("button", { name: locale === "ko" ? "다시 시도" : "Retry", exact: true }).waitFor({ timeout: 7_500 });
       assert.equal(await home.getByText("Private older account fixture").count(), 0);
     } else {
       await page.getByRole("button", { name: locale === "ko" ? "다시 확인하기" : "Try again", exact: true }).click();
