@@ -1,6 +1,6 @@
 # 플랫폼별 소스와 출시 현황
 
-12월 20일 [Web/PWA `9706239`](https://github.com/chawon/ott/actions/runs/50614627354)를 배포했다. 기기 해제 중 브라우저 저장소가 응답하지 않으면 첫 기록과 내 공간에서 약 4초 뒤 다시 확인할 수 있다. 미전송 기록과 수정 이력을 보존하며 원래 계정을 확인한 뒤 동기화한다. API는 `41e8129`를 유지한다. Claude 앱 내 Chrome에서 첫 저장 후 재조회와 마지막 기기 해제를 다시 확인해야 한다. [운영 검증과 휴대폰 확인 범위](changes/ai-chat-timeline-connection-2026-12-04.md#8-12월-20일-기기-해제-대기와-미전송-기록-복구)
+12월 20일 [Web/PWA `9706239`](https://github.com/chawon/ott/actions/runs/50614627354)를 배포했다. 기기 해제 중 브라우저 저장소가 응답하지 않으면 첫 기록과 내 공간에서 약 4초 뒤 다시 확인할 수 있다. 미전송 기록과 수정 이력을 보존하며 원래 계정을 확인한 뒤 동기화한다. API는 `41e8129`를 유지한다. Claude 앱 내 Chrome에서 첫 기록 저장 후 재조회와 기기 해제를 확인했다. 같은 날 20시 37분(KST)에 [Claude 공식 커넥터 디렉터리에 제출](https://github.com/chawon/ott/issues/242#issuecomment-7886101818)했고 심사를 기다리고 있다. [운영 검증과 휴대폰 확인 범위](changes/ai-chat-timeline-connection-2026-12-04.md#8-12월-20일-기기-해제-대기와-미전송-기록-복구)
 
 12월 19일 ChatGPT용 ottline 연결을 개편하고 [API](https://github.com/chawon/ott/actions/runs/50465394274)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/50465703044)에 같은 커밋 `41e8129`를 배포했다. 기존 연결은 기본 기록만 읽고, 메모·장소·상황은 사용자가 승인 화면에서 직접 선택할 때만 공유한다. 기록이 비어 있으면 ottline에서 첫 기록을 남긴 뒤 같은 연결로 다시 조회할 수 있다. 같은 날 22시 27분(KST)에 OpenAI 심사 승인과 [ChatGPT 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec) **`1.1.0`** 공식 게시를 확인했다. [운영 검증과 1.1.0 공개](changes/chatgpt-next-version-244-2026-12-19.md#12월-19일-110-승인과-공식-게시)
 

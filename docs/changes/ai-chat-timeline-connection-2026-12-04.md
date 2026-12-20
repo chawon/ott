@@ -165,7 +165,7 @@
 - [#331](https://github.com/chawon/ott/pull/331)과 [#332](https://github.com/chawon/ott/pull/332)의 충돌을 해결한 결합본 [`33ef881`](https://github.com/chawon/ott/commit/33ef8813ec3e5d6fdd7a6a6dee6c023a4892988d)과 최종 `main` [`d348240`](https://github.com/chawon/ott/commit/d348240560749ca69c61c42d210bd1fe9dbff113)의 파일 트리가 일치했다. [결합본 CI](https://github.com/chawon/ott/actions/runs/50593699606) · [main CI](https://github.com/chawon/ott/actions/runs/50593751220) · [운영 이미지 반영](https://github.com/chawon/ott/commit/1b3e64974d4d60c0185c14273f9aa21232eacfdf)
 - [격리 API와 합성 DB](https://github.com/chawon/ott/issues/330#issuecomment-7881959458)에서 공용 MCP 한국어와 ChatGPT 영어의 분리된 창, 코드 복구, 첫 저장 후 같은 연결 재조회와 취소를 확인했다. [기기 해제](https://github.com/chawon/ott/issues/328#issuecomment-7881773983)는 개별·전체·AI 기기로 나눠 확인했다. 최종 병합본에서 동기화 56개를 포함한 타임라인 관련 테스트 78개가 통과했다.
 - 운영에서 한·영 첫 기록 화면의 출처 확인, 입력 마스킹, 취소, AI 연결 안내와 온라인 복귀를 확인했다. 브라우저가 API 요청을 가로챈 상태로 가입·기기 연결·기록 전송 시도가 0건이었다. Web Pod의 한·영 홈·타임라인 8개 사례는 합성 기기 응답으로 검증했다. 공개 주소에서 두 연결의 OAuth 메타데이터를 확인했다. 공용 MCP는 인증 없는 요청에 인증 방법과 함께 401을 반환했고, ChatGPT는 읽기 전용 도구 1개와 입력 항목 7개를 제공했다.
-- 마케팅은 [Claude 제출 점검](https://github.com/chawon/ott/issues/242)에서 실제 휴대폰 앱 내 Chrome으로 첫 저장 후 같은 대화 재조회와 마지막 기기 해제를 확인한다. 두 건이 통과할 때까지 Claude 공식 디렉터리 제출을 보류한다. ChatGPT 휴대폰 실대화는 [공통 인수](https://github.com/chawon/ott/issues/223)에서 별도로 확인한다.
+- 마케팅의 [첫 실기기 재점검](https://github.com/chawon/ott/issues/242#issuecomment-7882833543)에서 첫 기록 확인과 기기 해제 후 복구가 막혀 Claude 공식 디렉터리 제출을 보류했다. 후속 배포와 재점검 결과는 아래 8절에 기록했다. ChatGPT 휴대폰 실대화는 [공통 인수](https://github.com/chawon/ott/issues/223)에서 별도로 확인한다.
 
 16시 05분 배포 직전의 Web 커밋은 `41e8129316895a656ac7060d6e6fea1e971fff79`였다.
 
@@ -178,6 +178,15 @@
 - 운영 Web Pod에서 합성 응답으로 저장소 대기 4건과 한·영 홈·타임라인 8건을 확인했다. 기존 Chromium 프로필을 다시 열어 IndexedDB v30에서 v40으로 올렸을 때 기기·기록·이력·전송 대기열의 ID, 메모와 오프라인 검색이 유지됐다. 공개 주소에서 공용과 ChatGPT의 OAuth 메타데이터를 확인했다. 공용 MCP는 인증 없는 요청에 401을 반환했고 ChatGPT는 읽기 전용 도구에 입력 항목 7개를 제공했다.
 - [격리 API와 합성 DB](https://github.com/chawon/ott/issues/330#issuecomment-7884748713)에서는 원래 계정으로 재연결했을 때만 미전송 기록이 전송됐고, 첫 내용과 두 차례 수정 이력이 상세 화면에 한 번씩 표시됐다. 소유자를 확인할 수 없는 대기열은 보존한다.
 
-[휴대폰 재점검 #242](https://github.com/chawon/ott/issues/242#issuecomment-7882833543)은 같은 휴대폰의 Claude 앱 내 Chrome에서 첫 저장 후 같은 대화 재조회와 마지막 기기 해제 후 홈·타임라인 진입을 확인한다. 실제 휴대폰에서 지연이 시작된 원인은 확정되지 않았다. 두 항목이 통과할 때까지 Claude 공식 디렉터리 제출은 보류한다. [공통 인수 #223](https://github.com/chawon/ott/issues/223)에서 ChatGPT 휴대폰 실대화도 별도로 확인한다.
+### Claude 앱 실기기 확인과 디렉터리 제출
+
+12월 20일 마케팅이 [같은 휴대폰의 Claude 앱 내 Chrome에서 두 항목을 확인했다](https://github.com/chawon/ott/issues/242#issuecomment-7885512783). 기기를 초기화하기 전부터 첫 기록 화면이 바로 열리고 미전송 기록 보호 안내가 표시됐다. 이후 중단한 시험의 잔여 데이터를 정리하기 위해 테스트 기기를 초기화했다. 서버 계정은 삭제하지 않았다. 실제 휴대폰에서 지연이 시작된 원인과 기존 미전송 이력의 복구 여부는 확정하지 않았다.
+
+- [첫 저장과 재조회 #330](https://github.com/chawon/ott/issues/330#issuecomment-7885545521)에서는 PC 시크릿 창에서 새 타임라인을 승인하고 휴대폰에서 원래 코드로 연결했다. 작품 한 편을 직접 저장하고 같은 Claude 대화에서 해당 기록 한 건을 확인했다.
+- [기기 해제 #328](https://github.com/chawon/ott/issues/328#issuecomment-7885552627)에서는 연결 해제 직후 홈과 타임라인이 정상적으로 열렸고 이전 연결의 재조회가 차단됐다.
+
+채널 소유자는 12월 20일 20시 37분(KST)에 [Claude 공식 커넥터 디렉터리에 제출했다](https://github.com/chawon/ott/issues/242#issuecomment-7886101818). 심사 결과와 실제 공개 URL을 확인할 때까지 공식 등재 안내는 보류한다. 승인과 공개 주소를 모두 확인한 시각부터 [Claude 디렉터리 유입을 28일간 측정한다](https://github.com/chawon/ott/issues/226#issuecomment-7886140459). ChatGPT 휴대폰 실대화는 [공통 인수 #223](https://github.com/chawon/ott/issues/223)에서 별도로 확인한다.
+
+### 이전 버전 호환성
 
 직전 Web은 `d348240560749ca69c61c42d210bd1fe9dbff113`이다. v40에 미전송 기록 복구용 저장소가 추가됐으므로 이전 버전으로 되돌리기 전에 업그레이드한 프로필의 호환성을 확인한다. 브라우저 저장소나 대기열을 초기화하지 않는다.
