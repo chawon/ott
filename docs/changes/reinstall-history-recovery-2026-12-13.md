@@ -2,7 +2,11 @@
 
 > 연결: [기획 이슈 #280](https://github.com/chawon/ott/issues/280) · [12월 12일 본부 검토](https://github.com/chawon/ott/issues/280#issuecomment-7650615532) · [12월 17일 본부 재검토](https://github.com/chawon/ott/pull/297#issuecomment-7794510415) · [선행 API 권한 반영 PR #292](https://github.com/chawon/ott/pull/292) (`146aab6` 운영 배포 완료) · [기기 복구 기준 #234](native-reinstall-and-device-recovery-2026-12-05.md)
 >
-> **기획 검증 중 · 구현 전**. 최초 감사 기준은 [main `f54d3cb`](https://github.com/chawon/ott/commit/f54d3cb)이며, 12월 13일·17일 본부 검토([main `50f3c0c`](https://github.com/chawon/ott/commit/50f3c0c831a53e026b6218c1f6498a77076a6f83) 대조)에서 복원 중 편집 대조·미전송 편집 보존(`push` 0회·기기별 본문 커서 조율)·기존 설치판 이력 보존·계정별 전체 커서 분리·설치형 PWA 콜드 오프라인 열람 경로를 보완했다. 아래 신규 API와 저장 규칙은 출시 전 제안이다.
+> **2026년 12월 20일 본부 기획 인수 · 구현 전**
+>
+> [12월 17일 요청한 네 가지 보완](https://github.com/chawon/ott/pull/297#issuecomment-7794510415)을 확인했다. [공통 API 계약](../product-contracts.md)과 아래 복원 기준을 구현과 검증에 사용한다. 실제 복원은 API와 각 클라이언트에 구현한 뒤 합성 계정과 정식 설치판에서 확인한다.
+
+최초 감사 기준은 [main `f54d3cb`](https://github.com/chawon/ott/commit/f54d3cb)이며, 12월 13일·17일 본부 검토([main `50f3c0c`](https://github.com/chawon/ott/commit/50f3c0c831a53e026b6218c1f6498a77076a6f83) 대조)에서 복원 중 편집 대조·미전송 편집 보존(`push` 0회·기기별 본문 커서 조율)·기존 설치판 이력 보존·계정별 전체 커서 분리·설치형 PWA 콜드 오프라인 열람 경로를 보완했다. 아래 신규 API와 저장 규칙은 운영에 반영하기 전이다.
 
 ## 사용자 문제와 완료 조건
 
