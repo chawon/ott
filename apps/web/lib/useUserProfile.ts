@@ -5,6 +5,7 @@ import {
   getCachedUserProfile,
   getDeviceId,
   getUserId,
+  isDeviceDisconnectPending,
   setCachedUserProfile,
 } from "./localStore";
 import { fetchUserProfile } from "./profileApi";
@@ -15,7 +16,7 @@ export function useUserProfile() {
   const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!getUserId() || !getDeviceId()) {
+    if (!getUserId() || !getDeviceId() || isDeviceDisconnectPending()) {
       setProfile(null);
       setCachedUserProfile(null);
       return null;
@@ -33,7 +34,7 @@ export function useUserProfile() {
   }, []);
 
   useEffect(() => {
-    if (getUserId() && getDeviceId()) {
+    if (getUserId() && getDeviceId() && !isDeviceDisconnectPending()) {
       setProfile(getCachedUserProfile());
     }
     refresh();

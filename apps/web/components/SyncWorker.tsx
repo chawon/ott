@@ -3,10 +3,16 @@
 import { useEffect } from "react";
 import { usePathname } from "@/i18n/routing";
 import { trackPageOpenOnce } from "@/lib/analytics";
+import { subscribeToDeviceChanges } from "@/lib/localStore";
 import { syncOutbox } from "@/lib/sync";
 
 function isAdminPath(pathname: string) {
   return pathname === "/admin" || pathname.startsWith("/admin/");
+}
+
+function syncInBackground() {
+  // Sync state exposes a retry without leaving a rejected background promise.
+  void syncOutbox().catch(() => {});
 }
 
 export default function SyncWorker() {
@@ -38,23 +44,21 @@ export default function SyncWorker() {
 
   useEffect(() => {
     if (!pathname) return;
-    void syncOutbox();
+    syncInBackground();
   }, [pathname]);
 
   useEffect(() => {
-    function handleOnline() {
-      void syncOutbox();
-    }
-
     function handleVisible() {
-      if (document.visibilityState === "visible") void syncOutbox();
+      if (document.visibilityState === "visible") syncInBackground();
     }
 
-    window.addEventListener("online", handleOnline);
+    const unsubscribe = subscribeToDeviceChanges(syncInBackground);
+    window.addEventListener("online", syncInBackground);
     document.addEventListener("visibilitychange", handleVisible);
 
     return () => {
-      window.removeEventListener("online", handleOnline);
+      unsubscribe();
+      window.removeEventListener("online", syncInBackground);
       document.removeEventListener("visibilitychange", handleVisible);
     };
   }, []);

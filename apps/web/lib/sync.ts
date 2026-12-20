@@ -3,9 +3,10 @@ import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type OutboxItem } from "./db";
 import {
   findTitleByProvider,
-  getDeviceId,
   getTitleLocal,
   getUserId,
+  isCurrentDevice,
+  isDeviceDisconnectPending,
   LOG_CACHE_CHECKPOINT_KEY,
   listOutbox,
   outboxLogId as logId,
@@ -13,6 +14,7 @@ import {
   remapLogsForTitle,
   removeLogsByTitleExcept,
   removeTitleLocal,
+  resumeLocalDeviceDisconnect,
   setLogSyncStatus,
   upsertLogLocal,
   upsertTitleLocal,
@@ -121,7 +123,7 @@ type OutboxPayload = {
 class AccountChanged extends Error {}
 
 function requireAccount(auth: SyncIdentity) {
-  if (getUserId() !== auth.userId || getDeviceId() !== auth.deviceId)
+  if (!isCurrentDevice(auth) || isDeviceDisconnectPending())
     throw new AccountChanged();
 }
 
@@ -503,6 +505,7 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
       emitSyncUpdate();
     } catch (error) {
       if (error instanceof AccountChanged) throw error;
+      requireAccount(auth);
       if (isOffline()) return { status: "offline", failure: null };
       await markAttemptFailed(
         auth,
@@ -529,8 +532,10 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
 }
 
 async function runSyncCycle(): Promise<SyncState> {
+  await resumeLocalDeviceDisconnect();
   if (isOffline()) return { status: "offline", failure: null };
-  if (!getUserId() && !(await db.outbox.count())) return IDLE_SYNC_STATE;
+  if (!getUserId() && !(await db.outbox.filter((item) => !item.userId).count()))
+    return IDLE_SYNC_STATE;
 
   let auth: Awaited<ReturnType<typeof ensureAuthIds>>;
   try {
@@ -540,10 +545,16 @@ async function runSyncCycle(): Promise<SyncState> {
   }
   if (!auth.userId || !auth.deviceId)
     return { status: "failed", failure: "auth" };
+  const device = { userId: auth.userId, deviceId: auth.deviceId };
   try {
-    return await syncAccount({ userId: auth.userId, deviceId: auth.deviceId });
+    return await syncAccount(device);
   } catch (error) {
-    if (!(error instanceof AccountChanged)) throw error;
+    if (
+      !(error instanceof AccountChanged) &&
+      isCurrentDevice(device) &&
+      !isDeviceDisconnectPending()
+    )
+      throw error;
     syncRequested = true;
     return IDLE_SYNC_STATE;
   }

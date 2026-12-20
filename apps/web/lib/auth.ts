@@ -4,6 +4,7 @@ import {
   getDeviceId,
   getPairingCode,
   getUserId,
+  isDeviceDisconnectPending,
   setDeviceId,
   setPairingCode,
   setUserId,
@@ -17,6 +18,7 @@ export type AuthInfo = {
 };
 
 export async function ensureAuth(): Promise<AuthInfo | null> {
+  if (isDeviceDisconnectPending()) return null;
   const userId = getUserId();
   const deviceId = getDeviceId();
   const pairingCode = getPairingCode();
@@ -39,6 +41,12 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
       );
     }
     const body = (await res.json()) as AuthInfo;
+    if (
+      getUserId() !== userId ||
+      getDeviceId() !== deviceId ||
+      isDeviceDisconnectPending()
+    )
+      return null;
 
     clearUserProfileState();
     setUserId(body.userId);
@@ -56,6 +64,8 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
 }
 
 export async function pairWithCode(code: string): Promise<AuthInfo> {
+  if (isDeviceDisconnectPending())
+    throw new Error("The active device is still disconnecting");
   const oldUserId = getUserId();
   const oldDeviceId = getDeviceId();
   const res = await fetch("/api/auth/pair", {
@@ -67,7 +77,11 @@ export async function pairWithCode(code: string): Promise<AuthInfo> {
   const body = (await res.json()) as AuthInfo;
 
   const checkSource = () => {
-    if (getUserId() !== oldUserId || getDeviceId() !== oldDeviceId)
+    if (
+      getUserId() !== oldUserId ||
+      getDeviceId() !== oldDeviceId ||
+      isDeviceDisconnectPending()
+    )
       throw new Error("The active account changed during pairing");
   };
   checkSource();

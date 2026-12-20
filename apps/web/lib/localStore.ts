@@ -6,6 +6,51 @@ import { type FeelingScore, safeUUID } from "./utils";
 const PROFILE_CACHE_KEY = "watchlog.profile.v1";
 const PROFILE_PROMPT_DISMISSED_KEY = "watchlog.profilePromptDismissed";
 export const LOG_CACHE_CHECKPOINT_KEY = "watchlog.logCacheCheckpoint.v1";
+const DISCONNECTED_DEVICE_KEY = "watchlog.deviceDisconnectPending.v1";
+
+export type DeviceIdentity = { userId: string; deviceId: string };
+let disconnecting: { device: DeviceIdentity; work: Promise<boolean> } | null =
+  null;
+
+export function getDeviceIdentity(): DeviceIdentity | null {
+  const userId = getUserId();
+  const deviceId = getDeviceId();
+  return userId && deviceId ? { userId, deviceId } : null;
+}
+
+export function isCurrentDevice(device: DeviceIdentity) {
+  return getUserId() === device.userId && getDeviceId() === device.deviceId;
+}
+
+export function isDeviceDisconnectPending() {
+  const deviceId = getDeviceId();
+  return (
+    !!deviceId &&
+    (disconnecting?.device.deviceId === deviceId ||
+      localStorage.getItem(DISCONNECTED_DEVICE_KEY) === deviceId)
+  );
+}
+
+export function subscribeToDeviceChanges(listener: () => void) {
+  const events = ["auth:changed", "auth:revoked"];
+  function onStorage(event: StorageEvent) {
+    if (
+      event.key === null ||
+      [
+        "watchlog.userId",
+        "watchlog.deviceId",
+        DISCONNECTED_DEVICE_KEY,
+      ].includes(event.key)
+    )
+      listener();
+  }
+  for (const event of events) window.addEventListener(event, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    for (const event of events) window.removeEventListener(event, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
 
 function nowIso() {
   return new Date().toISOString();
@@ -38,16 +83,25 @@ export async function upsertLogLocal(log: WatchLog) {
   await db.logs.put(local);
 }
 
-function requireLogCacheOwner(userId: string | null) {
-  if (userId !== getUserId())
+function requireLogCacheOwner(userId: string | null, deviceId: string | null) {
+  if (
+    userId !== getUserId() ||
+    deviceId !== getDeviceId() ||
+    isDeviceDisconnectPending()
+  )
     throw new Error("The active account changed during the log request");
 }
 
-export async function upsertLogsLocal(logs: WatchLog[], userId = getUserId()) {
-  requireLogCacheOwner(userId);
+export async function upsertLogsLocal(
+  logs: WatchLog[],
+  userId = getUserId(),
+  deviceId = getDeviceId(),
+) {
+  requireLogCacheOwner(userId, deviceId);
   if (logs.length === 0) return;
   await db.transaction("rw", db.logs, db.titles, db.outbox, async () => {
-    const pending = new Set((await listOutbox()).map(outboxLogId));
+    requireLogCacheOwner(userId, deviceId);
+    const pending = new Set((await listCurrentOutbox()).map(outboxLogId));
     await db.titles.bulkPut(
       logs.map((l) => ({
         ...l.title,
@@ -82,7 +136,7 @@ export async function upsertLogsLocal(logs: WatchLog[], userId = getUserId()) {
       });
     }
     if (toPut.length > 0) await db.logs.bulkPut(toPut);
-    requireLogCacheOwner(userId);
+    requireLogCacheOwner(userId, deviceId);
   });
 }
 
@@ -90,11 +144,12 @@ export async function upsertHistoryLocal(
   items: WatchLogHistory[],
   userId = getUserId(),
 ) {
-  requireLogCacheOwner(userId);
+  const deviceId = getDeviceId();
+  requireLogCacheOwner(userId, deviceId);
   if (items.length === 0) return;
   await db.transaction("rw", db.history, async () => {
     await db.history.bulkPut(items);
-    requireLogCacheOwner(userId);
+    requireLogCacheOwner(userId, deviceId);
   });
 }
 
@@ -395,18 +450,34 @@ export function clearUserProfileState() {
   localStorage.removeItem(PROFILE_PROMPT_DISMISSED_KEY);
 }
 
-export async function resetLocalState() {
-  await db.transaction(
+async function clearRecordCache(device?: DeviceIdentity) {
+  return db.transaction(
     "rw",
     [db.titles, db.logs, db.history, db.outbox, db.bookClassifications],
     async () => {
+      if (device && !isCurrentDevice(device)) return false;
       await db.titles.clear();
       await db.logs.clear();
       await db.history.clear();
-      await db.outbox.clear();
       await db.bookClassifications.clear();
+      if (device) {
+        // Keep unsent work tied to the account whose device was disconnected.
+        const owner =
+          localStorage.getItem("watchlog.lastSyncUserId") ?? device.userId;
+        await db.outbox
+          .filter((item) => !item.userId)
+          .modify({ userId: owner });
+        if (!isCurrentDevice(device))
+          throw new Error("The active device changed during disconnect");
+      } else {
+        await db.outbox.clear();
+      }
+      return true;
     },
   );
+}
+
+function forgetDevice() {
   if (typeof localStorage === "undefined") return;
   localStorage.removeItem("watchlog.userId");
   localStorage.removeItem("watchlog.deviceId");
@@ -415,7 +486,45 @@ export async function resetLocalState() {
   localStorage.removeItem("watchlog.lastSyncAt");
   localStorage.removeItem("watchlog.lastSyncUserId");
   localStorage.removeItem(LOG_CACHE_CHECKPOINT_KEY);
+  localStorage.removeItem(DISCONNECTED_DEVICE_KEY);
   clearUserProfileState();
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("auth:revoked"));
+}
+
+export async function resetLocalState() {
+  await clearRecordCache();
+  forgetDevice();
+}
+
+export function disconnectLocalDevice(
+  device: DeviceIdentity,
+): Promise<boolean> {
+  if (!isCurrentDevice(device)) return Promise.resolve(false);
+  if (disconnecting?.device.deviceId === device.deviceId)
+    return disconnecting.work;
+  const pending = isDeviceDisconnectPending();
+  // A reopened page can finish the cleanup after the server accepted the unlink.
+  localStorage.setItem(DISCONNECTED_DEVICE_KEY, device.deviceId);
+  const work = clearRecordCache(device)
+    .then((cleared) => {
+      if (!cleared || !isCurrentDevice(device)) return false;
+      forgetDevice();
+      return true;
+    })
+    .finally(() => {
+      if (disconnecting?.work === work) disconnecting = null;
+    });
+  disconnecting = { device, work };
+  if (!pending && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("auth:changed"));
+  return work;
+}
+
+export async function resumeLocalDeviceDisconnect() {
+  const device = getDeviceIdentity();
+  if (device && isDeviceDisconnectPending())
+    await disconnectLocalDevice(device);
 }
 
 export async function findTitleByProvider(
@@ -719,6 +828,14 @@ export function outboxLogId(item: OutboxItem) {
 
 export async function listOutbox() {
   return db.outbox.orderBy("createdAt").toArray();
+}
+
+export async function listCurrentOutbox() {
+  const userId = getUserId();
+  const legacyOwner = localStorage.getItem("watchlog.lastSyncUserId") ?? userId;
+  return (await listOutbox()).filter(
+    (item) => (item.userId ?? legacyOwner) === userId,
+  );
 }
 
 export async function removeOutboxItem(id: string) {

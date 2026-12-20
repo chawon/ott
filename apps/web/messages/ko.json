@@ -248,6 +248,8 @@
     "yearSuffix": "에는 ",
     "loading": "불러오는 중…",
     "loadMore": "이전 기록 더 보기",
+    "loadError": "기록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+    "loadOffline": "연결되면 기록을 불러올게요.",
     "loadingMore": "이전 기록을 불러오는 중…",
     "loadMoreError": "이전 기록을 불러오지 못했어요.",
     "retryLoadMore": "다시 불러오기",

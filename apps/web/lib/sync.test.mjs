@@ -24,12 +24,14 @@ async function harness({
   pull,
   auth,
   pairing,
+  otherRequest,
   indexedDB = new IDBFactory(),
 } = {}) {
   const events = [];
   const requests = [];
   const pullPaths = [];
   const online = { onLine: true };
+  const windowEvents = new EventTarget();
   const storage = new Map([
     ["watchlog.userId", "user"],
     ["watchlog.deviceId", "device"],
@@ -49,10 +51,18 @@ async function harness({
     localStorage,
     Headers,
     FormData,
+    AbortController,
+    setTimeout,
+    clearTimeout,
     Error,
     window: {
       location: { hostname: "localhost", reload: () => events.push("reload") },
-      dispatchEvent: (event) => events.push(event.type),
+      addEventListener: windowEvents.addEventListener.bind(windowEvents),
+      removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
+      dispatchEvent: (event) => {
+        events.push(event.type);
+        return windowEvents.dispatchEvent(event);
+      },
     },
     CustomEvent,
     console,
@@ -65,6 +75,9 @@ async function harness({
       }
       const user = init.headers.get("X-User-Id");
       const device = init.headers.get("X-Device-Id");
+      if (otherRequest && !path.startsWith("/sync/")) {
+        return otherRequest(path, { user, device });
+      }
       let result;
       if (path.startsWith("/titles/") && lookup) {
         const book = await lookup(path);
@@ -139,6 +152,7 @@ async function harness({
     enqueue: (...items) => db.outbox.bulkPut(items),
     queue: () => store.listOutbox(),
     pair: (await load("./auth")).namespace.pairWithCode,
+    api: (await load("./api")).namespace.api,
     db,
     store,
     events,
@@ -153,6 +167,51 @@ function assertState(h, status, failure = null) {
   assert.deepEqual({ ...h.state() }, { status, failure });
   assert.equal(h.state(), h.state(), "unchanged snapshots must be stable");
 }
+
+test("late and concurrent 401 responses only disconnect the device that sent the request", async () => {
+  const held = deferred();
+  const h = await harness({
+    otherRequest: (path) => path === "/auth/held" ? held.promise : new Response(null, { status: 401 }),
+    pairing: () => ({ userId: "user", deviceId: "new-device", pairingCode: "PAIRCODE" }),
+  });
+  const previous = assert.rejects(h.api("/auth/held"), /active device changed/);
+  const blocked = await Promise.allSettled([h.api("/auth/devices"), h.api("/auth/profile")]);
+  assert.ok(blocked.every(({ status }) => status === "rejected"));
+  assert.equal(h.events.filter((event) => event === "auth:revoked").length, 1);
+  assert.equal(h.store.getDeviceId(), null);
+
+  await h.pair("PAIRCODE");
+  held.resolve(new Response(null, { status: 401 }));
+  await previous;
+  assert.equal(h.store.getDeviceId(), "new-device");
+  await assert.rejects(h.api("/auth/devices"), /revoked/);
+  assert.equal(h.store.getDeviceId(), null);
+  assert.equal(h.events.filter((event) => event === "auth:revoked").length, 2);
+});
+
+test("disconnect hides cached records and retries the owned outbox only after reconnecting", async () => {
+  const h = await harness({
+    pairing: () => ({ userId: "user", deviceId: "new-device", pairingCode: "PAIRCODE" }),
+  });
+  const saved = { ...serverRow({ id: "record" }), title };
+  await h.store.upsertLogsLocal([saved]);
+  await h.enqueue(operation("update_log", "owned-change"));
+  await h.store.disconnectLocalDevice({ userId: "user", deviceId: "device" });
+  assert.equal(h.store.getDeviceId(), null);
+  assert.equal(await h.store.countLogsLocal(), 0);
+  assert.equal((await h.queue())[0].userId, "user");
+  assert.equal((await h.store.listCurrentOutbox()).length, 0);
+  await h.sync();
+  assert.deepEqual(h.requests, []);
+
+  await h.pair("PAIRCODE");
+  await h.sync();
+  const pushes = h.requests.filter(({ path }) => path === "/sync/push");
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].device, "new-device");
+  assert.equal(pushes[0].log.id, "record");
+  assert.equal((await h.queue()).length, 0);
+});
 
 test("title lookup limits cursor work to the provider ID and keeps ISBN matching", async (t) => {
   const h = await harness();
