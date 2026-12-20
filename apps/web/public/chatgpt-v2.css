@@ -262,3 +262,29 @@ body {
     flex: 1 1 100%;
   }
 }
+
+.approval-recovery {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.approval-recovery h2 {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.approval-recovery-code {
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+
+.approval-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
