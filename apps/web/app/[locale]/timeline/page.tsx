@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
+import { waitForLocalData } from "@/lib/localDataDeadline";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Suspense,
@@ -760,7 +761,7 @@ function TimelinePageContent() {
 
   const loadLocalPage = useCallback(
     async (limit: number) => {
-      const items = await listLogsLocal({
+      const items = await waitForLocalData(listLogsLocal({
         limit: limit + 1,
         contentType: contentType === "ALL" ? undefined : contentType,
         status: status === "ALL" ? undefined : status,
@@ -770,7 +771,7 @@ function TimelinePageContent() {
         occasion: occasion || undefined,
         query: query.trim() ? query : undefined,
         sortBy: "history",
-      });
+      }));
       return {
         logs: items.slice(0, limit),
         hasMore: items.length > limit,

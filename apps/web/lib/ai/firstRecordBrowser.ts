@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { waitForLocalData } from "@/lib/localDataDeadline";
 import {
   clearUserProfileState, getDeviceId, getPairingCode, getUserId, isDeviceDisconnectPending,
   resumeLocalDeviceDisconnect, setDeviceId, setPairingCode, setUserId,
@@ -27,8 +28,10 @@ function storedBrowserState() {
 }
 
 async function hasLocalChanges() {
-  const [logs, outbox] = await Promise.all([db.logs.count(), db.outbox.count()]);
-  return logs > 0 || outbox > 0;
+  const [logs, outbox, preserved] = await Promise.all([
+    db.logs.count(), db.outbox.count(), db.detachedRecords.count(),
+  ]);
+  return logs > 0 || outbox > 0 || preserved > 0;
 }
 
 function request(path: string, identity?: BrowserIdentity, init?: RequestInit) {
@@ -77,7 +80,7 @@ export async function checkAiFirstRecordBrowser(): Promise<ConnectionCheck> {
       return unchanged() ? { state: "paired_by_code", identity } : { state: "check_failed" };
     }
 
-    const hasData = await hasLocalChanges();
+    const hasData = await waitForLocalData(hasLocalChanges());
     if (!unchanged()) return { state: "check_failed" };
     if (approved && (!identity || sameBrowserDevice(identity, approved))) {
       return { state: "device_revoked", canRecover: !hasData };
@@ -88,9 +91,9 @@ export async function checkAiFirstRecordBrowser(): Promise<ConnectionCheck> {
       return unchanged() ? { state: "other_browser_has_records" } : { state: "check_failed" };
     }
     if (!unchanged()) return { state: "check_failed" };
-    return (await hasLocalChanges())
-      ? { state: "other_browser_has_records" }
-      : { state: "other_browser_empty" };
+    const hasNewData = await waitForLocalData(hasLocalChanges());
+    if (!unchanged()) return { state: "check_failed" };
+    return { state: hasNewData ? "other_browser_has_records" : "other_browser_empty" };
   } catch {
     return { state: "check_failed" };
   }
@@ -155,15 +158,14 @@ export async function pairAiFirstRecord(codeInput: string, isRequested: () => bo
         !sameBrowserDevice(source, approval) && await serverHasRecord(source))) {
         failure = "changed";
       } else {
-        const installed = await db.transaction("rw", db.logs, db.outbox, async () => {
-          if ((await hasLocalChanges()) || !isRequested() || storedBrowserState() !== before) return false;
+        const hasData = await waitForLocalData(db.transaction(
+          "rw", [db.logs, db.outbox, db.detachedRecords], hasLocalChanges,
+        ));
+        if (!hasData && isRequested() && storedBrowserState() === before) {
           clearUserProfileState();
           setDeviceId(session.deviceId);
           setPairingCode(session.pairingCode);
           setUserId(session.userId);
-          return true;
-        });
-        if (installed) {
           window.dispatchEvent(new Event("auth:changed"));
           rememberCodeLinkedDevice(newDevice);
           return { state: "paired_by_code", identity: newDevice };

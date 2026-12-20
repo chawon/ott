@@ -8,7 +8,13 @@ import type {
 
 export type LocalTitle = Title & { updatedAt: string };
 export type LocalWatchLog = WatchLog & { titleId: string; updatedAt: string };
-export type LocalWatchLogHistory = WatchLogHistory;
+export type LocalWatchLogHistory = WatchLogHistory & { recoveredFor?: string };
+export type DetachedRecord = {
+  userId: string;
+  logId: string;
+  draft?: LocalWatchLog;
+  history: LocalWatchLogHistory[];
+};
 export type LocalBookClassification = BookClassification & {
   source: "DATA4LIBRARY";
 };
@@ -48,6 +54,7 @@ class WatchLogDB extends Dexie {
   logs!: Table<LocalWatchLog, string>;
   history!: Table<LocalWatchLogHistory, string>;
   outbox!: Table<OutboxItem, string>;
+  detachedRecords!: Table<DetachedRecord, [string, string]>;
   bookClassifications!: Table<LocalBookClassification, string>;
 
   constructor() {
@@ -70,6 +77,7 @@ class WatchLogDB extends Dexie {
       outbox: "id, type, createdAt, attempts",
       bookClassifications: "isbn13, status, kdcMajor, fetchedAt",
     });
+    this.version(4).stores({ detachedRecords: "[userId+logId], userId" });
   }
 }
 

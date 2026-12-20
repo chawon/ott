@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
+import { waitForLocalData } from "@/lib/localDataDeadline";
 import {
-  getDeviceId, getUserId, setDeviceId, setPairingCode, setUserId,
+  getDeviceId, getUserId, isDeviceDisconnectPending, setDeviceId, setPairingCode, setUserId,
 } from "@/lib/localStore";
 
 import { browserIdentity, type AuthorizationRequest, type BrowserSession } from "./approvalContract";
@@ -27,19 +28,20 @@ export function lastApprovedAiBrowser() {
 }
 
 function ensureUnlinkedBrowser() {
-  if (getUserId() || getDeviceId() || localStorage.getItem("watchlog.lastSyncUserId")) {
+  if (getUserId() || getDeviceId() || isDeviceDisconnectPending() || localStorage.getItem("watchlog.lastSyncUserId")) {
     throw new Error("browser_changed");
   }
 }
 
 export async function localOnboardingSnapshot() {
   ensureUnlinkedBrowser();
-  return db.transaction("r", [db.logs, db.titles, db.history, db.outbox], async () => {
-    const [logs, titles, history, outbox] = await Promise.all([
-      db.logs.toArray(), db.titles.toArray(), db.history.toArray(), db.outbox.toArray(),
+  return waitForLocalData(db.transaction("r", [db.logs, db.titles, db.history, db.outbox, db.detachedRecords], async () => {
+    const [logs, titles, history, outbox, detachedRecords] = await Promise.all([
+      db.logs.toArray(), db.titles.toArray(), db.history.toArray(), db.outbox.toArray(), db.detachedRecords.count(),
     ]);
     ensureUnlinkedBrowser();
     if (
+      detachedRecords > 0 ||
       logs.some((record) => record.syncStatus === "synced") ||
       outbox.some((item) => item.userId) ||
       (!logs.length && outbox.length)
@@ -74,7 +76,7 @@ export async function localOnboardingSnapshot() {
       })),
       history: history.filter((entry) => ids.has(entry.logId)),
     };
-  });
+  }));
 }
 
 async function fingerprint(value: unknown) {

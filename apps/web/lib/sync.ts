@@ -1,10 +1,12 @@
 import { ApiError, apiForSync, ensureAuthIds } from "./api";
 import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type OutboxItem } from "./db";
+import { waitForLocalData } from "./localDataDeadline";
 import {
   findTitleByProvider,
   getTitleLocal,
   getUserId,
+  hasDetachedWork,
   isCurrentDevice,
   isDeviceDisconnectPending,
   LOG_CACHE_CHECKPOINT_KEY,
@@ -14,6 +16,7 @@ import {
   remapLogsForTitle,
   removeLogsByTitleExcept,
   removeTitleLocal,
+  restoreDetachedRecords,
   resumeLocalDeviceDisconnect,
   setLogSyncStatus,
   upsertLogLocal,
@@ -461,6 +464,7 @@ async function markAttemptFailed(
 }
 
 async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
+  await restoreDetachedRecords(auth);
   const items = await accountTransaction(auth, async () => {
     const rows = await listOutbox();
     for (const row of rows) {
@@ -534,7 +538,8 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
 async function runSyncCycle(): Promise<SyncState> {
   await resumeLocalDeviceDisconnect();
   if (isOffline()) return { status: "offline", failure: null };
-  if (!getUserId() && !(await db.outbox.filter((item) => !item.userId).count()))
+  if (!getUserId() && await waitForLocalData(hasDetachedWork())) return IDLE_SYNC_STATE;
+  if (!getUserId() && !(await waitForLocalData(db.outbox.filter((item) => !item.userId).count())))
     return IDLE_SYNC_STATE;
 
   let auth: Awaited<ReturnType<typeof ensureAuthIds>>;

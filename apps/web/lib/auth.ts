@@ -1,11 +1,15 @@
 import { currentAiFirstRecordScope, isIntendedFirstRecordDevice } from "./ai/firstRecordScope";
 import { trackEvent } from "./analytics";
+import { LocalDataUnavailable, waitForLocalData } from "./localDataDeadline";
 import {
   clearUserProfileState,
   getDeviceId,
   getPairingCode,
   getUserId,
+  hasDetachedWork,
   isDeviceDisconnectPending,
+  restoreDetachedRecords,
+  resumeLocalDeviceDisconnect,
   setDeviceId,
   setPairingCode,
   setUserId,
@@ -28,14 +32,16 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
   if (firstRecordScope && (firstRecordScope !== "composer" || !userId || !deviceId ||
     !isIntendedFirstRecordDevice({ userId, deviceId }))) return null;
 
-  if (userId && deviceId && pairingCode) {
-    return { userId, deviceId, pairingCode };
+  if (userId && deviceId) {
+    return { userId, deviceId, pairingCode: pairingCode ?? "" };
   }
 
   if (firstRecordScope) return null;
 
   // Fallback to registration (Silent migration is no longer possible via iframe)
   try {
+    if (await waitForLocalData(hasDetachedWork()) || getUserId() || getDeviceId() ||
+      isDeviceDisconnectPending() || currentAiFirstRecordScope()) return null;
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -65,20 +71,25 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
     await trackEvent("login_success", { method: "register" });
     return body;
   } catch (e) {
-    console.error("[Auth] Registration failed:", e);
+    if (!(e instanceof LocalDataUnavailable)) console.error("[Auth] Registration failed:", e);
     return null;
   }
 }
 
 export async function pairWithCode(code: string): Promise<AuthInfo> {
-  if (isDeviceDisconnectPending())
-    throw new Error("The active device is still disconnecting");
+  await resumeLocalDeviceDisconnect();
+  if (isDeviceDisconnectPending()) throw new LocalDataUnavailable();
   const oldUserId = getUserId();
   const oldDeviceId = getDeviceId();
+  // The guided account page can reconnect the detached account without merging.
+  if (oldUserId && currentAiFirstRecordScope() === "account") throw new Error("Pairing failed");
+  await waitForLocalData(hasDetachedWork());
+  if (oldUserId !== getUserId() || oldDeviceId !== getDeviceId() ||
+    isDeviceDisconnectPending()) throw new LocalDataUnavailable();
   const res = await fetch("/api/auth/pair", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, oldUserId }),
+    body: JSON.stringify({ code, ...(oldUserId ? { oldUserId } : {}) }),
   });
   if (!res.ok) throw new Error("Pairing failed");
   const body = (await res.json()) as AuthInfo;
@@ -101,6 +112,9 @@ export async function pairWithCode(code: string): Promise<AuthInfo> {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("auth:changed"));
   }
+  await restoreDetachedRecords(body).catch(() => {
+    // An active account can retry local restoration through its next sync.
+  });
   await trackEvent("login_success", { method: "pair" });
   return body;
 }

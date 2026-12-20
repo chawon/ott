@@ -1,7 +1,8 @@
 import { liveQuery } from "dexie";
 import { useEffect, useState } from "react";
 import { db } from "./db";
-import { listAllLogsLocal } from "./localStore";
+import { listAllLogsLocal, resumeLocalDeviceDisconnect } from "./localStore";
+import { waitForLocalData } from "./localDataDeadline";
 import {
   classifyRecordState,
   getRecordScope,
@@ -62,10 +63,16 @@ export function useHomeRecords() {
       }
       scope = next;
       subscription?.unsubscribe();
-      if (next.disconnecting) return;
+      if (next.disconnecting) {
+        void resumeLocalDeviceDisconnect().catch(() => {
+          if (scope === next && sameScope(getRecordScope(), next))
+            setSnapshot({ ...initial, loadFailed: true });
+        });
+        return;
+      }
       // An explicit read transaction observes committed rows and bypasses the optimistic query cache.
       subscription = liveQuery(() =>
-        db.transaction("r", db.logs, listAllLogsLocal),
+        waitForLocalData(db.transaction("r", db.logs, listAllLogsLocal)),
       ).subscribe({
         next(logs) {
           if (!sameScope(getRecordScope(), next)) {
