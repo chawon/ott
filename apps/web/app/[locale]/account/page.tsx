@@ -18,10 +18,11 @@ import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
 import TicketManagement from "@/components/story-ticket/TicketManagement";
 import { Link as IntlLink } from "@/i18n/routing";
+import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
 import { api, apiForDevice } from "@/lib/api";
-import { pairWithCode } from "@/lib/auth";
+import { pairWithCode, RecoveryAccountMismatch } from "@/lib/auth";
 import { downloadTimelineCsv } from "@/lib/export";
 import { LocalDataUnavailable, waitForLocalData } from "@/lib/localDataDeadline";
 import {
@@ -32,6 +33,7 @@ import {
   getUserId,
   isCurrentDevice,
   isDeviceDisconnectPending,
+  isLocalRecordCacheProtected,
   listAllLogsLocal,
   resetLocalState,
   resumeLocalDeviceDisconnect,
@@ -41,7 +43,7 @@ import { isPersonaKey } from "@/lib/profile";
 import { createPairingRecoveryCardBlob } from "@/lib/recoveryCard";
 import { downloadBlob } from "@/lib/share";
 import { storyTicketCopy } from "@/lib/story-ticket/copy";
-import { getSyncState, syncOutbox } from "@/lib/sync";
+import { getSyncState, syncOutbox, syncReconnectedAccount } from "@/lib/sync";
 import type { WatchLog } from "@/lib/types";
 import { useUserProfile } from "@/lib/useUserProfile";
 
@@ -128,7 +130,7 @@ export default function AccountPage() {
   useEffect(() => {
     let readVersion = 0;
     function refreshAccount() {
-      const disconnecting = isDeviceDisconnectPending();
+      const disconnecting = isLocalRecordCacheProtected();
       setUserId(disconnecting ? null : getUserId());
       setDeviceId(disconnecting ? null : getDeviceId());
       setPairingCode(disconnecting ? null : getPairingCode());
@@ -143,7 +145,7 @@ export default function AccountPage() {
         void resumeLocalDeviceDisconnect().then(
           () => {
             if (version !== readVersion) return;
-            if (isDeviceDisconnectPending()) setRecovery("retry");
+            if (isLocalRecordCacheProtected()) setRecovery("retry");
             else refreshAccount();
           },
           () => {
@@ -181,7 +183,7 @@ export default function AccountPage() {
     setLoading(true);
     setStatus(null);
     try {
-      await pairWithCode(input.trim());
+      const connected = await pairWithCode(input.trim());
       setUserId(getUserId());
       setDeviceId(getDeviceId());
       setPairingCode(getPairingCode());
@@ -189,7 +191,9 @@ export default function AccountPage() {
       let synced = false;
       try {
         // The connection is ready when the linked timeline is cached, too.
-        await waitForLocalData(syncOutbox());
+        await waitForLocalData(currentAiFirstRecordScope() === "account"
+          ? syncReconnectedAccount(connected)
+          : syncOutbox());
         synced = getSyncState().status === "idle";
       } catch {
         // Pairing succeeded; a failed pull must not undo the new connection.
@@ -200,9 +204,9 @@ export default function AccountPage() {
       setLogs(await waitForLocalData(listAllLogsLocal()));
       await loadDevices();
     } catch (error) {
-      setStatus(error instanceof LocalDataUnavailable
-        ? tAccount("deviceRecoveryRetry")
-        : tAccount("statusConnectFailed"));
+      if (error instanceof LocalDataUnavailable) setStatus(tAccount("deviceRecoveryRetry"));
+      else if (error instanceof RecoveryAccountMismatch) setStatus(tAccount("deviceRecoveryWrongTimeline"));
+      else setStatus(tAccount("statusConnectFailed"));
     } finally {
       setLoading(false);
     }

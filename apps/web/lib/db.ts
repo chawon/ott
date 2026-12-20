@@ -7,8 +7,8 @@ import type {
 } from "./types";
 
 export type LocalTitle = Title & { updatedAt: string };
-export type LocalWatchLog = WatchLog & { titleId: string; updatedAt: string };
-export type LocalWatchLogHistory = WatchLogHistory & { recoveredFor?: string };
+export type LocalWatchLog = WatchLog & { titleId: string; updatedAt: string; cachedFor?: string };
+export type LocalWatchLogHistory = WatchLogHistory & { cachedFor?: string; recoveredFor?: string };
 export type DetachedRecord = {
   userId: string;
   logId: string;
@@ -19,7 +19,7 @@ export type LocalBookClassification = BookClassification & {
   source: "DATA4LIBRARY";
 };
 
-export type OutboxItem = { userId?: string; phase?: "sending" | "followup" } & (
+export type OutboxItem = { userId?: string; detachedFor?: string; ownershipUnverified?: boolean; phase?: "sending" | "followup" } & (
   | {
       id: string;
       type: "create_log";

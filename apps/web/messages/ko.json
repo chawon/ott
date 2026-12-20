@@ -428,6 +428,7 @@
     "pairingCodeLabel": "나의 기록 연결 코드",
     "deviceRecoveryChecking": "이 기기의 연결 상태를 확인하고 있어요…",
     "deviceRecoveryRetry": "이 기기의 연결이나 보관된 기록을 확인하지 못했어요. 다른 ottline 창에서 작업 중이라면 마친 뒤 다시 확인해 주세요.",
+    "deviceRecoveryWrongTimeline": "아직 보관 중인 기록의 원래 타임라인과 다른 코드예요. 원래 타임라인의 코드를 확인해 주세요.",
     "deviceRecoveryRetryAction": "다시 확인하기",
     "pairingCodeLoading": "연결 코드를 확인하고 있어요…",
     "pairingCodeDescModern": "다른 기기에서 이 코드를 입력해 주세요.",

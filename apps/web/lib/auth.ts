@@ -7,6 +7,8 @@ import {
   getPairingCode,
   getUserId,
   hasDetachedWork,
+  hasRecoveryFor,
+  isCurrentDevice,
   isDeviceDisconnectPending,
   restoreDetachedRecords,
   resumeLocalDeviceDisconnect,
@@ -57,7 +59,8 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
     if (
       getUserId() !== userId ||
       getDeviceId() !== deviceId ||
-      isDeviceDisconnectPending()
+      isDeviceDisconnectPending() ||
+      currentAiFirstRecordScope()
     )
       return null;
 
@@ -76,20 +79,24 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
   }
 }
 
+export class RecoveryAccountMismatch extends Error {}
+
 export async function pairWithCode(code: string): Promise<AuthInfo> {
   await resumeLocalDeviceDisconnect();
   if (isDeviceDisconnectPending()) throw new LocalDataUnavailable();
   const oldUserId = getUserId();
   const oldDeviceId = getDeviceId();
   // The guided account page can reconnect the detached account without merging.
-  if (oldUserId && currentAiFirstRecordScope() === "account") throw new Error("Pairing failed");
-  await waitForLocalData(hasDetachedWork());
+  const guided = currentAiFirstRecordScope() === "account";
+  if (oldUserId && guided) throw new Error("Pairing failed");
+  const recoveredAccount = oldUserId && await waitForLocalData(hasRecoveryFor(oldUserId));
+  const detached = !oldUserId && await waitForLocalData(hasDetachedWork());
   if (oldUserId !== getUserId() || oldDeviceId !== getDeviceId() ||
     isDeviceDisconnectPending()) throw new LocalDataUnavailable();
   const res = await fetch("/api/auth/pair", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, ...(oldUserId ? { oldUserId } : {}) }),
+    body: JSON.stringify({ code, ...(oldUserId && !recoveredAccount ? { oldUserId } : {}) }),
   });
   if (!res.ok) throw new Error("Pairing failed");
   const body = (await res.json()) as AuthInfo;
@@ -102,8 +109,18 @@ export async function pairWithCode(code: string): Promise<AuthInfo> {
     )
       throw new Error("The active account changed during pairing");
   };
+  if ((recoveredAccount && body.userId !== oldUserId) ||
+    (guided && detached && !(await waitForLocalData(hasDetachedWork(body.userId))))) {
+    if (!isCurrentDevice(body)) {
+      await fetch(`/api/auth/devices/${encodeURIComponent(body.deviceId)}`, {
+        method: "DELETE", signal: AbortSignal.timeout(5_000),
+        headers: { "X-User-Id": body.userId, "X-Device-Id": body.deviceId },
+      });
+    }
+    throw new RecoveryAccountMismatch();
+  }
   checkSource();
-  await transferPairedOutbox(oldUserId, body.userId, checkSource);
+  if (!recoveredAccount) await transferPairedOutbox(oldUserId, body.userId, checkSource);
   checkSource();
   clearUserProfileState();
   setUserId(body.userId);

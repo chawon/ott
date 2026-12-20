@@ -428,6 +428,7 @@
     "pairingCodeLabel": "My record connection code",
     "deviceRecoveryChecking": "Checking this device’s connection…",
     "deviceRecoveryRetry": "Couldn’t check the connection or records on this device. When you’re done using ottline in any other windows, try again here.",
+    "deviceRecoveryWrongTimeline": "This code is for a different timeline than your kept records. Check the code for the original timeline.",
     "deviceRecoveryRetryAction": "Try again",
     "pairingCodeLoading": "Checking your connection code…",
     "pairingCodeDescModern": "Enter this code on your other devices.",

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { waitForLocalData } from "@/lib/localDataDeadline";
 import {
-  clearUserProfileState, getDeviceId, getPairingCode, getUserId, isDeviceDisconnectPending,
+  clearUserProfileState, getDeviceId, getPairingCode, getUserId, isDeviceDisconnectPending, isLocalRecordCacheProtected,
   resumeLocalDeviceDisconnect, setDeviceId, setPairingCode, setUserId,
 } from "@/lib/localStore";
 
@@ -68,15 +68,18 @@ async function serverHasRecord(identity: BrowserIdentity) {
 export async function checkAiFirstRecordBrowser(): Promise<ConnectionCheck> {
   try {
     await resumeLocalDeviceDisconnect();
+    if (isLocalRecordCacheProtected()) return { state: "check_failed" };
     const before = storedBrowserState();
     const identity = currentBrowserIdentity();
     const approved = lastApprovedAiBrowser();
     const unchanged = () => storedBrowserState() === before;
     if (identity && sameBrowserDevice(identity, approved) && await activeDevice(identity)) {
+      await waitForLocalData(hasLocalChanges());
       return unchanged() ? { state: "ready", identity } : { state: "check_failed" };
     }
 
     if (identity && isCodeLinkedDevice(identity) && await activeDevice(identity)) {
+      await waitForLocalData(hasLocalChanges());
       return unchanged() ? { state: "paired_by_code", identity } : { state: "check_failed" };
     }
 
@@ -189,9 +192,10 @@ export async function pairAiFirstRecord(codeInput: string, isRequested: () => bo
 }
 
 export async function confirmFirstRecordDevice(identity: BrowserIdentity) {
-  return !isDeviceDisconnectPending() && sameBrowserDevice(identity, currentBrowserIdentity()) &&
-    await activeDevice(identity) &&
-    !isDeviceDisconnectPending() && sameBrowserDevice(identity, currentBrowserIdentity());
+  const attached = () => !isLocalRecordCacheProtected() && sameBrowserDevice(identity, currentBrowserIdentity());
+  if (!attached() || !(await activeDevice(identity))) return false;
+  await waitForLocalData(hasLocalChanges());
+  return attached();
 }
 
 export async function confirmFirstRecordComposer() {

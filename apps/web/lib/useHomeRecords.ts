@@ -64,10 +64,11 @@ export function useHomeRecords() {
       scope = next;
       subscription?.unsubscribe();
       if (next.disconnecting) {
-        void resumeLocalDeviceDisconnect().catch(() => {
+        function reportBlockedCache() {
           if (scope === next && sameScope(getRecordScope(), next))
             setSnapshot({ ...initial, loadFailed: true });
-        });
+        }
+        void resumeLocalDeviceDisconnect().then(reportBlockedCache, reportBlockedCache);
         return;
       }
       // An explicit read transaction observes committed rows and bypasses the optimistic query cache.
