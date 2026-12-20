@@ -2,8 +2,9 @@
 
 import { useEffect } from "react";
 import { usePathname } from "@/i18n/routing";
+import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackPageOpenOnce } from "@/lib/analytics";
-import { subscribeToDeviceChanges } from "@/lib/localStore";
+import { resumeLocalDeviceDisconnect, subscribeToDeviceChanges } from "@/lib/localStore";
 import { syncOutbox } from "@/lib/sync";
 
 function isAdminPath(pathname: string) {
@@ -11,6 +12,12 @@ function isAdminPath(pathname: string) {
 }
 
 function syncInBackground() {
+  const scope = currentAiFirstRecordScope();
+  if (scope && scope !== "composer") {
+    // Complete an accepted unlink here without starting synchronization.
+    void resumeLocalDeviceDisconnect().catch(() => {});
+    return;
+  }
   // Sync state exposes a retry without leaving a rejected background promise.
   void syncOutbox().catch(() => {});
 }
@@ -43,15 +50,11 @@ export default function SyncWorker() {
   }, []);
 
   useEffect(() => {
-    if (!pathname) return;
-    syncInBackground();
-  }, [pathname]);
-
-  useEffect(() => {
     function handleVisible() {
       if (document.visibilityState === "visible") syncInBackground();
     }
 
+    if (pathname) syncInBackground();
     const unsubscribe = subscribeToDeviceChanges(syncInBackground);
     window.addEventListener("online", syncInBackground);
     document.addEventListener("visibilitychange", handleVisible);
@@ -61,7 +64,7 @@ export default function SyncWorker() {
       window.removeEventListener("online", syncInBackground);
       document.removeEventListener("visibilitychange", handleVisible);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     if (!pathname || isAdminPath(pathname)) return;

@@ -51,12 +51,13 @@ async function harness({
     localStorage,
     Headers,
     FormData,
+    URLSearchParams,
     AbortController,
     setTimeout,
     clearTimeout,
     Error,
     window: {
-      location: { hostname: "localhost", reload: () => events.push("reload") },
+      location: { hostname: "localhost", pathname: "/", search: "", reload: () => events.push("reload") },
       addEventListener: windowEvents.addEventListener.bind(windowEvents),
       removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
       dispatchEvent: (event) => {

@@ -20,6 +20,9 @@ import SavedDiscussionLink from "@/components/SavedDiscussionLink";
 import SavedNativeStoreCta from "@/components/SavedNativeStoreCta";
 import TitleSearchBox from "@/components/TitleSearchBox";
 import { Link as IntlLink } from "@/i18n/routing";
+import { confirmFirstRecordComposer } from "@/lib/ai/firstRecordBrowser";
+import { firstRecordCopy } from "@/lib/ai/firstRecordCopy";
+import { currentAiFirstRecordScope, isIntendedFirstRecordDevice } from "@/lib/ai/firstRecordScope";
 import { trackEvent, trackStoryTicketEvent, type TicketViewerRole } from "@/lib/analytics";
 import { api, apiWithAuth } from "@/lib/api";
 import { isKdcBookshelfLocale, type KdcMajor } from "@/lib/bookshelf";
@@ -29,7 +32,9 @@ import {
   countLogsLocal,
   enqueueCreateLog,
   findTitleByProvider,
+  getDeviceId,
   getUserId,
+  isDeviceDisconnectPending,
   listLogsByTitleLocal,
   listOutbox,
   resolveLogLocal,
@@ -99,6 +104,7 @@ async function continueSeries(
   draft: WatchLog,
   changed: boolean,
   now: string,
+  assertFirstRecordDevice?: () => void,
 ) {
   const season = changed || previous.seasonNumber == null ? draft : previous;
   const fields = {
@@ -134,6 +140,8 @@ async function continueSeries(
       origin: previous.origin,
       ...fields,
     },
+    undefined,
+    assertFirstRecordDevice,
   );
 }
 
@@ -819,6 +827,7 @@ export default function QuickLogCard({
 
   async function handleInitialSave(clickedStatus: Status) {
     if (!selected || saving || initialSaveInFlight.current || !watchedDate) return;
+    const guided = currentAiFirstRecordScope() === "composer";
     initialSaveInFlight.current = true;
     setSaveError(null);
     setSaving(true);
@@ -926,9 +935,21 @@ export default function QuickLogCard({
           },
         },
       };
+      let assertFirstRecordDevice: (() => void) | undefined;
+      if (guided) {
+        const identity = await confirmFirstRecordComposer().catch(() => undefined);
+        const message = firstRecordCopy[locale === "ko" ? "ko" : "en"].composerChanged;
+        if (!identity) throw new Error(message);
+        assertFirstRecordDevice = () => {
+          if (currentAiFirstRecordScope() !== "composer" || isDeviceDisconnectPending() ||
+            getUserId() !== identity.userId || getDeviceId() !== identity.deviceId ||
+            !isIntendedFirstRecordDevice(identity)) throw new Error(message);
+        };
+        assertFirstRecordDevice();
+      }
       const localLog = previous
-        ? await continueSeries(previous, draft, seasonChanged, now)
-        : await enqueueCreateLog(draft, createPayload);
+        ? await continueSeries(previous, draft, seasonChanged, now, assertFirstRecordDevice)
+        : await enqueueCreateLog(draft, createPayload, assertFirstRecordDevice);
       setLocalTitleId(newLocalTitleId);
       setLocalLogId(newLocalLogId);
       setStatus(clickedStatus);
