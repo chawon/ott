@@ -47,7 +47,7 @@
     3. **아껴둔 이야기 후속 감상 전환**: AI 경유 `WISHLIST` 기록 중 14~28일 내 `보는 중`(`IN_PROGRESS`) 또는 `봤어요·읽었어요`(`DONE`)로 전환된 비율.
 - **담당 및 실행 카드 구성 (`보통` 우선순위 · `대기`)**:
   - **기획 담당**: 제품 기획 담당 ([#326](https://github.com/chawon/ott/issues/326))
-  - **관리 본부**: 변경안 병합·착수 시점·`1.2.0` 제출 및 운영 쓰기 활성화 별도 결정 ([12월 21일 월간 달력 `#323`·`#324`](https://github.com/chawon/ott/issues/323) 일정 우선 유지)
+  - **관리 본부**: 변경안 병합·착수 시점·`1.2.0` 제출 및 운영 쓰기 활성화 별도 결정 (12월 21일 월간 달력 [API #323](https://github.com/chawon/ott/issues/323)·[Web #324](https://github.com/chawon/ott/issues/324) 일정 우선 유지)
   - **배정된 실행 카드 4건**: ① **[API `#335`](https://github.com/chawon/ott/issues/335)**, ② **[Web/PWA `#336`](https://github.com/chawon/ott/issues/336)**, ③ **[ChatGPT 앱 `#337`](https://github.com/chawon/ott/issues/337)**, ④ **[마케팅 `#338`](https://github.com/chawon/ott/issues/338)**
 
 ---
@@ -89,7 +89,7 @@
 
 - **사용자 담기 확인으로 인정하는 유일 조건과 역할 분리**:
   1. **호출 주체 통제 (Web MCP 레이어 · [OpenAI / MCP Apps 도구 가시성 규격](https://developers.openai.com/plugins/reference))**:
-     - 위젯 전용 호출을 지원하는 호스트에서는 `timeline.add_wishlist`를 **앱(위젯) 전용 가시성(`_meta.ui.visibility: ["app"]`)**으로 등록해 모델(LLM)의 도구 목록에서는 숨기고 위젯 UI에서의 사용자 클릭(`ui/call-tool`)만 호출할 수 있게 제한한다.
+     - 위젯 전용 호출을 지원하는 호스트에서는 `timeline.add_wishlist`의 `_meta.ui.visibility`를 `["app"]`으로 지정해 위젯에만 노출한다. 위젯은 사용자가 해당 카드의 담기 버튼을 누른 뒤에만 `tools/call`로 도구를 호출한다.
      - 위젯 초기 렌더링(`onload`), 대화 재진입·위젯 상태 복원, 필터/탭 전환, 위젯 닫기에서는 어떠한 경우에도 `timeline.add_wishlist`를 자동 호출하지 않으며(**저장 `0건`**), 오직 사용자가 특정 후보 카드의 **`보고 싶어요로 담기` / `읽고 싶어요로 담기` 버튼을 직접 클릭(`click` / `Enter`)한 경우에만** 해당 카드 1건의 저장을 요청한다.
      - 호스트가 위젯 전용 도구 가시성을 지원하지 않거나 사용자의 카드 클릭을 확인할 수 없는 경우에는 `timeline.add_wishlist`를 노출·실행하지 않고 `ottline` 초안(`wishlistDraftUrl`)으로 안내한다.
   2. **판본 대조 무결성 토큰 (`editionToken`, API 레이어)**:
@@ -125,7 +125,7 @@
 1. **개별 작품 더보기 (`titleDetailUrl`)**: `https://ottline.app/title/{titleId}?utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_wishlist_saved`
 2. **아껴둔 이야기 모아보기 (`wishlistTimelineUrl`)**: `https://ottline.app/timeline?status=WISHLIST&utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_wishlist_saved` (`apps/web/app/[locale]/timeline/page.tsx` 초기 `?status=WISHLIST` 필터 적용)
 3. **본 서비스 판본 확인·저장 초안 (`wishlistDraftUrl`)** — 확인 불가·권한 부족·만료·쓰기 중단 시 제공:
-   - 현행 [`apps/web/app/[locale]/page.tsx`](../../apps/web/app/[locale]/page.tsx)는 `capture_title`·`capture_type`을 검색어로만 사용하므로, 제목만 넘기면 동명 영화(출시 연도 상이)나 같은 제목의 다른 도서 판본(저자·출판사·ISBN 상이)을 구분할 수 없다.
+   - 현행 [`apps/web/app/[locale]/page.tsx`](../../apps/web/app/[locale]/page.tsx)는 `capture_title`을 검색어로, `capture_type`을 영상·책 구분에 사용하므로, 제목만 넘기면 동명 영화(출시 연도 상이)나 같은 제목의 다른 도서 판본(저자·출판사·ISBN 상이)을 구분할 수 없다.
    - 따라서 초안 링크와 Web 기록창 초안은 다음 **동명 판본 구분 규칙(`첫 검색 결과 자동 확정 금지`)**을 따른다:
      - **이미 내부 `titleId`가 있는 판본**: `/?quick=1&title_id={titleId}&quick_status=WISHLIST&utm_source=mcp_widget&utm_medium=ai_connector&utm_campaign=ai_wishlist_draft`로 해당 `titleId` 판본을 초안에 불러온다.
      - **아직 내부 `titleId`가 없는 미등록 판본**: 비민감 공개 카탈로그 식별자인 `capture_provider={TMDB|KAKAO|GOOGLE_BOOKS}`와 `capture_provider_id={providerId}`(도서 ISBN이 확인된 경우 `capture_isbn13` 보조 가능)를 `capture_title`·`capture_type`·`quick_status=WISHLIST`와 함께 전달한다. Web은 해당 공식 공급자 판본을 다시 조회해 **정확히 한 판본으로 일치 확인될 때만** 그 판본(포스터·연도·저자·출판사 표시)을 초안으로 미리 고르고, **판본을 하나로 확정할 수 없거나 공급자 식별자가 없으면 검색 후보 목록을 펼쳐 사용자가 직접 판본을 고르게 한다(첫 번째 검색 결과로 자동 확정하지 않는다)**.
@@ -158,7 +158,7 @@
 
 - **대안 1 (모델이 `timeline.add_wishlist`를 직접 호출하게 두거나 검색 시 받은 토큰만으로 사용자 클릭을 간주)**: 자동 허용 환경에서 후보 조회 직후 모델이 사용자 클릭 없이 저장할 수 있다 → **기각하고 지원 환경에서는 쓰기 도구를 위젯 전용 호출로 한정하며 미확인 환경은 `ottline` 초안으로 연결**.
 - **대안 2 (`wishlistDraftUrl`에서 제목 검색어 첫 결과를 자동 선택)**: 동명 영화·다른 도서 판본이 오등록될 수 있다 → **기각하고 공식 판본 재확인 또는 사용자 직접 선택을 강제**.
-- **대안 3 (기존 읽기 심사 계정 `Demo-Main`에 시험용 `WISHLIST`를 함께 추가)**: [`LogService.java`](../../apps/api/src/main/java/com/watchlog/api/service/LogService.java) · [`WatchLogRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogRepository.java)의 상태 미지정 조회가 모든 활성 기록을 수정일 역순으로 반환하므로 최근 수정순 첫 작품(`아몬드`)과 매체별 4건 기준이 깨진다 → **기각하고 읽기 심사 계정과 쓰기 시험 합성 계정을 완전 분리**.
+- **대안 3 (기존 읽기 심사 계정 `Demo-Main`에 시험용 `WISHLIST`를 함께 추가)**: [`LogService.java`](../../apps/api/src/main/java/com/watchlog/api/service/LogService.java) · [`WatchLogRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogRepository.java)에서 상태를 지정하지 않으면 새로 담은 작품도 조회 대상에 포함된다. 따라서 `sort="history"`의 첫 작품(`아몬드`)과 매체별 4건 기준이 달라질 수 있다 → **기각하고 읽기 심사 계정과 쓰기 시험 합성 계정을 완전 분리**.
 
 ---
 
@@ -181,7 +181,7 @@
   1. **1단계 — API 선배포 (쓰기 스위치 기본 `false`)**: API를 먼저 배포해 기존 `1.1.0`(`/chatgpt/mcp`) 및 Claude(`#242`, `/mcp`) 읽기와 토큰 갱신이 그대로 유지되고 쓰기 스위치 기본 `false`에서 저장이 차단됨을 확인한다.
   2. **2단계 — 동일 SHA Web 배포 및 기존 주소 대조**: 같은 `main` SHA로 Web 배포 후 `/mcp`와 `/chatgpt/mcp`가 여전히 읽기 전용 도구 1개와 `timeline.read`만 노출함을 대조한다.
   3. **3단계 — 읽기 심사 계정(`Demo-Main`) 무접촉 보존 및 별도 합성 계정 쓰기 검증**:
-     - 상태 미지정 AI 조회([`LogService.java`](../../apps/api/src/main/java/com/watchlog/api/service/LogService.java) · [`WatchLogRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogRepository.java))는 활성 기록 전체를 수정일 역순으로 반환하므로, 기존 읽기 심사 계정(`Demo-Main`)에 `WISHLIST`를 추가하면 최근 수정순 첫 작품(`아몬드`)과 매체별 4건 기준이 달라진다.
+     - 상태 미지정 AI 조회([`LogService.java`](../../apps/api/src/main/java/com/watchlog/api/service/LogService.java) · [`WatchLogRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/WatchLogRepository.java))에는 새로 담은 작품도 포함된다. `sort="history"`는 수정일 역순이므로 기존 읽기 심사 계정(`Demo-Main`)에 `WISHLIST`를 추가하면 최근 수정순 첫 작품(`아몬드`)과 매체별 4건 기준이 달라질 수 있다.
      - 따라서 **내부 검증과 외부 심사(`Reviewer sign-in`) 모두 신규 담기 시험은 별도 합성 계정으로 완전히 분리**한다.
      - **기존 읽기 심사 계정(`Demo-Main`)**은 쓰기 시험에 절대 사용하지 않으며, 신규 담기 없이 기존 12건의 값·수정일·이력 수, 최근 수정순 첫 작품(`아몬드`), 매체별 각 4건, 장소·상황 필터(`Inside Out 2`)만 전후 대조한다. **별도 쓰기 심사 계정이 분리되기 전에는 해당 계정에서 읽기 조회와 `ottline` 초안 열기(`저장 0건`)까지만 확인**하고 서버 저장은 실행하지 않는다(공개 자료에서는 계정·연결 코드·토큰을 제외한다).
   4. **4단계 — 별도 결정 게이트**: `1.2.0` 심사 제출과 운영 쓰기 스위치 활성화는 결합 검증 및 실기기 결과를 본부가 대조한 뒤 각각 별도로 결정하며, 공개 안내는 채널별 실제 게시 확인 후에만 전환한다.
