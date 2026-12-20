@@ -1,7 +1,8 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AndroidWatchReminderCard from "@/components/AndroidWatchReminderCard";
 import ProfilePromptCard from "@/components/ProfilePromptCard";
 import QuickLogDialog from "@/components/QuickLogDialog";
@@ -10,6 +11,7 @@ import SoftwareApplicationJsonLd from "@/components/SoftwareApplicationJsonLd";
 import EmptyHomeStories from "@/components/timeline-v2/EmptyHomeStories";
 import HomeTimelineView from "@/components/timeline-v2/HomeTimelineView";
 import WindowsQuickRecordBridge from "@/components/WindowsQuickRecordBridge";
+import { closeFirstRecordComposer } from "@/lib/ai/firstRecordScope";
 import { trackEvent } from "@/lib/analytics";
 import { api, apiWithAuth } from "@/lib/api";
 import { buildDesktopQuickRecordUrl } from "@/lib/desktop-quick-record.mjs";
@@ -71,11 +73,13 @@ function platformFromCaptureKey(
 
 export default function HomePage() {
   const locale = useLocale();
+  const router = useRouter();
   const tMetadata = useTranslations("Metadata");
   const tQuick = useTranslations("QuickLogCard");
   const [composerOpen, setComposerOpen] = useState(false);
   const [quickType, setQuickType] = useState<"video" | "book">("video");
   const [shareOpen, setShareOpen] = useState(false);
+  const savedInComposer = useRef(false);
   const [shareLog, setShareLog] = useState<WatchLog | null>(null);
   const [sharedQuery, setSharedQuery] = useState<string>("");
   const [sharedContentType, setSharedContentType] = useState<"video" | "book">(
@@ -128,6 +132,9 @@ export default function HomePage() {
   const handleComposerOpenChange = useCallback((open: boolean) => {
     setComposerOpen(open);
     if (!open) {
+      const returnToFirstRecord = closeFirstRecordComposer(savedInComposer.current);
+      savedInComposer.current = false;
+      if (returnToFirstRecord) router.replace(returnToFirstRecord);
       setSharedQuery("");
       setSharedPlatform("");
       setWindowsQuickRecordHref(null);
@@ -135,7 +142,7 @@ export default function HomePage() {
       setActivationTitleSelection(null);
       setHighlightedStatus(null);
     }
-  }, []);
+  }, [router]);
 
   const hideActivationCurrent = useCallback(() => {
     setActivationDismissed(true);
@@ -429,6 +436,7 @@ export default function HomePage() {
         open={composerOpen}
         onOpenChange={handleComposerOpenChange}
         onCreated={(created, options) => {
+          savedInComposer.current = true;
           if (options?.shareCard) {
             setShareLog(created);
             setShareOpen(true);

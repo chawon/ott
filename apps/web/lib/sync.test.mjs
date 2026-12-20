@@ -49,9 +49,10 @@ async function harness({
     localStorage,
     Headers,
     FormData,
+    URLSearchParams,
     Error,
     window: {
-      location: { hostname: "localhost", reload: () => events.push("reload") },
+      location: { hostname: "localhost", pathname: "/", search: "", reload: () => events.push("reload") },
       dispatchEvent: (event) => events.push(event.type),
     },
     CustomEvent,

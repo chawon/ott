@@ -1,3 +1,4 @@
+import { currentAiFirstRecordScope, isIntendedFirstRecordDevice } from "./ai/firstRecordScope";
 import { ensureAuth } from "./auth"; // Import migration-aware auth
 import {
   AUTH_RECOVERY_STORAGE_KEY,
@@ -72,6 +73,7 @@ async function request<T>(
   syncIdentity?: SyncIdentity,
 ): Promise<T> {
   const headers = buildHeaders(init, syncIdentity);
+  const aiFirstRecordScope = currentAiFirstRecordScope();
   const res = await fetch(`/api${path}`, {
     ...init,
     headers,
@@ -84,7 +86,7 @@ async function request<T>(
       headers.has("X-User-Id"),
       headers.has("X-Device-Id"),
     );
-    if (shouldResetAuth && !syncIdentity) {
+    if (shouldResetAuth && !syncIdentity && !aiFirstRecordScope && !currentAiFirstRecordScope()) {
       if (!authRevocationInProgress) {
         authRevocationInProgress = true;
         await resetLocalState();
@@ -124,6 +126,13 @@ export function apiForSync<T>(
 
 // Now delegating to migration-aware ensureAuth in auth.ts
 export async function ensureAuthIds(options?: { register?: boolean }) {
+  if (currentAiFirstRecordScope() === "composer") {
+    const userId = getUserId();
+    const deviceId = getDeviceId();
+    if (userId && deviceId && isIntendedFirstRecordDevice({ userId, deviceId })) {
+      return { userId, deviceId };
+    }
+  }
   const auth = await ensureAuth();
   if (!auth && options?.register) {
     throw new Error("Failed to ensure authentication");

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "@/i18n/routing";
+import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackPageOpenOnce } from "@/lib/analytics";
 import { syncOutbox } from "@/lib/sync";
 
@@ -37,27 +38,24 @@ export default function SyncWorker() {
   }, []);
 
   useEffect(() => {
-    if (!pathname) return;
-    void syncOutbox();
-  }, [pathname]);
-
-  useEffect(() => {
-    function handleOnline() {
-      void syncOutbox();
+    function syncInApp() {
+      const scope = currentAiFirstRecordScope();
+      if (!scope || scope === "composer") void syncOutbox();
     }
 
     function handleVisible() {
-      if (document.visibilityState === "visible") void syncOutbox();
+      if (document.visibilityState === "visible") syncInApp();
     }
 
-    window.addEventListener("online", handleOnline);
+    if (pathname) syncInApp();
+    window.addEventListener("online", syncInApp);
     document.addEventListener("visibilitychange", handleVisible);
 
     return () => {
-      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("online", syncInApp);
       document.removeEventListener("visibilitychange", handleVisible);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     if (!pathname || isAdminPath(pathname)) return;

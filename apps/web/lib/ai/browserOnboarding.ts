@@ -3,7 +3,7 @@ import {
   getDeviceId, getUserId, setDeviceId, setPairingCode, setUserId,
 } from "@/lib/localStore";
 
-import type { AuthorizationRequest, BrowserSession } from "./approvalContract";
+import { browserIdentity, type AuthorizationRequest, type BrowserSession } from "./approvalContract";
 
 const confirmedBrowserKey = "watchlog.aiConfirmedBrowser.v1";
 
@@ -17,9 +17,13 @@ export function rememberAiBrowser(identity: { userId: string; deviceId: string }
   localStorage.setItem(confirmedBrowserKey, JSON.stringify(identity));
 }
 
-export function isAiBrowserSameAccount() {
-  const identity = currentBrowserIdentity();
-  return !!identity && JSON.stringify(identity) === localStorage.getItem(confirmedBrowserKey);
+export function lastApprovedAiBrowser() {
+  const value = localStorage.getItem(confirmedBrowserKey);
+  try {
+    return value ? browserIdentity.safeParse(JSON.parse(value)).data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function ensureUnlinkedBrowser() {
@@ -35,7 +39,11 @@ export async function localOnboardingSnapshot() {
       db.logs.toArray(), db.titles.toArray(), db.history.toArray(), db.outbox.toArray(),
     ]);
     ensureUnlinkedBrowser();
-    if (logs.some((record) => record.syncStatus === "synced") || outbox.some((item) => item.userId)) {
+    if (
+      logs.some((record) => record.syncStatus === "synced") ||
+      outbox.some((item) => item.userId) ||
+      (!logs.length && outbox.length)
+    ) {
       throw new Error("browser_changed");
     }
     const savedTitles = new Map(titles.map((title) => [title.id, title]));

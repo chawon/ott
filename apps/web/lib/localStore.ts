@@ -472,6 +472,7 @@ export async function enqueueCreateLog(
     log: Record<string, unknown>;
     title?: Record<string, unknown>;
   },
+  beforeWrite?: () => void,
 ) {
   const item: OutboxItem = {
     id: safeUUID(),
@@ -521,8 +522,11 @@ export async function enqueueCreateLog(
         };
       }
     }
+    beforeWrite?.();
     await upsertLogLocal(saved);
+    beforeWrite?.();
     await db.outbox.put(item);
+    beforeWrite?.();
     return saved;
   });
 }
@@ -614,6 +618,7 @@ export async function saveLogEdit(
   change: LogEditChange,
   history: WatchLogHistory,
   feeling?: FeelingScore | null,
+  beforeWrite?: () => void,
 ) {
   const userId = getUserId();
   return db.transaction(
@@ -623,6 +628,7 @@ export async function saveLogEdit(
     db.outbox,
     db.history,
     async () => {
+      beforeWrite?.();
       const legacyOwner =
         typeof localStorage === "undefined"
           ? userId
@@ -688,6 +694,7 @@ export async function saveLogEdit(
         );
       }
       await upsertHistoryLocal([{ ...history, rating }]);
+      beforeWrite?.();
       if (getUserId() !== userId)
         throw new Error("The active account changed during save");
       return saved;

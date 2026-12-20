@@ -1,3 +1,4 @@
+import { currentAiFirstRecordScope, isIntendedFirstRecordDevice } from "./ai/firstRecordScope";
 import { trackEvent } from "./analytics";
 import {
   clearUserProfileState,
@@ -21,9 +22,15 @@ export async function ensureAuth(): Promise<AuthInfo | null> {
   const deviceId = getDeviceId();
   const pairingCode = getPairingCode();
 
+  const firstRecordScope = currentAiFirstRecordScope();
+  if (firstRecordScope && (firstRecordScope !== "composer" || !userId || !deviceId ||
+    !isIntendedFirstRecordDevice({ userId, deviceId }))) return null;
+
   if (userId && deviceId && pairingCode) {
     return { userId, deviceId, pairingCode };
   }
+
+  if (firstRecordScope) return null;
 
   // Fallback to registration (Silent migration is no longer possible via iframe)
   try {

@@ -65,8 +65,19 @@ export function renderApprovalPage(locale: ChatGptLocale, page: ApprovalPage) {
       </section>
 
       <div class="approval-options surface">
-        <section class="approval-browser" id="browser-approval" hidden>
+        <section class="approval-browser" id="browser-approval" data-finish-label="${escapeHtml(browser.finishEmpty(page.clientName.trim() || browser.untitled))}" hidden>
           <p id="browser-summary" role="status"></p>
+          <div class="approval-recovery" id="browser-recovery" hidden>
+            <h2 id="recovery-heading" tabindex="-1"></h2>
+            <p id="recovery-label" hidden>${browser.emptyReadyCodeLabel}</p>
+            <code class="approval-recovery-code" id="recovery-code" data-clarity-mask="true"></code>
+            <p>${browser.emptyReadyHelp}</p>
+            <div class="approval-recovery-actions">
+              <button class="button" type="button" id="copy-recovery-code">${browser.copyCode}</button>
+              <button class="button" type="button" id="save-recovery-card">${browser.saveRecoveryCard}</button>
+            </div>
+            <p id="recovery-status" role="status" hidden></p>
+          </div>
           <button class="button" type="button" id="connect-browser" hidden></button>
           <p class="approval-error" id="browser-error" role="alert" tabindex="-1" hidden></p>
         </section>
