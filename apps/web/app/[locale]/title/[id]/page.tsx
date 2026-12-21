@@ -718,14 +718,12 @@ function TitlePageContent() {
       setRatingDraft(undefined);
       await syncOutbox();
       setEditOpen(false);
-    } catch (error) {
+    } catch {
       setUpdateError(
-        error instanceof Error
-          ? error.message
-          : copy(
-              "수정 내용을 보관하지 못했어요. 다시 시도해 주세요.",
-              "Your changes could not be kept. Please try again.",
-            ),
+        copy(
+          "수정 내용을 보관하지 못했어요. 다시 시도해 주세요.",
+          "Your changes could not be kept. Please try again.",
+        ),
       );
     } finally {
       setSaving(false);

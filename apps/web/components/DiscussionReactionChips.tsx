@@ -244,9 +244,9 @@ export default function DiscussionReactionChips({
           result === "created" ? t("savedMessage") : t("alreadyLoggedMessage"),
         showLink: true,
       });
-    } catch (error) {
+    } catch {
       setMessage({
-        text: error instanceof Error ? error.message : t("errorMessage"),
+        text: t("errorMessage"),
         showLink: false,
       });
     } finally {
