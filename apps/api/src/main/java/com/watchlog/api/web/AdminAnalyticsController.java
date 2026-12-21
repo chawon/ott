@@ -54,9 +54,10 @@ public class AdminAnalyticsController {
     @GetMapping("/calendar")
     public AdminCalendarAnalyticsDto calendar(
             @RequestHeader(value = "X-Admin-Token", required = false) String token,
-            @RequestParam(value = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end
+            @RequestParam(value = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
+            @RequestParam(value = "platform", required = false) String platform
     ) {
-        return analyticsService.adminCalendarAnalytics(token, end);
+        return analyticsService.adminCalendarAnalytics(token, end, platform);
     }
 
     @GetMapping("/events")

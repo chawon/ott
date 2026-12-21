@@ -24,18 +24,18 @@ public class AnalyticsMetricsQuery {
     static final String EXCLUDED_ADMIN_ACTOR = "u:" + EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private static final String RESOLVED_EVENTS_CTE = """
-            with client_identity as (
+    private static final String RESOLVED_EVENTS_CTES = """
+            client_identity as (
                 select
                     client_id,
                     case
                         when count(distinct user_id) = 1 then min(user_id::text)
                         else null
                     end as mapped_user_id
-                from analytics_events
+                from %1$s
                 where client_id is not null
                   and user_id is not null
-                  and event_name not like 'curated_%'
+                  and event_name not like 'curated_%%'
                   and occurred_at < ?
                 group by client_id
             ),
@@ -49,11 +49,11 @@ public class AnalyticsMetricsQuery {
                         when nullif(btrim(e.session_id), '') is not null then 's:' || btrim(e.session_id)
                         else null
                     end as actor_key
-                from analytics_events e
+                from %1$s e
                 left join client_identity ci on ci.client_id = e.client_id
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
-                  and e.event_name not like 'curated_%'
+                  and e.event_name not like 'curated_%%'
             ),
             base as (
                 select
@@ -67,6 +67,8 @@ public class AnalyticsMetricsQuery {
                 where actor_key is distinct from ?
             )
             """;
+
+    private static final String RESOLVED_EVENTS_CTE = "with " + RESOLVED_EVENTS_CTES.formatted("analytics_events");
 
     private static final String ACTIVITY_AND_REACH_SELECT = """
             select
@@ -86,9 +88,27 @@ public class AnalyticsMetricsQuery {
             from base
             """;
 
+    // Web retains its historical identity evidence. A native report links anonymous
+    // actors using calendar events from its own platform, with legacy operator evidence.
+    private static final String CALENDAR_RESOLVED_EVENTS_CTE = """
+            with calendar_audience as (select cast(? as text) as native_platform),
+            calendar_evidence as not materialized (
+                select * from analytics_events
+                where platform in ('web', 'pwa', 'twa')
+                   or not (starts_with(event_name, 'calendar_') or starts_with(event_name, 'recall_'))
+                   or (platform = (select native_platform from calendar_audience)
+                       and properties->>'test' is distinct from 'true')
+            ), calendar_actor_events as not materialized (
+                select * from calendar_evidence
+                where (select native_platform from calendar_audience) is null
+                   or (platform = (select native_platform from calendar_audience)
+                       and (starts_with(event_name, 'calendar_') or starts_with(event_name, 'recall_')))
+            ),
+            """ + RESOLVED_EVENTS_CTES.formatted("calendar_actor_events");
+
     private static final String CALENDAR_SELECT = """
             , operator_clients as (
-                select distinct client_id from analytics_events
+                select distinct client_id from calendar_evidence
                 where user_id = cast(? as uuid) and client_id is not null and occurred_at < ?
             ), calendar_events as (
                 select e.actor_key, e.event_name, e.occurred_at,
@@ -98,7 +118,9 @@ public class AnalyticsMetricsQuery {
                        e.properties->>'complete' as complete
                 from base e
                 left join operator_clients operator on operator.client_id = e.client_id
-                where e.actor_key is not null and e.platform in ('web', 'pwa', 'twa')
+                where e.actor_key is not null
+                  and coalesce(e.platform = (select native_platform from calendar_audience),
+                               e.platform in ('web', 'pwa', 'twa'))
                   and (e.user_id is not null or operator.client_id is null)
                   and e.properties->>'test' is distinct from 'true'
                   and e.event_name in ('calendar_entry_impression', 'calendar_open', 'calendar_month_change',
@@ -171,13 +193,17 @@ public class AnalyticsMetricsQuery {
     }
 
     public AdminCalendarAnalyticsDto summarizeCalendar(OffsetDateTime from, OffsetDateTime to) {
+        return summarizeCalendar(from, to, null);
+    }
+
+    public AdminCalendarAnalyticsDto summarizeCalendar(OffsetDateTime from, OffsetDateTime to, String platform) {
         validateRange(from, to);
-        return jdbcTemplate.queryForObject(RESOLVED_EVENTS_CTE + CALENDAR_SELECT,
+        return jdbcTemplate.queryForObject(CALENDAR_RESOLVED_EVENTS_CTE + CALENDAR_SELECT,
                 (row, number) -> new AdminCalendarAnalyticsDto(from, to,
                         row.getLong("entry_actors"), row.getLong("open_actors"), row.getLong("month_actors"),
                         row.getLong("day_actors"), row.getLong("eligible_actors"), row.getLong("ineligible_actors"),
                         row.getLong("unknown_actors"), row.getLong("impression_actors"), row.getLong("detail_actors")),
-                to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, to);
+                platform, to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, to);
     }
 
     public List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to) {

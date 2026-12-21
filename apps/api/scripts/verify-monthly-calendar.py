@@ -285,12 +285,15 @@ end = instant(before["to"])
 fixture_time = end - timedelta(hours=1)
 
 
-def event(account, name, properties, *, event_id=None, at=fixture_time, client=None, expect=200):
+def event(account, name, properties, *, event_id=None, at=fixture_time, client=None, expect=200,
+          platform="web", client_platform=None, session_id=None):
     body = {
-        "eventId": event_id or str(uuid4()), "eventName": name, "platform": "web",
-        "sessionId": str(uuid4()), "occurredAt": at.isoformat(), "properties": properties,
+        "eventId": event_id or str(uuid4()), "eventName": name, "platform": platform,
+        "sessionId": session_id or str(uuid4()), "occurredAt": at.isoformat(), "properties": properties,
     }
     headers = {"X-Client-Id": client} if client else {}
+    if client_platform:
+        headers["X-Client-Platform"] = client_platform
     return request(EVENTS, method="POST", auth=account, extra=headers, body=body, expect=expect)[1]
 
 
@@ -335,6 +338,126 @@ for key, expected in {
 }.items():
     assert after[key] - before[key] == expected, (key, expected, after[key] - before[key])
 print("PASS private property removal, offline event replay, 28 completed KST days and an eligible denominator including unseen cards")
+
+
+def calendar_report(platform=None):
+    params = {"end": end.date().isoformat()}
+    if platform is not None:
+        params["platform"] = platform
+    return request(ADMIN + "/calendar?" + urlencode(params), extra=admin_header)[1]
+
+
+def assert_calendar_delta(before, after, **counts):
+    assert (before["from"], before["to"]) == (after["from"], after["to"])
+    for name, count in counts.items():
+        assert after[name] - before[name] == count, (name, after[name] - before[name], count)
+
+
+native_cases = {
+    "android_native": ("twa", "eligible"),
+    "ios_native": ("ios_native", "unknown"),
+    "macos_native": ("ios_native", "ineligible"),
+    "windows_native": ("pwa", "eligible"),
+}
+for native, (legacy, _) in native_cases.items():
+    old_app = request(EVENTS, method="POST", extra={"X-Client-Platform": native}, body={
+        "eventName": "app_open", "platform": legacy,
+    })[1]
+    assert old_app["accepted"] and old_app["eventId"] and old_app["occurredAt"]
+    if native != "ios_native":
+        request(EVENTS, method="POST", body={"eventName": "app_open", "platform": native}, expect=400)
+print("PASS existing Android, iPhone, Mac and Windows general analytics payloads")
+
+shared_account = register()
+shared_client = str(uuid4())
+evaluation(None, "eligible", client=shared_client)
+evaluation(shared_account, "eligible")
+web_control = calendar_report()
+assert_calendar_delta(after, web_control, recallEligibleActors=2)
+
+shared_evaluation = str(uuid4())
+native_scope = {"evaluationId": shared_evaluation, "policyVersion": "v1"}
+forbidden = {**private, "clientId": shared_client, "month": "2025-11", "place": "private place",
+             "occasion": "private context", "url": "https://example.invalid/private"}
+navigate = ("calendar_entry_impression", "calendar_open", "calendar_month_change", "calendar_day_select")
+for platform, (_, state) in native_cases.items():
+    native_before = calendar_report(platform)
+    transport = {"platform": platform, "client_platform": platform}
+    for name in navigate:
+        assert event(shared_account, name, forbidden, **transport)["accepted"]
+
+    retry = {"event_id": str(uuid4()), "session_id": str(uuid4()), "at": instant(native_before["from"])}
+    sent = evaluation(shared_account, state, shared_evaluation, client=shared_client, properties=forbidden,
+                      **retry, **transport)
+    replayed = evaluation(shared_account, state, shared_evaluation, client=shared_client, properties=forbidden,
+                          **retry, **transport)
+    assert sent["eventId"] == replayed["eventId"] == retry["event_id"]
+    assert instant(sent["occurredAt"]) == instant(replayed["occurredAt"]) == retry["at"]
+    assert sent["accepted"] and not replayed["accepted"]
+    assert evaluation(shared_account, state, shared_evaluation, **transport)["accepted"]
+    for name in ("recall_impression", "recall_detail_open"):
+        assert event(shared_account, name, {**native_scope, **forbidden}, **transport)["accepted"]
+    evaluation(register(), "eligible", properties={"test": True}, **transport)
+    evaluation(register(), "eligible", at=end, **transport)
+    assert_calendar_delta(native_before, calendar_report(platform),
+                          calendarEntryActors=1, calendarOpenActors=1, calendarMonthChangeActors=1, calendarDaySelectActors=1,
+                          recallEligibleActors=int(state == "eligible"), recallIneligibleActors=int(state == "ineligible"),
+                          recallUnknownActors=int(state == "unknown"), recallImpressionActors=int(state == "eligible"),
+                          recallDetailOpenActors=int(state == "eligible"))
+
+    events_url = ADMIN + "/events?" + urlencode({"platform": platform, "eventName": "recall_eligibility"})
+    raw = request(events_url, extra=admin_header)[1]
+    stored = [json.loads(row["properties"]) for row in raw if row["eventId"] == retry["event_id"]]
+    assert stored == [{**native_scope, "eligibility": state, "source": "unknown" if state == "unknown" else "server",
+                       "complete": state != "unknown"}]
+    raw_open = request(ADMIN + "/events?" + urlencode({"platform": platform, "eventName": "calendar_open"}),
+                       extra=admin_header)[1]
+    assert any(json.loads(row["properties"]) == {} for row in raw_open)
+    raw_detail = request(ADMIN + "/events?" + urlencode({"platform": platform, "eventName": "recall_detail_open"}),
+                         extra=admin_header)[1]
+    assert any(json.loads(row["properties"]) == native_scope for row in raw_detail)
+assert calendar_report() == web_control
+print("PASS four native reports, shared evaluation IDs stay within platform and default Web/PWA metrics remain identical")
+
+ios_before = calendar_report("ios_native")
+anonymous_client = str(uuid4())
+ios = {"platform": "ios_native"}
+assert evaluation(None, "unknown", client=anonymous_client, **ios)["accepted"]
+assert evaluation(shared_account, "unknown", **ios)["accepted"]
+assert evaluation(shared_account, "eligible", client=anonymous_client, properties={"test": True}, **ios)["accepted"]
+assert_calendar_delta(ios_before, calendar_report("ios_native"), recallUnknownActors=1)
+print("PASS anonymous native events and QA excluded from identity resolution")
+
+minimum_id = str(uuid4())
+assert request(EVENTS, method="POST", body={
+    "eventId": minimum_id, "eventName": "calendar_open", "platform": "windows_native",
+    "occurredAt": fixture_time.isoformat(),
+})[1]["accepted"]
+raw_minimum = request(ADMIN + "/events?platform=windows_native&eventName=calendar_open", extra=admin_header)[1]
+assert next(row for row in raw_minimum if row["eventId"] == minimum_id)["sessionId"] == f"anon-{minimum_id}"
+windows_before = calendar_report("windows_native")
+offline_id, offline_session = str(uuid4()), str(uuid4())
+offline_action = {"evaluationId": offline_id, "policyVersion": "v1"}
+windows = {"platform": "windows_native", "session_id": offline_session}
+assert event(None, "recall_detail_open", offline_action, **windows)["accepted"]
+assert_calendar_delta(windows_before, calendar_report("windows_native"), recallDetailOpenActors=0)
+assert evaluation(None, "eligible", offline_id, at=fixture_time - timedelta(minutes=1), **windows)["accepted"]
+assert_calendar_delta(windows_before, calendar_report("windows_native"), recallEligibleActors=1, recallDetailOpenActors=1)
+print("PASS headerless minimum request and delayed offline eligibility join in the same anonymous session")
+
+for native, (legacy, _) in native_cases.items():
+    if native != legacy:
+        assert event(None, "calendar_open", {}, platform=legacy, client_platform=native, expect=400)["error"] == "BAD_REQUEST"
+    event(None, "calendar_open", {}, platform=native,
+          client_platform="windows_native" if native != "windows_native" else "android_native", expect=400)
+event(None, "calendar_open", {}, platform="desktop", expect=400)
+event(None, "calendar_invalid", {}, platform="android_native", expect=400)
+evaluation(None, "eligible", properties={"complete": "true"}, platform="windows_native", expect=400)
+request(EVENTS, method="POST", body={"eventName": "calendar_open", "platform": "macos_native"}, expect=400)
+request(ADMIN + "/calendar?platform=pwa", extra=admin_header, expect=400)
+request(ADMIN + "/calendar?platform=windows_native", expect=404)
+assert calendar_report() == web_control
+print("PASS native platform mismatch, invalid event properties and admin access checks")
 
 request("/api/auth/account", method="DELETE", auth=moving)
 assert month(moving, expect=401)[1] == {"error": "invalid_device"}
