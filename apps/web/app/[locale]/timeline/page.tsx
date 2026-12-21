@@ -18,6 +18,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +30,12 @@ import LogCard from "@/components/LogCard";
 import QuickLogDialog from "@/components/QuickLogDialog";
 import recordingStyles from "@/components/recording.module.css";
 import ShareBottomSheet from "@/components/ShareBottomSheet";
+import {
+  CalendarViewSwitch,
+  MonthlyCalendar,
+  TimelineRecallCard,
+  type CalendarAction,
+} from "@/components/timeline-v2/MonthlyCalendar";
 import { monthKey, monthLabel } from "@/components/timeline-v2/RecordParts";
 import styles from "@/components/timeline-v2/timeline.module.css";
 import { Link as IntlLink } from "@/i18n/routing";
@@ -39,10 +46,9 @@ import { getCachedClassificationsForLogs } from "@/lib/bookshelfStore";
 import { downloadTimelineCsv } from "@/lib/export";
 import { googleBooksUrl } from "@/lib/googleBooks";
 import {
-  getDeviceId,
   getDeviceIdentity,
+  getLocalRecordScopeKey,
   getUserId,
-  isDeviceDisconnectPending,
   isLocalRecordCacheProtected,
   listLogsLocal,
   subscribeToDeviceChanges,
@@ -58,6 +64,14 @@ import {
   syncOutbox,
 } from "@/lib/sync";
 import { readMomentFilters } from "@/lib/timelineMoments";
+import { calendarSearchParams, readCalendarNavigation, type CalendarNavigation } from "@/lib/timelineCalendar";
+import { queueCalendarEvent, rememberRecallDetail } from "@/lib/timelineCalendarEvents";
+import {
+  calendarDetailHref,
+  clearCalendarReturn,
+  getCalendarReturn,
+  rememberCalendarReturn,
+} from "@/lib/timelineCalendarNavigation";
 import type {
   BookClassification,
   Occasion,
@@ -68,19 +82,24 @@ import type {
   WatchLog,
 } from "@/lib/types";
 import { useRecommendations } from "@/lib/useRecommendations";
+import {
+  useCalendarEnvironment,
+  useCalendarRefresh,
+  useMonthlyCalendar,
+  useTimelineRecall,
+} from "@/lib/useTimelineCalendar";
 import { useUserProfile } from "@/lib/useUserProfile";
 import { cn } from "@/lib/utils";
 
 export default function TimelinePage() {
   const session = useSyncExternalStore(
     subscribeToDeviceChanges,
-    () =>
-      JSON.stringify([getUserId(), getDeviceId(), isDeviceDisconnectPending()]),
+    getLocalRecordScopeKey,
     () => "[null,null,false]",
   );
   return (
     <Suspense fallback={<TimelineLoadingSkeleton />}>
-      <TimelinePageContent key={session} />
+      <TimelinePageContent key={session} scope={session} />
     </Suspense>
   );
 }
@@ -671,7 +690,7 @@ function FutureTimelineSection({
   );
 }
 
-function TimelinePageContent() {
+function TimelinePageContent({ scope }: { scope: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [shareLog, setShareLog] = useState<WatchLog | null>(null);
   const locale = useLocale();
@@ -684,13 +703,18 @@ function TimelinePageContent() {
   const tProfile = useTranslations("Profile");
   const tBookshelf = useTranslations("Bookshelf");
   const { profile } = useUserProfile();
+  const searchParams = useSearchParams();
+  const routeSearch = searchParams.toString();
+  const [calendarSearch, setCalendarSearch] = useState<string | null>(null);
+  const calendarParams = useMemo(() => new URLSearchParams(calendarSearch ?? routeSearch), [calendarSearch, routeSearch]);
+  const calendarMode = calendarParams.get("view") === "calendar";
+  const routeMedia = calendarParams.get("media");
   const [status, setStatus] = useState<Status | "ALL">("ALL");
   const [contentType, setContentType] = useState<"ALL" | "video" | "book">(
-    "ALL",
+    () => calendarMode && (routeMedia === "book" || routeMedia === "video") ? routeMedia : "ALL",
   );
   const [origin, setOrigin] = useState<"ALL" | "LOG" | "COMMENT">("ALL");
   const [ott, setOtt] = useState("");
-  const searchParams = useSearchParams();
   const { place, occasion } = readMomentFilters(searchParams);
   const updateMoment = (
     field: "place" | "occasion",
@@ -733,6 +757,15 @@ function TimelinePageContent() {
 
   const [mounted, setMounted] = useState(false);
   const [futureMode, setFutureMode] = useState(false);
+  const environment = useCalendarEnvironment();
+  const calendar = calendarMode && environment ? readCalendarNavigation(calendarParams, environment.today) : null;
+  const calendarRefresh = useCalendarRefresh(mounted && !futureMode);
+  const month = useMonthlyCalendar(!futureMode && calendarMode, scope, calendar, environment, calendarRefresh.attempt);
+  const recall = useTimelineRecall(mounted && !futureMode, scope, environment, calendarRefresh.attempt);
+  const lastCalendar = useRef<CalendarNavigation | null>(null);
+  const returnKey = JSON.stringify([scope, locale, calendar]);
+  const recallEvaluation = recall.evaluation;
+  const recallRecord = recallEvaluation?.candidate?.record;
   const recommendations = useRecommendations(locale, futureMode);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const loadingMoreRef = useRef(false);
@@ -741,7 +774,75 @@ function TimelinePageContent() {
 
   useEffect(() => {
     setMounted(true);
+    function onPopState() {
+      setCalendarSearch(null);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  useEffect(() => {
+    if (calendarSearch === routeSearch) setCalendarSearch(null);
+  }, [calendarSearch, routeSearch]);
+
+  const trackCalendarEntry = useCallback(() => {
+    queueCalendarEvent({ name: "calendar_entry_impression" }, "session");
+  }, []);
+
+  const trackRecallImpression = useCallback(() => {
+    if (recallEvaluation) queueCalendarEvent({
+      name: "recall_impression",
+      properties: recallEvaluation,
+    }, recallEvaluation.evaluationId);
+  }, [recallEvaluation]);
+
+  function changeCalendar(next: CalendarNavigation | null, action?: CalendarAction) {
+    if (next) {
+      lastCalendar.current = next;
+      setContentType(next.media);
+    }
+    const params = calendarSearchParams(window.location.search, next);
+    const query = params.toString();
+    const url = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    if (url === window.location.pathname + window.location.search + window.location.hash) return;
+    setCalendarSearch(query);
+    window.history.replaceState(null, "", url);
+    if (action) queueCalendarEvent({ name: action === "month" ? "calendar_month_change" : "calendar_day_select" });
+  }
+
+  function switchView(next: boolean) {
+    if (next === calendarMode || !environment) return;
+    if (next) {
+      const previous = lastCalendar.current ?? readCalendarNavigation(new URLSearchParams(), environment.today);
+      changeCalendar({ ...previous, media: contentType });
+      trackCalendarEntry();
+      queueCalendarEvent({ name: "calendar_open" });
+    } else {
+      lastCalendar.current = calendar;
+      changeCalendar(null);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (!environment || futureMode || (calendarMode && !calendar)) return;
+    const position = getCalendarReturn(returnKey);
+    if (!position) return;
+    const link = document.getElementById(position.focusId);
+    if (calendarMode ? month.state === "loading" : !link && loading && !recallRecord) return;
+    const selected = calendar?.day ? document.querySelector<HTMLButtonElement>(
+      `[data-calendar-day="${calendar.day}"]`,
+    ) : null;
+    const fallback = document.querySelector<HTMLButtonElement>("[data-calendar-view-switch] [aria-pressed=true]");
+    const frame = requestAnimationFrame(() => {
+      clearCalendarReturn();
+      const top = link?.isConnected && position.offset !== null
+        ? window.scrollY + link.getBoundingClientRect().top - position.offset
+        : position.scrollY;
+      window.scrollTo({ top, behavior: "instant" });
+      (link || selected || fallback)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [calendar?.day, calendarMode, environment, futureMode, loading, month.state, recallRecord, returnKey]);
 
   const retryRecords = useCallback(() => {
     if (disconnecting) void syncOutbox().catch(() => {});
@@ -801,7 +902,7 @@ function TimelinePageContent() {
   );
 
   useEffect(() => {
-    if (disconnecting) return;
+    if (disconnecting || calendarMode) return;
     const controller = new AbortController();
     const generation = ++filterGenerationRef.current;
     const current = () =>
@@ -860,7 +961,7 @@ function TimelinePageContent() {
       filterGenerationRef.current++;
       clearTimeout(timer);
     };
-  }, [disconnecting, loadLocalPage, readAttempt, serverPagePath]);
+  }, [calendarMode, disconnecting, loadLocalPage, readAttempt, serverPagePath]);
 
   useEffect(() => {
     if (!isKdcBookshelfLocale(locale)) {
@@ -887,7 +988,7 @@ function TimelinePageContent() {
 
   useEffect(() => {
     function handleSync() {
-      if (disconnecting || loadingMoreRef.current) return;
+      if (calendarMode || disconnecting || loadingMoreRef.current) return;
       const generation = filterGenerationRef.current;
       void loadLocalPage(visibleLimit)
         .then((page) => {
@@ -900,7 +1001,7 @@ function TimelinePageContent() {
     }
     window.addEventListener("sync:updated", handleSync);
     return () => window.removeEventListener("sync:updated", handleSync);
-  }, [disconnecting, loadLocalPage, visibleLimit]);
+  }, [calendarMode, disconnecting, loadLocalPage, visibleLimit]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMoreRef.current) return;
@@ -999,12 +1100,12 @@ function TimelinePageContent() {
 
   const headerSubtitle = useMemo(() => {
     if (futureMode) return null;
-    if (loading && !recovery) return tTimeline("loading");
+    if (!calendarMode && loading && !recovery) return tTimeline("loading");
     if (personaLabel) {
       return tTimeline("subtitlePersonalized", { persona: personaLabel });
     }
     return tTimeline("subtitleModern");
-  }, [futureMode, loading, recovery, personaLabel, tTimeline]);
+  }, [calendarMode, futureMode, loading, recovery, personaLabel, tTimeline]);
 
   function exportFileName() {
     const now = new Date();
@@ -1092,7 +1193,7 @@ function TimelinePageContent() {
               {futureButtonLabel}
             </button>
           ) : null}
-          {!futureMode ? (
+          {!futureMode && !calendarMode ? (
             <button
               type="button"
               onClick={exportTimelineCsv}
@@ -1106,7 +1207,7 @@ function TimelinePageContent() {
             >
               <Download size={18} aria-hidden="true" />
             </button>
-          ) : (
+          ) : futureMode ? (
             <button
               type="button"
               onClick={() => setFutureMode(false)}
@@ -1114,7 +1215,7 @@ function TimelinePageContent() {
             >
               {tTimeline("backButton")}
             </button>
-          )}
+          ) : null}
         </div>
       </header>
       {exportStatus ? (
@@ -1149,129 +1250,169 @@ function TimelinePageContent() {
               </IntlLink>
             ) : null}
           </nav>
-          <FiltersBar
-            status={status}
-            setStatus={setStatus}
-            origin={origin}
-            setOrigin={setOrigin}
-            ott={ott}
-            setOtt={setOtt}
-            query={query}
-            setQuery={setQuery}
-            contentType={contentType}
-            setContentType={setContentType}
-            place={place}
-            setPlace={setPlace}
-            occasion={occasion}
-            setOccasion={setOccasion}
-          />
-          {loading && logs.length === 0 && !recovery ? (
-            <div>
-              <output className="sr-only">{tTimeline("loading")}</output>
-              <TimelineLoadingSkeleton />
-            </div>
-          ) : null}
-          {recovery ? (
-            <div className={styles.recordRecovery} role="status">
-              <p>
-                {tTimeline(
-                  typeof navigator !== "undefined" && !navigator.onLine
-                    ? "loadOffline"
-                    : "loadError",
-                )}
-              </p>
-              <button
-                type="button"
-                className={styles.quietLink}
-                onClick={retryRecords}
-              >
-                {tTimeline("retryLoadMore")}
-              </button>
-            </div>
-          ) : null}
-          {!loading && logs.length === 0 && !recovery ? (
-            <div className={styles.emptyTimeline}>
-              <p>{tTimeline("emptyModern")}</p>
-              <IntlLink href="/?quick=1" className={styles.quietLink}>
-                {locale === "ko" ? "새로운 기록 남기기" : "Leave a new record"}
-                <ArrowRight size={17} aria-hidden="true" />
-              </IntlLink>
-            </div>
-          ) : null}
-          <div className={styles.timelineList}>
-            {monthGroups.map((group) => (
-              <section
-                key={group.key}
-                aria-label={monthLabel(group.key, locale)}
-              >
-                <h2 className={styles.timelineMonth}>
-                  {monthLabel(group.key, locale)}
-                  <span>
-                    {locale === "ko"
-                      ? "최근 기록·수정한 날 기준"
-                      : "By last recorded or updated"}
-                  </span>
-                </h2>
-                {group.items.map((log) => (
-                  <LogCard
-                    key={log.id}
-                    log={log}
-                    bookClassification={
-                      log.title.type === "book"
-                        ? bookClassifications.get(
-                            normalizeBookIsbn13(log.title) ?? "",
-                          )
-                        : null
-                    }
-                    onShareCard={() => {
-                      setShareLog(log);
-                      setShareOpen(true);
-                    }}
-                  />
-                ))}
-              </section>
-            ))}
+          <div className={styles.calendarShelf}>
+            {environment ? (
+              <CalendarViewSwitch calendar={calendarMode} onChange={switchView} onVisible={trackCalendarEntry} />
+            ) : null}
+            {calendarMode ? (
+              calendar && environment ? (
+                <MonthlyCalendar
+                  navigation={calendar}
+                  today={environment.today}
+                  records={month.records}
+                  state={month.state}
+                  asOf={month.asOf}
+                  onChange={changeCalendar}
+                  onRetry={calendarRefresh.retry}
+                  recordHref={(record) => calendarDetailHref(record, calendar, "calendar")}
+                  onOpenRecord={(record) => rememberCalendarReturn(returnKey, `calendar-record-${record.id}`)}
+                />
+              ) : <TimelineLoadingSkeleton />
+            ) : null}
+            {recallRecord && recallEvaluation ? (
+              <TimelineRecallCard
+                log={recallRecord}
+                href={calendarDetailHref(recallRecord, calendar, "recall")}
+                onVisible={trackRecallImpression}
+                onOpen={() => {
+                  trackRecallImpression();
+                  rememberCalendarReturn(returnKey, `calendar-recall-${recallRecord.id}`);
+                  rememberRecallDetail(recallRecord.id, recallEvaluation);
+                }}
+                onDismiss={() => {
+                  recall.dismiss();
+                  document.querySelector<HTMLButtonElement>("[data-calendar-view-switch] [aria-pressed=true]")?.focus();
+                }}
+              />
+            ) : null}
           </div>
-          {logs.length > 0 &&
-          (hasMore ||
-            loadingMore ||
-            loadMoreError ||
-            visibleLimit > TIMELINE_PAGE_SIZE) ? (
-            <div
-              ref={loadMoreSentinelRef}
-              className="flex min-h-20 flex-col items-center justify-center gap-2 py-3"
-              aria-live="polite"
-            >
-              {loadMoreError ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {tTimeline("loadMoreError")}
+          {!calendarMode ? (
+            <>
+              <FiltersBar
+                status={status}
+                setStatus={setStatus}
+                origin={origin}
+                setOrigin={setOrigin}
+                ott={ott}
+                setOtt={setOtt}
+                query={query}
+                setQuery={setQuery}
+                contentType={contentType}
+                setContentType={setContentType}
+                place={place}
+                setPlace={setPlace}
+                occasion={occasion}
+                setOccasion={setOccasion}
+              />
+              {loading && logs.length === 0 && !recovery ? (
+                <div>
+                  <output className="sr-only">{tTimeline("loading")}</output>
+                  <TimelineLoadingSkeleton />
+                </div>
+              ) : null}
+              {recovery ? (
+                <div className={styles.recordRecovery} role="status">
+                  <p>
+                    {tTimeline(
+                      typeof navigator !== "undefined" && !navigator.onLine
+                        ? "loadOffline"
+                        : "loadError",
+                    )}
                   </p>
                   <button
                     type="button"
-                    onClick={() => void loadMore()}
-                    className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 dark:text-foreground"
+                    className={styles.quietLink}
+                    onClick={retryRecords}
                   >
                     {tTimeline("retryLoadMore")}
                   </button>
-                </>
-              ) : hasMore || loadingMore ? (
-                <button
-                  type="button"
-                  onClick={() => void loadMore()}
-                  disabled={loadingMore}
-                  className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 disabled:border-border disabled:bg-[#ECEBE9] disabled:text-muted-foreground dark:text-foreground"
+                </div>
+              ) : null}
+              {!loading && logs.length === 0 && !recovery ? (
+                <div className={styles.emptyTimeline}>
+                  <p>{tTimeline("emptyModern")}</p>
+                  <IntlLink href="/?quick=1" className={styles.quietLink}>
+                    {locale === "ko" ? "새로운 기록 남기기" : "Leave a new record"}
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </IntlLink>
+                </div>
+              ) : null}
+              <div className={styles.timelineList}>
+                {monthGroups.map((group) => (
+                  <section
+                    key={group.key}
+                    aria-label={monthLabel(group.key, locale)}
+                  >
+                    <h2 className={styles.timelineMonth}>
+                      {monthLabel(group.key, locale)}
+                      <span>
+                        {locale === "ko"
+                          ? "최근 기록·수정한 날 기준"
+                          : "By last recorded or updated"}
+                      </span>
+                    </h2>
+                    {group.items.map((log) => (
+                      <LogCard
+                        key={log.id}
+                        log={log}
+                        bookClassification={
+                          log.title.type === "book"
+                            ? bookClassifications.get(
+                                normalizeBookIsbn13(log.title) ?? "",
+                              )
+                            : null
+                        }
+                        onShareCard={() => {
+                          setShareLog(log);
+                          setShareOpen(true);
+                        }}
+                      />
+                    ))}
+                  </section>
+                ))}
+              </div>
+              {logs.length > 0 &&
+              (hasMore ||
+                loadingMore ||
+                loadMoreError ||
+                visibleLimit > TIMELINE_PAGE_SIZE) ? (
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="flex min-h-20 flex-col items-center justify-center gap-2 py-3"
+                  aria-live="polite"
                 >
-                  {loadingMore
-                    ? tTimeline("loadingMore")
-                    : tTimeline("loadMore")}
-                </button>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {tTimeline("allLoaded")}
-                </p>
-              )}
-            </div>
+                  {loadMoreError ? (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        {tTimeline("loadMoreError")}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void loadMore()}
+                        className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 dark:text-foreground"
+                      >
+                        {tTimeline("retryLoadMore")}
+                      </button>
+                    </>
+                  ) : hasMore || loadingMore ? (
+                    <button
+                      type="button"
+                      onClick={() => void loadMore()}
+                      disabled={loadingMore}
+                      className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 disabled:border-border disabled:bg-[#ECEBE9] disabled:text-muted-foreground dark:text-foreground"
+                    >
+                      {loadingMore
+                        ? tTimeline("loadingMore")
+                        : tTimeline("loadMore")}
+                    </button>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {tTimeline("allLoaded")}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </>
           ) : null}
         </>
       )}
