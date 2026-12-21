@@ -227,7 +227,11 @@ async function retryWithoutAssumingEmpty(locale, destination) {
     const recovery = page
       .getByRole("status")
       .filter({
-        hasText: ko ? "기록을 불러오지 못했어요" : "Couldn’t load your records",
+        hasText: ko
+          ? "기록을 불러오지 못했어요"
+          : destination === "timeline"
+            ? "Could not load records from the server."
+            : "Couldn’t load your records",
       });
     await recovery.waitFor();
     const empty = expectedEmpty(page, locale, destination);
