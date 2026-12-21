@@ -282,7 +282,7 @@ class AnalyticsMetricsQueryTest {
     }
 
     @Test
-    void nativeCalendarUsesLegacyOperatorEvidenceWithoutChangingWebIdentity() {
+    void nativeCalendarUsesOperatorEvidenceAcrossPlatformsWithoutChangingWebIdentity() {
         OffsetDateTime from = kstDayStart();
         UUID operator = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
         UUID other = UUID.randomUUID();
@@ -303,6 +303,8 @@ class AnalyticsMetricsQueryTest {
 
         insertEvent("recall_eligibility", operator, newlyLinkedClient, "operator", from.plusHours(3), "android_native", eligible);
         insertEvent("app_open", operator, legacyOperatorClient, "operator", from.minusHours(1), "ios_native", "{}");
+        insertEvent("recall_eligibility", null, newlyLinkedClient, "anonymous", from.plusHours(4), "macos_native", eligible);
+        insertEvent("recall_detail_open", null, newlyLinkedClient, "anonymous", from.plusHours(5), "macos_native", detail);
         insertEvent("recall_eligibility", null, legacyOperatorClient, "anonymous", from.plusHours(4), "macos_native", eligible);
         insertEvent("recall_detail_open", null, legacyOperatorClient, "anonymous", from.plusHours(5), "macos_native", detail);
         insertEvent("recall_eligibility", other, legacyOperatorClient, "known", from.plusHours(6), "macos_native", eligible);

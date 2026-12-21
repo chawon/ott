@@ -88,15 +88,15 @@ public class AnalyticsMetricsQuery {
             from base
             """;
 
-    // Web retains its historical identity evidence. A native report links anonymous
-    // actors using calendar events from its own platform, with legacy operator evidence.
+    // Web retains its historical identity evidence. Native actor links stay within
+    // a platform, and operator exclusions also use known links from other platforms.
     private static final String CALENDAR_RESOLVED_EVENTS_CTE = """
             with calendar_audience as (select cast(? as text) as native_platform),
             calendar_evidence as not materialized (
                 select * from analytics_events
                 where platform in ('web', 'pwa', 'twa')
                    or not (starts_with(event_name, 'calendar_') or starts_with(event_name, 'recall_'))
-                   or (platform = (select native_platform from calendar_audience)
+                   or ((select native_platform from calendar_audience) is not null
                        and properties->>'test' is distinct from 'true')
             ), calendar_actor_events as not materialized (
                 select * from calendar_evidence
