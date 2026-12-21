@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,15 +53,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,11 +73,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.ottline.data.CalendarMonthResult
 import app.ottline.data.OttlineRepository
+import app.ottline.data.RecallUiModel
 import app.ottline.data.local.PreferencesSnapshot
 import app.ottline.domain.BookshelfBuilder
+import app.ottline.domain.CalendarLoadState
+import app.ottline.domain.CalendarMedia
 import app.ottline.domain.CsvExporter
 import app.ottline.domain.RecordDate
+import app.ottline.domain.TimelineCalendarHelper
 import app.ottline.model.BookClassification
 import app.ottline.model.LogStatus
 import app.ottline.model.Occasion
@@ -95,6 +106,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -108,6 +120,10 @@ fun TimelineScreen(
     onUpdateFilter: ((TimelineFilterState) -> TimelineFilterState) -> Unit = {},
     onOpenQuickRecord: (QuickRecordRequest) -> Unit,
     onOpenTitleDetail: (String) -> Unit,
+    onOpenCalendarTitleDetail: (String) -> Unit = onOpenTitleDetail,
+    onOpenRecallTitleDetail: (RecallUiModel, Boolean) -> Unit = { recall, _ ->
+        onOpenTitleDetail(recall.record.title.id)
+    },
     onOpenReport: () -> Unit,
     onOpenBookshelf: () -> Unit
 ) {
@@ -124,19 +140,227 @@ fun TimelineScreen(
     }
     val placeFilter = filterState.placeFilter
     val occasionFilter = filterState.occasionFilter
+    val isCalendarMode = filterState.viewMode == "CALENDAR"
+    val calendarMedia = remember(contentTypeTab) { CalendarMedia.fromFilterKey(contentTypeTab) }
+    val includeWishlist = filterState.includeWishlist
 
     var filterExpanded by rememberSaveable { mutableStateOf(false) }
     var platformFilter by rememberSaveable { mutableStateOf("") }
     var originFilter by rememberSaveable { mutableStateOf("ALL") }
 
-    // Server cursor pagination state
+    // Server cursor pagination state (list mode)
     var nextCursor by remember { mutableStateOf<String?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
     var loadMoreError by remember { mutableStateOf(false) }
 
-    // Future Timeline ("내 미래는?") state backed by account+locale-scoped RecommendationCoordinator
+    // Monthly calendar & low-pressure recall state (#345)
     val lifecycleOwner = LocalLifecycleOwner.current
     var futureMode by rememberSaveable { mutableStateOf(false) }
+    val calendarRecordRevision by repository.calendar.recordRevision.collectAsState()
+    val outboxCount by repository.outboxCountFlow.collectAsState(initial = 0)
+    var calendarRefreshNonce by remember { mutableIntStateOf(0) }
+    var calendarZone by remember { mutableStateOf(repository.calendar.currentZoneId()) }
+    var calendarToday by remember { mutableStateOf(repository.calendar.currentLocalToday()) }
+    val effectiveMonth = remember(filterState.calendarMonth, calendarToday) {
+        TimelineCalendarHelper.resolveEffectiveMonth(filterState.calendarMonth, calendarToday)
+    }
+    val validSelectedDay = remember(filterState.selectedCalendarDay, effectiveMonth) {
+        filterState.selectedCalendarDay?.takeIf {
+            TimelineCalendarHelper.isValidCalendarDay(it) && it.startsWith("$effectiveMonth-")
+        }
+    }
+
+    var calendarResult by remember {
+        mutableStateOf(
+            CalendarMonthResult(
+                state = CalendarLoadState.LOADING,
+                records = emptyList(),
+                asOf = null
+            )
+        )
+    }
+    var recallModel by remember { mutableStateOf<RecallUiModel?>(null) }
+    val viewSwitchFocusRequester = remember { FocusRequester() }
+
+    val listScrollState = rememberLazyListState(
+        initialFirstVisibleItemIndex = filterState.listScrollIndex,
+        initialFirstVisibleItemScrollOffset = filterState.listScrollOffset
+    )
+    val calendarScrollState = rememberLazyListState(
+        initialFirstVisibleItemIndex = filterState.calendarScrollIndex,
+        initialFirstVisibleItemScrollOffset = filterState.calendarScrollOffset
+    )
+    val dayPanelScrollState = rememberLazyListState(
+        initialFirstVisibleItemIndex = filterState.dayPanelScrollIndex,
+        initialFirstVisibleItemScrollOffset = filterState.dayPanelScrollOffset
+    )
+
+    LaunchedEffect(listScrollState) {
+        snapshotFlow { listScrollState.firstVisibleItemIndex to listScrollState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (idx, offset) ->
+                if (filterState.listScrollIndex != idx || filterState.listScrollOffset != offset) {
+                    onUpdateFilter { it.copy(listScrollIndex = idx, listScrollOffset = offset) }
+                }
+            }
+    }
+    LaunchedEffect(calendarScrollState) {
+        snapshotFlow { calendarScrollState.firstVisibleItemIndex to calendarScrollState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (idx, offset) ->
+                if (filterState.calendarScrollIndex != idx || filterState.calendarScrollOffset != offset) {
+                    onUpdateFilter { it.copy(calendarScrollIndex = idx, calendarScrollOffset = offset) }
+                }
+            }
+    }
+    LaunchedEffect(dayPanelScrollState) {
+        snapshotFlow { dayPanelScrollState.firstVisibleItemIndex to dayPanelScrollState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (idx, offset) ->
+                if (filterState.dayPanelScrollIndex != idx || filterState.dayPanelScrollOffset != offset) {
+                    onUpdateFilter { it.copy(dayPanelScrollIndex = idx, dayPanelScrollOffset = offset) }
+                }
+            }
+    }
+
+    // Refresh local clock/timezone and re-query calendar/recall on resume or network reconnect
+    DisposableEffect(lifecycleOwner, futureMode) {
+        if (futureMode) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    calendarZone = repository.calendar.currentZoneId()
+                    calendarToday = repository.calendar.currentLocalToday()
+                    calendarRefreshNonce++
+                    repository.calendar.scheduleFlushCalendarEvents()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
+
+    DisposableEffect(context, futureMode) {
+        if (futureMode) {
+            onDispose { }
+        } else {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            var skipInitialOnlineCallback = repository.isNetworkOnline()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (skipInitialOnlineCallback) {
+                        skipInitialOnlineCallback = false
+                    } else {
+                        calendarRefreshNonce++
+                        repository.calendar.scheduleFlushCalendarEvents()
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    skipInitialOnlineCallback = false
+                    calendarRefreshNonce++
+                }
+            }
+            val registered = runCatching {
+                cm?.registerDefaultNetworkCallback(callback)
+                cm != null
+            }.getOrDefault(false)
+            onDispose {
+                if (registered) {
+                    runCatching { cm?.unregisterNetworkCallback(callback) }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(
+        futureMode,
+        isCalendarMode,
+        effectiveMonth,
+        calendarMedia,
+        includeWishlist,
+        calendarZone,
+        prefsSnapshot.userId,
+        prefsSnapshot.deviceId,
+        prefsSnapshot.authRevokedReconnectPending,
+        calendarRecordRevision,
+        calendarRefreshNonce
+    ) {
+        if (futureMode || !isCalendarMode) return@LaunchedEffect
+        val outboxIds = runCatching {
+            repository.db.outboxDao().getAll().mapTo(HashSet()) { it.targetLogId }
+        }.getOrDefault(emptySet())
+        val (localPreview, cachedAsOf) = repository.calendar.readLocalMonthSnapshot(
+            month = effectiveMonth,
+            media = calendarMedia,
+            includeWishlist = includeWishlist,
+            allLocalLogs = allLogs,
+            outboxLogIds = outboxIds
+        )
+        if (repository.isNetworkOnline() &&
+            !prefsSnapshot.userId.isNullOrBlank() &&
+            !prefsSnapshot.deviceId.isNullOrBlank() &&
+            !prefsSnapshot.authRevokedReconnectPending
+        ) {
+            calendarResult = CalendarMonthResult(
+                state = CalendarLoadState.LOADING,
+                records = localPreview,
+                asOf = cachedAsOf
+            )
+        }
+        calendarResult = repository.calendar.loadMonth(
+            month = effectiveMonth,
+            media = calendarMedia,
+            includeWishlist = includeWishlist,
+            allLocalLogs = allLogs,
+            outboxLogIds = outboxIds
+        )
+    }
+
+    // Keep displayed local records reactive immediately on local edits/deletes without dropping load state
+    val displayedCalendarRecords = remember(
+        allLogs,
+        calendarResult,
+        effectiveMonth,
+        calendarMedia,
+        includeWishlist,
+        calendarZone
+    ) {
+        if (calendarResult.state == CalendarLoadState.COMPLETE) {
+            calendarResult.records
+        } else {
+            val localFallback = allLogs.filter { log ->
+                TimelineCalendarHelper.matchesCalendarFilter(log, calendarMedia, includeWishlist) &&
+                    RecordDate.recordDateInput(log.watchedAt, calendarZone).startsWith("$effectiveMonth-")
+            }
+            if (calendarResult.records.isEmpty()) localFallback else calendarResult.records
+        }
+    }
+
+    val calendarRecordsByDay = remember(displayedCalendarRecords, effectiveMonth, calendarZone) {
+        TimelineCalendarHelper.groupCalendarRecords(displayedCalendarRecords, effectiveMonth, calendarZone)
+    }
+    val selectedDayRecords = remember(validSelectedDay, calendarRecordsByDay) {
+        validSelectedDay?.let { calendarRecordsByDay[it].orEmpty() }.orEmpty()
+    }
+
+    LaunchedEffect(
+        futureMode,
+        calendarZone,
+        calendarToday,
+        prefsSnapshot.userId,
+        prefsSnapshot.deviceId,
+        prefsSnapshot.authRevokedReconnectPending,
+        outboxCount,
+        calendarRecordRevision,
+        calendarRefreshNonce
+    ) {
+        if (futureMode) return@LaunchedEffect
+        recallModel = repository.calendar.loadRecall(revision = calendarRecordRevision)
+    }
+
+    // Future Timeline ("내 미래는?") state backed by account+locale-scoped RecommendationCoordinator
     val futureUiState by repository.recommendations.uiState.collectAsState()
     var catalogTarget by remember { mutableStateOf<RecommendationItem?>(null) }
     var catalogCandidates by remember { mutableStateOf<List<TitleSearchItem>>(emptyList()) }
@@ -207,6 +431,7 @@ fun TimelineScreen(
     }
 
     LaunchedEffect(
+        isCalendarMode,
         prefsSnapshot.userId,
         contentTypeTab,
         statusFilter,
@@ -216,6 +441,7 @@ fun TimelineScreen(
         originFilter,
         searchQuery
     ) {
+        if (isCalendarMode) return@LaunchedEffect
         if (prefsSnapshot.userId.isNullOrBlank()) {
             nextCursor = null
             return@LaunchedEffect
@@ -329,86 +555,336 @@ fun TimelineScreen(
         }
     }
 
+    fun handleSwitchView(toCalendar: Boolean) {
+        if (toCalendar == isCalendarMode) return
+        if (toCalendar) {
+            val normalizedType = CalendarMedia.fromFilterKey(filterState.typeFilter).filterKey
+            val resolvedMonth = TimelineCalendarHelper.resolveEffectiveMonth(
+                filterState.calendarMonth,
+                calendarToday
+            )
+            onUpdateFilter {
+                it.copy(
+                    viewMode = "CALENDAR",
+                    typeFilter = normalizedType,
+                    calendarMonth = resolvedMonth
+                )
+            }
+            repository.calendar.trackCalendarOpen()
+        } else {
+            onUpdateFilter { it.copy(viewMode = "LIST") }
+        }
+    }
+
+    fun handleChangeCalendarMonth(nextMonth: String) {
+        if (nextMonth == effectiveMonth) return
+        onUpdateFilter {
+            it.copy(
+                calendarMonth = nextMonth,
+                selectedCalendarDay = null,
+                dayPanelScrollIndex = 0,
+                dayPanelScrollOffset = 0
+            )
+        }
+        repository.calendar.trackMonthChange()
+    }
+
+    fun handleSelectCalendarDay(day: String) {
+        val isNewSelection = validSelectedDay != day
+        onUpdateFilter {
+            it.copy(
+                calendarMonth = effectiveMonth,
+                selectedCalendarDay = day,
+                dayPanelScrollIndex = 0,
+                dayPanelScrollOffset = 0
+            )
+        }
+        if (isNewSelection) {
+            repository.calendar.trackDaySelect()
+        }
+    }
+
+    fun handleDismissRecall(recall: RecallUiModel) {
+        val uid = prefsSnapshot.userId ?: return
+        repository.calendar.dismissRecall(uid, recall.weekStart, recall.record.id)
+        recallModel = null
+        runCatching { viewSwitchFocusRequester.requestFocus() }
+    }
+
+    @Composable
+    fun TimelineHeaderAndTools() {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = tr("남겨둔 이야기", "THE STORIES YOU KEPT"),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.mutedInk
+            )
+            Text(
+                text = if (futureMode) {
+                    tr("미래의 타임라인", "Future timeline")
+                } else if (!prefsSnapshot.nickname.isNullOrBlank()) {
+                    tr("${prefsSnapshot.nickname}님의 타임라인", "${prefsSnapshot.nickname}'s timeline")
+                } else {
+                    tr("나의 타임라인", "My timeline")
+                },
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.ink
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .noSwipeNav()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                AssistChip(
+                    onClick = onOpenReport,
+                    shape = RoundedCornerShape(8.dp),
+                    leadingIcon = { Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(tr("내 이용 리포트", "My report")) }
+                )
+                AssistChip(
+                    onClick = onOpenBookshelf,
+                    shape = RoundedCornerShape(8.dp),
+                    leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(tr("내 서가", "Bookshelf")) }
+                )
+                if (!prefsSnapshot.userId.isNullOrBlank()) {
+                    AssistChip(
+                        onClick = {
+                            val nextFuture = !futureMode
+                            futureMode = nextFuture
+                            if (nextFuture) {
+                                repository.trackEvent("recommendation_open")
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = {
+                            Text(if (futureMode) tr("타임라인으로 돌아가기", "Back to timeline") else tr("내 미래는?", "What's my future?"))
+                        }
+                    )
+                }
+                if (filteredLogs.isNotEmpty() && !futureMode && !isCalendarMode) {
+                    val csvChooser = tr("CSV 내보내기", "Export CSV")
+                    AssistChip(
+                        onClick = {
+                            scope.launch {
+                                val csv = CsvExporter.buildCsv(filteredLogs, locale)
+                                CardExporter.shareCsvText(
+                                    context = context,
+                                    csvContent = csv,
+                                    fileName = "ottline-timeline-${RecordDate.todayInputDate()}.csv",
+                                    chooserTitle = csvChooser
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("CSV") }
+                    )
+                }
+            }
+        }
+    }
+
+    if (!futureMode && isCalendarMode && metrics.isSpread) {
+        // 700dp+ tablet / unfolded foldable two-pane calendar layout
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp)
+                .testTag("calendar_two_pane")
+        ) {
+            TimelineHeaderAndTools()
+            CalendarViewSwitch(
+                isCalendarMode = true,
+                onSelectCalendarMode = { handleSwitchView(it) },
+                onVisible = { repository.calendar.trackEntryImpression() },
+                activeFocusRequester = viewSwitchFocusRequester
+            )
+            CalendarFilterRow(
+                media = calendarMedia,
+                includeWishlist = includeWishlist,
+                onSelectMedia = { nextMedia ->
+                    onUpdateFilter { it.copy(typeFilter = nextMedia.filterKey) }
+                },
+                onToggleWishlist = { nextWishlist ->
+                    onUpdateFilter { it.copy(includeWishlist = nextWishlist) }
+                }
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                LazyColumn(
+                    state = calendarScrollState,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier
+                        .weight(1.12f)
+                        .fillMaxHeight()
+                        .testTag("calendar_left_pane")
+                ) {
+                    item(key = "calendar_month") {
+                        MonthlyCalendarCard(
+                            month = effectiveMonth,
+                            today = calendarToday,
+                            selectedDay = validSelectedDay,
+                            records = displayedCalendarRecords,
+                            loadState = calendarResult.state,
+                            asOf = calendarResult.asOf,
+                            zoneId = calendarZone,
+                            onPreviousMonth = {
+                                handleChangeCalendarMonth(
+                                    TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, -1)
+                                )
+                            },
+                            onCurrentMonth = {
+                                handleChangeCalendarMonth(calendarToday.take(7))
+                            },
+                            onNextMonth = {
+                                handleChangeCalendarMonth(
+                                    TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, 1)
+                                )
+                            },
+                            onSelectDay = { handleSelectCalendarDay(it) },
+                            onRetry = { calendarRefreshNonce++ },
+                            onLeaveRecord = { onOpenQuickRecord(QuickRecordRequest()) }
+                        )
+                    }
+                    recallModel?.let { activeRecall ->
+                        item(key = "calendar_recall_${activeRecall.evaluationId}") {
+                            TimelineRecallCard(
+                                recall = activeRecall,
+                                zoneId = calendarZone,
+                                onVisible = { repository.calendar.trackRecallImpression(it) },
+                                onOpen = { onOpenRecallTitleDetail(it, true) },
+                                onDismiss = { handleDismissRecall(it) }
+                            )
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    state = dayPanelScrollState,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier
+                        .weight(0.88f)
+                        .fillMaxHeight()
+                        .testTag("calendar_right_pane")
+                ) {
+                    item(key = "calendar_day_detail") {
+                        CalendarDayDetailPanel(
+                            selectedDay = validSelectedDay,
+                            items = selectedDayRecords,
+                            loadState = calendarResult.state,
+                            onCloseDay = {
+                                onUpdateFilter { it.copy(selectedCalendarDay = null) }
+                            },
+                            onOpenRecord = { log -> onOpenCalendarTitleDetail(log.title.id) }
+                        )
+                    }
+                }
+            }
+        }
+    } else if (!futureMode && isCalendarMode) {
+        // < 700dp compact phone / folded foldable single-column calendar layout
+        LazyColumn(
+            state = calendarScrollState,
+            contentPadding = PaddingValues(horizontal = metrics.horizontalPadding, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("calendar_single_pane")
+        ) {
+            item(key = "calendar_header") {
+                TimelineHeaderAndTools()
+            }
+            item(key = "calendar_switch") {
+                CalendarViewSwitch(
+                    isCalendarMode = true,
+                    onSelectCalendarMode = { handleSwitchView(it) },
+                    onVisible = { repository.calendar.trackEntryImpression() },
+                    activeFocusRequester = viewSwitchFocusRequester
+                )
+            }
+            item(key = "calendar_filters") {
+                CalendarFilterRow(
+                    media = calendarMedia,
+                    includeWishlist = includeWishlist,
+                    onSelectMedia = { nextMedia ->
+                        onUpdateFilter { it.copy(typeFilter = nextMedia.filterKey) }
+                    },
+                    onToggleWishlist = { nextWishlist ->
+                        onUpdateFilter { it.copy(includeWishlist = nextWishlist) }
+                    }
+                )
+            }
+            item(key = "calendar_month") {
+                MonthlyCalendarCard(
+                    month = effectiveMonth,
+                    today = calendarToday,
+                    selectedDay = validSelectedDay,
+                    records = displayedCalendarRecords,
+                    loadState = calendarResult.state,
+                    asOf = calendarResult.asOf,
+                    zoneId = calendarZone,
+                    onPreviousMonth = {
+                        handleChangeCalendarMonth(
+                            TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, -1)
+                        )
+                    },
+                    onCurrentMonth = {
+                        handleChangeCalendarMonth(calendarToday.take(7))
+                    },
+                    onNextMonth = {
+                        handleChangeCalendarMonth(
+                            TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, 1)
+                        )
+                    },
+                    onSelectDay = { handleSelectCalendarDay(it) },
+                    onRetry = { calendarRefreshNonce++ },
+                    onLeaveRecord = { onOpenQuickRecord(QuickRecordRequest()) }
+                )
+            }
+            item(key = "calendar_day_detail") {
+                CalendarDayDetailPanel(
+                    selectedDay = validSelectedDay,
+                    items = selectedDayRecords,
+                    loadState = calendarResult.state,
+                    onCloseDay = {
+                        onUpdateFilter { it.copy(selectedCalendarDay = null) }
+                    },
+                    onOpenRecord = { log -> onOpenCalendarTitleDetail(log.title.id) }
+                )
+            }
+            recallModel?.let { activeRecall ->
+                item(key = "calendar_recall_${activeRecall.evaluationId}") {
+                    TimelineRecallCard(
+                        recall = activeRecall,
+                        zoneId = calendarZone,
+                        onVisible = { repository.calendar.trackRecallImpression(it) },
+                        onOpen = { onOpenRecallTitleDetail(it, true) },
+                        onDismiss = { handleDismissRecall(it) }
+                    )
+                }
+            }
+        }
+    } else {
     LazyColumn(
+        state = listScrollState,
         contentPadding = PaddingValues(horizontal = metrics.horizontalPadding, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         // Heading & Tools
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = tr("남겨둔 이야기", "THE STORIES YOU KEPT"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.mutedInk
-                )
-                Text(
-                    text = if (futureMode) {
-                        tr("미래의 타임라인", "Future timeline")
-                    } else if (!prefsSnapshot.nickname.isNullOrBlank()) {
-                        tr("${prefsSnapshot.nickname}님의 타임라인", "${prefsSnapshot.nickname}'s timeline")
-                    } else {
-                        tr("나의 타임라인", "My timeline")
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = palette.ink
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .noSwipeNav()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    AssistChip(
-                        onClick = onOpenReport,
-                        shape = RoundedCornerShape(8.dp),
-                        leadingIcon = { Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text(tr("내 이용 리포트", "My report")) }
-                    )
-                    AssistChip(
-                        onClick = onOpenBookshelf,
-                        shape = RoundedCornerShape(8.dp),
-                        leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text(tr("내 서가", "Bookshelf")) }
-                    )
-                    if (!prefsSnapshot.userId.isNullOrBlank()) {
-                        AssistChip(
-                            onClick = {
-                                val nextFuture = !futureMode
-                                futureMode = nextFuture
-                                if (nextFuture) {
-                                    repository.trackEvent("recommendation_open")
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = {
-                                Text(if (futureMode) tr("타임라인으로 돌아가기", "Back to timeline") else tr("내 미래는?", "What's my future?"))
-                            }
-                        )
-                    }
-                    if (filteredLogs.isNotEmpty() && !futureMode) {
-                        val csvChooser = tr("CSV 내보내기", "Export CSV")
-                        AssistChip(
-                            onClick = {
-                                scope.launch {
-                                    val csv = CsvExporter.buildCsv(filteredLogs, locale)
-                                    CardExporter.shareCsvText(
-                                        context = context,
-                                        csvContent = csv,
-                                        fileName = "ottline-timeline-${RecordDate.todayInputDate()}.csv",
-                                        chooserTitle = csvChooser
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("CSV") }
-                        )
-                    }
-                }
-            }
+            TimelineHeaderAndTools()
         }
 
         if (futureMode) {
@@ -423,6 +899,25 @@ fun TimelineScreen(
                 onUndoDismiss = { repository.recommendations.undoDismiss() }
             )
         } else {
+            item(key = "list_view_switch") {
+                CalendarViewSwitch(
+                    isCalendarMode = false,
+                    onSelectCalendarMode = { handleSwitchView(it) },
+                    onVisible = { repository.calendar.trackEntryImpression() },
+                    activeFocusRequester = viewSwitchFocusRequester
+                )
+            }
+            recallModel?.let { activeRecall ->
+                item(key = "list_recall_${activeRecall.evaluationId}") {
+                    TimelineRecallCard(
+                        recall = activeRecall,
+                        zoneId = calendarZone,
+                        onVisible = { repository.calendar.trackRecallImpression(it) },
+                        onOpen = { onOpenRecallTitleDetail(it, false) },
+                        onDismiss = { handleDismissRecall(it) }
+                    )
+                }
+            }
             // Search + Content Tabs + Foldable "그날의 순간으로 찾기"
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -754,6 +1249,7 @@ fun TimelineScreen(
                 }
             }
         }
+    }
     }
 
     catalogTarget?.let { target ->

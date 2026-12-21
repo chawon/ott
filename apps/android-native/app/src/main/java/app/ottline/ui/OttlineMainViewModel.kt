@@ -69,7 +69,26 @@ data class TimelineFilterState(
     val statusFilter: String = "ALL",
     val placeFilter: Place? = null,
     val occasionFilter: Occasion? = null,
-    val shelfFilter: String = "ALL"
+    val shelfFilter: String = "ALL",
+    val viewMode: String = "LIST", // "LIST" | "CALENDAR"
+    val calendarMonth: String = "",
+    val selectedCalendarDay: String? = null,
+    val includeWishlist: Boolean = false,
+    val listScrollIndex: Int = 0,
+    val listScrollOffset: Int = 0,
+    val calendarScrollIndex: Int = 0,
+    val calendarScrollOffset: Int = 0,
+    val dayPanelScrollIndex: Int = 0,
+    val dayPanelScrollOffset: Int = 0
+)
+
+@Serializable
+data class TitleDetailNavContext(
+    val titleId: String,
+    val fromCalendar: Boolean = false,
+    val recallLogId: String? = null,
+    val recallEvaluationId: String? = null,
+    val recallUserId: String? = null
 )
 
 @Serializable
@@ -108,6 +127,9 @@ class OttlineMainViewModel(
     )
     val homeSelectedMonth: StateFlow<String> = _homeSelectedMonth.asStateFlow()
 
+    private val _titleDetailNavContext = MutableStateFlow(restoreTitleDetailNavContext())
+    val titleDetailNavContext: StateFlow<TitleDetailNavContext?> = _titleDetailNavContext.asStateFlow()
+
     private fun restoreQuickRecordDraft(): QuickRecordDraftState? {
         val raw = savedStateHandle.get<String>(KEY_QUICK_RECORD_JSON) ?: return null
         return runCatching { json.decodeFromString<QuickRecordDraftState>(raw) }.getOrNull()
@@ -123,6 +145,11 @@ class OttlineMainViewModel(
         val raw = savedStateHandle.get<String>(KEY_TOGETHER_FILTER_JSON) ?: return TogetherFilterState()
         return runCatching { json.decodeFromString<TogetherFilterState>(raw) }
             .getOrDefault(TogetherFilterState())
+    }
+
+    private fun restoreTitleDetailNavContext(): TitleDetailNavContext? {
+        val raw = savedStateHandle.get<String>(KEY_TITLE_DETAIL_CONTEXT_JSON) ?: return null
+        return runCatching { json.decodeFromString<TitleDetailNavContext>(raw) }.getOrNull()
     }
 
     fun openQuickRecord(request: QuickRecordRequest) {
@@ -252,10 +279,44 @@ class OttlineMainViewModel(
         savedStateHandle[KEY_HOME_MONTH] = monthKey
     }
 
+    fun setTitleDetailNavContext(context: TitleDetailNavContext?) {
+        _titleDetailNavContext.value = context
+        if (context == null) {
+            savedStateHandle.remove<String>(KEY_TITLE_DETAIL_CONTEXT_JSON)
+        } else {
+            savedStateHandle[KEY_TITLE_DETAIL_CONTEXT_JSON] = json.encodeToString(context)
+        }
+    }
+
+    fun consumeRecallDetailContext(
+        titleId: String,
+        loadedLogId: String,
+        currentUserId: String?
+    ): String? {
+        val current = _titleDetailNavContext.value ?: return null
+        val evalId = current.recallEvaluationId ?: return null
+        val expectedLogId = current.recallLogId ?: return null
+        if (current.titleId != titleId ||
+            expectedLogId != loadedLogId ||
+            current.recallUserId != currentUserId
+        ) {
+            return null
+        }
+        setTitleDetailNavContext(
+            current.copy(
+                recallLogId = null,
+                recallEvaluationId = null,
+                recallUserId = null
+            )
+        )
+        return evalId
+    }
+
     companion object {
         internal const val KEY_QUICK_RECORD_JSON = "ottline.quick_record_draft_json"
         internal const val KEY_TIMELINE_FILTER_JSON = "ottline.timeline_filter_json"
         internal const val KEY_TOGETHER_FILTER_JSON = "ottline.together_filter_json"
         internal const val KEY_HOME_MONTH = "ottline.home_selected_month"
+        internal const val KEY_TITLE_DETAIL_CONTEXT_JSON = "ottline.title_detail_context_json"
     }
 }
