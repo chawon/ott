@@ -31,8 +31,9 @@ public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> 
                                           @Param("beforeAt") OffsetDateTime beforeAt, @Param("beforeId") UUID beforeId,
                                           Pageable pageable);
 
+    // Load only the selected candidate's title after applying the time window and ranking.
     @Query("""
-            select w from WatchLogEntity w join fetch w.title
+            select w from WatchLogEntity w
             where w.userId = :userId and w.deletedAt is null and w.status = com.watchlog.api.domain.Status.DONE
               and w.watchedAt >= :from and w.watchedAt < :to
             order by case when function('regexp_like', w.note, '[^[:space:]]') = true
