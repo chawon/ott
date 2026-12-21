@@ -1247,167 +1247,170 @@ function TimelinePageContent({ scope }: { scope: string }) {
               </IntlLink>
             ) : null}
           </nav>
-          {environment ? (
-            <CalendarViewSwitch calendar={calendarMode} onChange={switchView} onVisible={trackCalendarEntry} />
-          ) : null}
-          {recallRecord && recallEvaluation ? (
-            <TimelineRecallCard
-              log={recallRecord}
-              href={calendarDetailHref(recallRecord, calendar, "recall")}
-              onVisible={trackRecallImpression}
-              onOpen={() => {
-                trackRecallImpression();
-                rememberCalendarReturn(returnKey, `calendar-recall-${recallRecord.id}`);
-                rememberRecallDetail(recallRecord.id, recallEvaluation);
-              }}
-              onDismiss={() => {
-                recall.dismiss();
-                document.querySelector<HTMLButtonElement>("[data-calendar-view-switch] [aria-pressed=true]")?.focus();
-              }}
-            />
-          ) : null}
-          {calendarMode ? (
-            calendar && environment ? (
-              <MonthlyCalendar
-                navigation={calendar}
-                today={environment.today}
-                records={month.records}
-                state={month.state}
-                asOf={month.asOf}
-                onChange={changeCalendar}
-                onRetry={calendarRefresh.retry}
-                recordHref={(record) => calendarDetailHref(record, calendar, "calendar")}
-                onOpenRecord={(record) => rememberCalendarReturn(returnKey, `calendar-record-${record.id}`)}
+          <div className={styles.calendarShelf}>
+            {environment ? (
+              <CalendarViewSwitch calendar={calendarMode} onChange={switchView} onVisible={trackCalendarEntry} />
+            ) : null}
+            {calendarMode ? (
+              calendar && environment ? (
+                <MonthlyCalendar
+                  navigation={calendar}
+                  today={environment.today}
+                  records={month.records}
+                  state={month.state}
+                  asOf={month.asOf}
+                  onChange={changeCalendar}
+                  onRetry={calendarRefresh.retry}
+                  recordHref={(record) => calendarDetailHref(record, calendar, "calendar")}
+                  onOpenRecord={(record) => rememberCalendarReturn(returnKey, `calendar-record-${record.id}`)}
+                />
+              ) : <TimelineLoadingSkeleton />
+            ) : null}
+            {recallRecord && recallEvaluation ? (
+              <TimelineRecallCard
+                log={recallRecord}
+                href={calendarDetailHref(recallRecord, calendar, "recall")}
+                onVisible={trackRecallImpression}
+                onOpen={() => {
+                  trackRecallImpression();
+                  rememberCalendarReturn(returnKey, `calendar-recall-${recallRecord.id}`);
+                  rememberRecallDetail(recallRecord.id, recallEvaluation);
+                }}
+                onDismiss={() => {
+                  recall.dismiss();
+                  document.querySelector<HTMLButtonElement>("[data-calendar-view-switch] [aria-pressed=true]")?.focus();
+                }}
               />
-            ) : <TimelineLoadingSkeleton />
-          ) : (
-            <>
-          <FiltersBar
-            status={status}
-            setStatus={setStatus}
-            origin={origin}
-            setOrigin={setOrigin}
-            ott={ott}
-            setOtt={setOtt}
-            query={query}
-            setQuery={setQuery}
-            contentType={contentType}
-            setContentType={setContentType}
-            place={place}
-            setPlace={setPlace}
-            occasion={occasion}
-            setOccasion={setOccasion}
-          />
-          {loading && logs.length === 0 && !recovery ? (
-            <div>
-              <output className="sr-only">{tTimeline("loading")}</output>
-              <TimelineLoadingSkeleton />
-            </div>
-          ) : null}
-          {recovery ? (
-            <div className={styles.recordRecovery} role="status">
-              <p>
-                {tTimeline(
-                  typeof navigator !== "undefined" && !navigator.onLine
-                    ? "loadOffline"
-                    : "loadError",
-                )}
-              </p>
-              <button
-                type="button"
-                className={styles.quietLink}
-                onClick={retryRecords}
-              >
-                {tTimeline("retryLoadMore")}
-              </button>
-            </div>
-          ) : null}
-          {!loading && logs.length === 0 && !recovery ? (
-            <div className={styles.emptyTimeline}>
-              <p>{tTimeline("emptyModern")}</p>
-              <IntlLink href="/?quick=1" className={styles.quietLink}>
-                {locale === "ko" ? "새로운 기록 남기기" : "Leave a new record"}
-                <ArrowRight size={17} aria-hidden="true" />
-              </IntlLink>
-            </div>
-          ) : null}
-          <div className={styles.timelineList}>
-            {monthGroups.map((group) => (
-              <section
-                key={group.key}
-                aria-label={monthLabel(group.key, locale)}
-              >
-                <h2 className={styles.timelineMonth}>
-                  {monthLabel(group.key, locale)}
-                  <span>
-                    {locale === "ko"
-                      ? "최근 기록·수정한 날 기준"
-                      : "By last recorded or updated"}
-                  </span>
-                </h2>
-                {group.items.map((log) => (
-                  <LogCard
-                    key={log.id}
-                    log={log}
-                    bookClassification={
-                      log.title.type === "book"
-                        ? bookClassifications.get(
-                            normalizeBookIsbn13(log.title) ?? "",
-                          )
-                        : null
-                    }
-                    onShareCard={() => {
-                      setShareLog(log);
-                      setShareOpen(true);
-                    }}
-                  />
-                ))}
-              </section>
-            ))}
+            ) : null}
           </div>
-          {logs.length > 0 &&
-          (hasMore ||
-            loadingMore ||
-            loadMoreError ||
-            visibleLimit > TIMELINE_PAGE_SIZE) ? (
-            <div
-              ref={loadMoreSentinelRef}
-              className="flex min-h-20 flex-col items-center justify-center gap-2 py-3"
-              aria-live="polite"
-            >
-              {loadMoreError ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {tTimeline("loadMoreError")}
+          {!calendarMode ? (
+            <>
+              <FiltersBar
+                status={status}
+                setStatus={setStatus}
+                origin={origin}
+                setOrigin={setOrigin}
+                ott={ott}
+                setOtt={setOtt}
+                query={query}
+                setQuery={setQuery}
+                contentType={contentType}
+                setContentType={setContentType}
+                place={place}
+                setPlace={setPlace}
+                occasion={occasion}
+                setOccasion={setOccasion}
+              />
+              {loading && logs.length === 0 && !recovery ? (
+                <div>
+                  <output className="sr-only">{tTimeline("loading")}</output>
+                  <TimelineLoadingSkeleton />
+                </div>
+              ) : null}
+              {recovery ? (
+                <div className={styles.recordRecovery} role="status">
+                  <p>
+                    {tTimeline(
+                      typeof navigator !== "undefined" && !navigator.onLine
+                        ? "loadOffline"
+                        : "loadError",
+                    )}
                   </p>
                   <button
                     type="button"
-                    onClick={() => void loadMore()}
-                    className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 dark:text-foreground"
+                    className={styles.quietLink}
+                    onClick={retryRecords}
                   >
                     {tTimeline("retryLoadMore")}
                   </button>
-                </>
-              ) : hasMore || loadingMore ? (
-                <button
-                  type="button"
-                  onClick={() => void loadMore()}
-                  disabled={loadingMore}
-                  className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 disabled:border-border disabled:bg-[#ECEBE9] disabled:text-muted-foreground dark:text-foreground"
+                </div>
+              ) : null}
+              {!loading && logs.length === 0 && !recovery ? (
+                <div className={styles.emptyTimeline}>
+                  <p>{tTimeline("emptyModern")}</p>
+                  <IntlLink href="/?quick=1" className={styles.quietLink}>
+                    {locale === "ko" ? "새로운 기록 남기기" : "Leave a new record"}
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </IntlLink>
+                </div>
+              ) : null}
+              <div className={styles.timelineList}>
+                {monthGroups.map((group) => (
+                  <section
+                    key={group.key}
+                    aria-label={monthLabel(group.key, locale)}
+                  >
+                    <h2 className={styles.timelineMonth}>
+                      {monthLabel(group.key, locale)}
+                      <span>
+                        {locale === "ko"
+                          ? "최근 기록·수정한 날 기준"
+                          : "By last recorded or updated"}
+                      </span>
+                    </h2>
+                    {group.items.map((log) => (
+                      <LogCard
+                        key={log.id}
+                        log={log}
+                        bookClassification={
+                          log.title.type === "book"
+                            ? bookClassifications.get(
+                                normalizeBookIsbn13(log.title) ?? "",
+                              )
+                            : null
+                        }
+                        onShareCard={() => {
+                          setShareLog(log);
+                          setShareOpen(true);
+                        }}
+                      />
+                    ))}
+                  </section>
+                ))}
+              </div>
+              {logs.length > 0 &&
+              (hasMore ||
+                loadingMore ||
+                loadMoreError ||
+                visibleLimit > TIMELINE_PAGE_SIZE) ? (
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="flex min-h-20 flex-col items-center justify-center gap-2 py-3"
+                  aria-live="polite"
                 >
-                  {loadingMore
-                    ? tTimeline("loadingMore")
-                    : tTimeline("loadMore")}
-                </button>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {tTimeline("allLoaded")}
-                </p>
-              )}
-            </div>
-          ) : null}
+                  {loadMoreError ? (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        {tTimeline("loadMoreError")}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void loadMore()}
+                        className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 dark:text-foreground"
+                      >
+                        {tTimeline("retryLoadMore")}
+                      </button>
+                    </>
+                  ) : hasMore || loadingMore ? (
+                    <button
+                      type="button"
+                      onClick={() => void loadMore()}
+                      disabled={loadingMore}
+                      className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[#1E4D8C] bg-card px-6 text-sm font-semibold text-[#1E4D8C] transition-colors hover:bg-ott-paper-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF9933]/50 disabled:border-border disabled:bg-[#ECEBE9] disabled:text-muted-foreground dark:text-foreground"
+                    >
+                      {loadingMore
+                        ? tTimeline("loadingMore")
+                        : tTimeline("loadMore")}
+                    </button>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {tTimeline("allLoaded")}
+                    </p>
+                  )}
+                </div>
+              ) : null}
             </>
-          )}
+          ) : null}
         </>
       )}
       <ShareBottomSheet

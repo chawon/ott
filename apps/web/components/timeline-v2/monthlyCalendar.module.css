@@ -191,8 +191,7 @@
 
 .day {
   width: 100%;
-  height: 100%;
-  min-height: clamp(3rem, 15vw, 6rem);
+  height: clamp(3.45rem, 16.5vw, 4.4rem);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -226,12 +225,16 @@
 
 .dayCover {
   position: relative;
-  display: block;
+  display: flex;
+  flex: 1;
+  min-height: 0;
   width: 100%;
 }
 
 .day .poster {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
   aspect-ratio: 2 / 3;
   min-height: 0;
   border-radius: calc(var(--radius) / 2);
@@ -304,6 +307,17 @@
 .dayList .listPoster {
   width: 100%;
   border-radius: calc(var(--radius) / 2);
+}
+
+.dayList li > div:last-child {
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+}
+
+.dayList .listPoster > span > span,
+.recall .recallPoster > span > span {
+  display: none;
 }
 
 .status,
@@ -385,6 +399,7 @@
   }
 
   .day {
+    height: clamp(5.25rem, 9vw, 7.25rem);
     padding: 0.35rem;
   }
 
