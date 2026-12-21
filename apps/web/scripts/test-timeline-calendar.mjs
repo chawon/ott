@@ -300,7 +300,7 @@ try {
 
       const recall = page.getByRole("region", { name: copy.heading, exact: true });
       await recall.getByText(copy.timing[0], { exact: true }).waitFor();
-      const windows = ["six_months", "month", undefined, "constructor"];
+      const windows = ["six_months", "month", undefined, "constructor", { toString: null }];
       for (const [index, window] of windows.entries()) {
         options.recallWindow = window;
         await page.reload({ waitUntil: "domcontentloaded" });

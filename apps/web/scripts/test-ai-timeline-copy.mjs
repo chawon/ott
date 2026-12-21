@@ -171,8 +171,15 @@ try {
       const cold = await context.newPage();
       const start = await cold.goto(base.href);
       assert.equal(start.fromServiceWorker(), true);
-      assert.ok(await cold.getByRole("heading", { name: sample.offline, exact: true }).isVisible());
-      assert.ok(await cold.getByText(sample.instructions).isVisible());
+      assert.ok(await cold.getByRole("heading", { name: copy.ko.offline, exact: true }).isVisible());
+      assert.ok(await cold.getByText(copy.ko.instructions).isVisible());
+      if (locale === "en") {
+        const localized = await context.newPage();
+        assert.equal((await localized.goto(new URL("/en", base).href)).fromServiceWorker(), true);
+        assert.ok(await localized.getByRole("heading", { name: sample.offline, exact: true }).isVisible());
+        assert.ok(await localized.getByText(sample.instructions).isVisible());
+        await localized.close();
+      }
       await cold.getByRole("link", { name: sample.account, exact: true }).press("Enter");
       await cold.getByRole("heading", { name: sample.account, exact: true }).waitFor();
       assert.ok(await cold.getByText(sample.offline, { exact: true }).isVisible());

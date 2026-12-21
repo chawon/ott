@@ -391,7 +391,7 @@ export function TimelineRecallCard({
   const t = useTranslations("TimelineCalendar");
   const ref = useCalendarImpression(onVisible);
   const labelId = useId();
-  const timingKey = recallWindow && Object.hasOwn(recallTimingKeys, recallWindow)
+  const timingKey = typeof recallWindow === "string" && Object.hasOwn(recallTimingKeys, recallWindow)
     ? recallTimingKeys[recallWindow]
     : null;
   const timingId = timingKey ? `${labelId}-timing` : undefined;
