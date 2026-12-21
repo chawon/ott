@@ -55,7 +55,9 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .viewChoice {
-    transition: background-color 140ms ease, color 140ms ease;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
   }
 }
 
