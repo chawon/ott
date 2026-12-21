@@ -2,16 +2,19 @@ package com.watchlog.api.web;
 
 import com.watchlog.api.dto.AdminAnalyticsOverviewDto;
 import com.watchlog.api.dto.AdminAcquisitionAnalyticsDto;
+import com.watchlog.api.dto.AdminCalendarAnalyticsDto;
 import com.watchlog.api.dto.AdminCuratedAnalyticsDto;
 import com.watchlog.api.dto.AdminEventRowDto;
 import com.watchlog.api.dto.AdminMigrationStatusDto;
 import com.watchlog.api.service.AnalyticsService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -46,6 +49,14 @@ public class AdminAnalyticsController {
             @RequestParam(value = "days", defaultValue = "30") int days
     ) {
         return analyticsService.adminCuratedAnalytics(token, days);
+    }
+
+    @GetMapping("/calendar")
+    public AdminCalendarAnalyticsDto calendar(
+            @RequestHeader(value = "X-Admin-Token", required = false) String token,
+            @RequestParam(value = "end", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end
+    ) {
+        return analyticsService.adminCalendarAnalytics(token, end);
     }
 
     @GetMapping("/events")

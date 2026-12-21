@@ -1,6 +1,7 @@
 package com.watchlog.api.service;
 
 import com.watchlog.api.dto.AdminActivityWindowDto;
+import com.watchlog.api.dto.AdminCalendarAnalyticsDto;
 import com.watchlog.api.dto.AdminReachSummaryDto;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -85,6 +86,56 @@ public class AnalyticsMetricsQuery {
             from base
             """;
 
+    private static final String CALENDAR_SELECT = """
+            , operator_clients as (
+                select distinct client_id from analytics_events
+                where user_id = cast(? as uuid) and client_id is not null and occurred_at < ?
+            ), calendar_events as (
+                select e.actor_key, e.event_name, e.occurred_at,
+                       e.properties->>'evaluationId' as evaluation_id,
+                       e.properties->>'policyVersion' as policy_version,
+                       e.properties->>'eligibility' as eligibility,
+                       e.properties->>'complete' as complete
+                from base e
+                left join operator_clients operator on operator.client_id = e.client_id
+                where e.actor_key is not null and e.platform in ('web', 'pwa', 'twa')
+                  and (e.user_id is not null or operator.client_id is null)
+                  and e.properties->>'test' is distinct from 'true'
+                  and e.event_name in ('calendar_entry_impression', 'calendar_open', 'calendar_month_change',
+                                       'calendar_day_select', 'recall_eligibility', 'recall_impression', 'recall_detail_open')
+            ), evaluations as (
+                select actor_key, evaluation_id, policy_version, eligibility, min(occurred_at) as evaluated_at
+                from calendar_events
+                where event_name = 'recall_eligibility' and evaluation_id is not null and policy_version is not null
+                  and ((eligibility in ('eligible', 'ineligible') and complete = 'true')
+                    or (eligibility = 'unknown' and complete = 'false'))
+                group by actor_key, evaluation_id, policy_version, eligibility
+            ), assessed_actors as (
+                select actor_key, bool_or(eligibility = 'eligible') as eligible,
+                       bool_or(eligibility = 'ineligible') as ineligible
+                from evaluations group by actor_key
+            ), recall_actions as (
+                select event.actor_key, bool_or(event.event_name = 'recall_impression') as impression,
+                       bool_or(event.event_name = 'recall_detail_open') as detail_open
+                from calendar_events event
+                join evaluations evaluation on evaluation.actor_key = event.actor_key
+                   and evaluation.evaluation_id = event.evaluation_id and evaluation.policy_version = event.policy_version
+                   and evaluation.eligibility = 'eligible' and evaluation.evaluated_at <= event.occurred_at
+                where event.event_name in ('recall_impression', 'recall_detail_open')
+                group by event.actor_key
+            )
+            select count(distinct actor_key) filter (where event_name = 'calendar_entry_impression') as entry_actors,
+                   count(distinct actor_key) filter (where event_name = 'calendar_open') as open_actors,
+                   count(distinct actor_key) filter (where event_name = 'calendar_month_change') as month_actors,
+                   count(distinct actor_key) filter (where event_name = 'calendar_day_select') as day_actors,
+                   (select count(*) from assessed_actors where eligible) as eligible_actors,
+                   (select count(*) from assessed_actors where not eligible and ineligible) as ineligible_actors,
+                   (select count(*) from assessed_actors where not eligible and not ineligible) as unknown_actors,
+                   (select count(*) from recall_actions where impression) as impression_actors,
+                   (select count(*) from recall_actions where detail_open) as detail_actors
+            from calendar_events
+            """;
+
     private final JdbcTemplate jdbcTemplate;
 
     public AnalyticsMetricsQuery(JdbcTemplate jdbcTemplate) {
@@ -117,6 +168,16 @@ public class AnalyticsMetricsQuery {
                 to,
                 EXCLUDED_ADMIN_ACTOR
         );
+    }
+
+    public AdminCalendarAnalyticsDto summarizeCalendar(OffsetDateTime from, OffsetDateTime to) {
+        validateRange(from, to);
+        return jdbcTemplate.queryForObject(RESOLVED_EVENTS_CTE + CALENDAR_SELECT,
+                (row, number) -> new AdminCalendarAnalyticsDto(from, to,
+                        row.getLong("entry_actors"), row.getLong("open_actors"), row.getLong("month_actors"),
+                        row.getLong("day_actors"), row.getLong("eligible_actors"), row.getLong("ineligible_actors"),
+                        row.getLong("unknown_actors"), row.getLong("impression_actors"), row.getLong("detail_actors")),
+                to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, to);
     }
 
     public List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to) {

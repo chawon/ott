@@ -256,6 +256,32 @@ class AnalyticsMetricsQueryTest {
     }
 
     @Test
+    void calendarExcludesOperatorLinkedAnonymousEventsOnSharedClientsAndKeepsTheOtherKnownAccount() {
+        OffsetDateTime from = kstDayStart();
+        UUID operator = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        UUID other = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
+        String evaluationId = UUID.randomUUID().toString();
+        String evaluated = """
+                {"eligibility":"eligible","complete":true,"source":"server","policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        String action = """
+                {"policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        insertEvent("login_success", operator, client, "operator", from.minusHours(2), "web", "{}");
+        insertEvent("login_success", other, client, "known", from.minusHours(1), "web", "{}");
+        insertEvent("recall_eligibility", operator, client, "operator", from.plusHours(1), "web", evaluated);
+        insertEvent("recall_eligibility", null, client, "anonymous", from.plusHours(2), "web", evaluated);
+        insertEvent("recall_detail_open", null, client, "anonymous", from.plusHours(3), "web", action);
+        insertEvent("recall_eligibility", other, client, "known", from.plusHours(4), "web", evaluated);
+        insertEvent("recall_detail_open", other, client, "known", from.plusHours(5), "web", action);
+
+        var metrics = metricsQuery.summarizeCalendar(from, from.plusDays(28));
+        assertThat(metrics.recallEligibleActors()).isEqualTo(1);
+        assertThat(metrics.recallDetailOpenActors()).isEqualTo(1);
+    }
+
+    @Test
     void osFamilyDimensionMergesHistoricalAndNormalizedIosKeys() {
         OffsetDateTime from = kstDayStart();
         insertEvent("app_open", null, UUID.randomUUID(), "session-1", from.plusHours(1), "ios_native", "{\"osFamily\":\"iOS\"}");

@@ -11,6 +11,7 @@ import com.watchlog.api.dto.AdminAcquisitionDailyDto;
 import com.watchlog.api.dto.AdminAcquisitionDimensionDto;
 import com.watchlog.api.dto.AdminAcquisitionSummaryDto;
 import com.watchlog.api.dto.AdminAnalyticsOverviewDto;
+import com.watchlog.api.dto.AdminCalendarAnalyticsDto;
 import com.watchlog.api.dto.AdminCuratedAnalyticsDto;
 import com.watchlog.api.dto.AdminDailyAnalyticsDto;
 import com.watchlog.api.dto.AdminDimensionSummaryDto;
@@ -148,7 +149,9 @@ public class AnalyticsService {
         UUID eventId = req.eventId() == null ? UUID.randomUUID() : req.eventId();
         OffsetDateTime occurredAt = req.occurredAt() == null ? OffsetDateTime.now() : req.occurredAt();
         Map<String, Object> properties = req.properties() == null ? Map.of() : req.properties();
-        boolean ticketEvent = StoryTicketAnalytics.applies(req.eventName(), properties);
+        boolean calendarEvent = CalendarAnalytics.applies(req.eventName());
+        boolean ticketEvent = !calendarEvent && StoryTicketAnalytics.applies(req.eventName(), properties);
+        if (calendarEvent) properties = CalendarAnalytics.properties(req, properties);
         UUID safeUserId = ticketEvent ? null : resolveKnownUserId(userId);
         String incomingSession = ticketEvent ? StoryTicketAnalytics.sessionId(req.sessionId()) : req.sessionId();
         String sessionId = (incomingSession == null || incomingSession.isBlank())
@@ -670,6 +673,19 @@ public class AnalyticsService {
                 summary.humanActions(),
                 summary.humanActionActors()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end) {
+        verifyAdminToken(token);
+        LocalDate today = LocalDate.now(reportClock.withZone(KST));
+        LocalDate endDate = end == null ? today : end;
+        if (endDate.isAfter(today)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Calendar analytics use completed KST days");
+        }
+        return analyticsMetricsQuery.summarizeCalendar(
+                endDate.minusDays(28).atStartOfDay(KST).toOffsetDateTime(),
+                endDate.atStartOfDay(KST).toOffsetDateTime());
     }
 
     @Transactional(readOnly = true)
