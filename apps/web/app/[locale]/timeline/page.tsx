@@ -828,14 +828,17 @@ function TimelinePageContent({ scope }: { scope: string }) {
     const position = getCalendarReturn(returnKey);
     if (!position) return;
     const link = document.getElementById(position.focusId);
-    if (!link && (calendarMode ? month.state === "loading" : loading && !recallRecord)) return;
+    if (calendarMode ? month.state === "loading" : !link && loading && !recallRecord) return;
     const selected = calendar?.day ? document.querySelector<HTMLButtonElement>(
       `[data-calendar-day="${calendar.day}"]`,
     ) : null;
     const fallback = document.querySelector<HTMLButtonElement>("[data-calendar-view-switch] [aria-pressed=true]");
     const frame = requestAnimationFrame(() => {
       clearCalendarReturn();
-      window.scrollTo({ top: position.scrollY, behavior: "instant" });
+      const top = link?.isConnected && position.offset !== null
+        ? window.scrollY + link.getBoundingClientRect().top - position.offset
+        : position.scrollY;
+      window.scrollTo({ top, behavior: "instant" });
       (link || selected || fallback)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);

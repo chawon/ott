@@ -82,6 +82,9 @@ async function fixture(browser, locale, timeZone, options = {}) {
       if (owner === identity.user && options.monthGate) {
         await options.monthGate.promise;
       }
+      if (state.returnGate && month === "2026-11") {
+        await state.returnGate.promise;
+      }
       const [from, to] = zones[timeZone][month];
       if (options.stale && !state.moved && cursor && month === "2026-11") {
         state.moved = true;
@@ -180,14 +183,22 @@ try {
     const detailLink = page.getByRole("link", { name: "Harbor Film", exact: true });
     await detailLink.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => window.scrollY > 0);
-    const scroll = await page.evaluate(() => scrollY);
+    const linkOffset = await detailLink.evaluate((link) => link.getBoundingClientRect().top);
     const dayEvents = eventCount(state, "calendar_day_select");
     await detailLink.click();
     await page.getByText("Synthetic previous revision").waitFor();
     assert.ok(state.history.includes(film.id));
-    await page.goBack();
+    const returned = gate();
+    state.returnGate = returned;
+    try {
+      await page.getByRole("link", { name: "달력으로 돌아가기" }).click();
+      await page.getByText("이달 기록을 불러오고 있어요.", { exact: true }).waitFor();
+    } finally {
+      returned.resolve();
+      state.returnGate = null;
+    }
     await page.waitForFunction(() => document.activeElement?.id === "calendar-record-film");
-    assert.ok(Math.abs((await page.evaluate(() => scrollY)) - scroll) < 35);
+    assert.ok(Math.abs((await detailLink.evaluate((link) => link.getBoundingClientRect().top)) - linkOffset) < 24);
     assert.equal(await page.getByRole("checkbox").isChecked(), true);
     assert.equal(eventCount(state, "calendar_open"), 1);
     assert.equal(eventCount(state, "calendar_day_select"), dayEvents);

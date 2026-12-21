@@ -769,7 +769,7 @@ function TitlePageContent() {
   const displayYear = recordDisplayYear(title, log);
   return (
     <div className={styles.detail}>
-      <Link href={returnToCalendar ?? "/timeline"} className={styles.quiet}>
+      <Link href={returnToCalendar ?? "/timeline"} scroll={!returnToCalendar} className={styles.quiet}>
         <ArrowLeft size={16} />
         {returnToCalendar ? tCalendar("backToCalendar") : copy("타임라인", "Timeline")}
       </Link>

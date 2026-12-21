@@ -22,17 +22,24 @@ export function calendarReturnHref(params: URLSearchParams) {
 
 export function rememberCalendarReturn(key: string, focusId: string) {
   try {
-    sessionStorage.setItem(RETURN_POSITION, JSON.stringify({ key, focusId, scrollY: window.scrollY }));
+    const offset = document.getElementById(focusId)?.getBoundingClientRect().top ?? null;
+    sessionStorage.setItem(RETURN_POSITION, JSON.stringify({ key, focusId, scrollY: window.scrollY, offset }));
   } catch {
     // The URL still restores the calendar controls.
   }
 }
 
-export function getCalendarReturn(key: string): { focusId: string; scrollY: number } | null {
+export function getCalendarReturn(key: string): { focusId: string; scrollY: number; offset: number | null } | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(RETURN_POSITION) ?? "null");
     if (value?.key === key && typeof value.focusId === "string" &&
-      typeof value.scrollY === "number" && Number.isFinite(value.scrollY)) return value;
+      typeof value.scrollY === "number" && Number.isFinite(value.scrollY)) {
+      return {
+        focusId: value.focusId,
+        scrollY: value.scrollY,
+        offset: typeof value.offset === "number" && Number.isFinite(value.offset) ? value.offset : null,
+      };
+    }
   } catch {
     // Position is optional when browser storage is unavailable.
   }
