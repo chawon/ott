@@ -1,8 +1,8 @@
 # 2027년 1월 제품 계획 제안서 — 새해 회상 정착과 다중 기기·2단계 확장
 
-> **2026년 12월 20일 본부 결정**
+> **2026년 12월 20일 본부 결정과 21일 공개 현황**
 >
-> 12월 21일 월간 기록 달력과 회상 카드 1단계 개발에 착수한다. [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 구현과 인수를 추적한다. 1월 첫째~둘째 주 공개가 목표다. 이력 복원은 기획을 마쳤으며 구현과 설치판 검증이 남아 있다. 나머지 후보는 관찰 결과와 선행 조건에 따라 [본부 #158](https://github.com/chawon/ott/issues/158)에서 순서를 정한다. [12월 19일 기획 제안](https://github.com/chawon/ott/issues/158#issuecomment-7866573967)을 기준으로 했다.
+> 12월 21일 [월간 기록 달력과 회상 카드 1단계](monthly-calendar-and-recall-2026-11-24.md#12월-21일-운영-확인)를 Web/PWA에 공개했다. [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에 인수 근거를 남겼다. 12월 22일부터 1월 18일까지 28일간 이용 현황을 확인한다. 이력 복원은 기획을 마쳤으며 구현과 설치판 검증이 남아 있다. 나머지 후보는 관찰 결과와 선행 조건에 따라 [본부 #158](https://github.com/chawon/ott/issues/158)에서 순서를 정한다. [12월 19일 기획 제안](https://github.com/chawon/ott/issues/158#issuecomment-7866573967)을 기준으로 했다.
 >
 > **연결 문서**: [다음 사이클 제안서 (`2026-11`)](next-cycle-proposal-2026-11-22.md) · [기회 백로그 6선](product-opportunity-backlog-2026-11-29.md) · [월간 기록 달력 변경안](monthly-calendar-and-recall-2026-11-24.md) · [홈 상태와 ‘아껴둔 이야기’](home-record-state-2026-12-16.md) · [재설치 복구 안전망](native-reinstall-and-device-recovery-2026-12-05.md) · [수정 이력 복원 계약](reinstall-history-recovery-2026-12-13.md) · [QR 기기 연결 초안](qr-device-pairing-2026-11-22.md) · [문구 정합성 기준](ux-copy-and-content-alignment-2026-12-06.md) · [플랫폼 현황](../platforms.md) · [디자인 기준](../../DESIGN.md)
 
@@ -29,11 +29,11 @@
 
 ---
 
-## 2. 2027년 1월 제품 우선순위 (12월 20일 기준)
+## 2. 2027년 1월 제품 우선순위 (12월 21일 기준)
 
 | 순위 | 과제명 | 목표 시점 (KST) | 대상 플랫폼 | 핵심 사용자 가치 및 12월 연계 고리 | 준비 상태 · 선행 조건 |
 | --- | --- | --- | --- | --- | --- |
-| **1순위** | [월간 기록 달력과 회상 카드 1단계](monthly-calendar-and-recall-2026-11-24.md) | 12월 21일 착수, 1월 첫째~둘째 주 공개 목표 | [월 조회 API #323](https://github.com/chawon/ott/issues/323) → [Web/PWA #324](https://github.com/chawon/ott/issues/324) | 7열 달력에 감상일·독서일별 포스터와 표지를 표시하고 과거 완료 기록 한 건을 다시 열 수 있게 한다. | 기획 #176, 기술 검토 #179·#180, 선행 검증 #161·#162·#163·#171·#182 완료. Web #315·#264는 별도 추적 |
+| **1순위** | [월간 기록 달력과 회상 카드 1단계](monthly-calendar-and-recall-2026-11-24.md) | 12월 21일 공개, 1월 19일 이후 지표 검토 | [월 조회 API #323](https://github.com/chawon/ott/issues/323) → [Web/PWA #324](https://github.com/chawon/ott/issues/324) | 7열 달력에 감상일·독서일별 포스터와 표지를 표시하고 과거 완료 기록 한 건을 다시 열 수 있게 한다. | 기획 #176, 기술 검토 #179·#180, 선행 검증 #161·#162·#163·#171·#182 완료. Web #315·#264는 별도 추적 |
 | **2순위** | **재설치 후 `기록 수정 이력` 복원([#280](reinstall-history-recovery-2026-12-13.md)) 구현 & 계측([#169](https://github.com/chawon/ott/issues/169)) 매듭 → `QR 코드 기기 연결`([#165](qr-device-pairing-2026-11-22.md))** | **1월 초~하순** *(이력 복원 구현 → 계측·QR 검토 → 구현)* | **API + Web/네이티브 4종** | **복구 무결성 마감 & 크로스 OS 2번째 기기 연결.** `#236`~`#238`의 남은 완료 조건인 수정 이력 복원을 마치고, 타 OS 간(`Web/Windows ↔ iPhone`, `Android ↔ iPad/Mac`) 연결을 카메라 스캔 한 번으로 단축 | **`#280` 기획 인수 완료(`1726a0a`)** · `#165` 초안 병합 완료(`#169` 연결 시도/성공 분모 확정 및 단기 만료·1회성 API 검토 선행) |
 | **3순위** | **`‘아껴둔 이야기’`([#304](https://github.com/chawon/ott/issues/304)·[#305](https://github.com/chawon/ott/issues/305)) 관찰 판정 연계 홈 정렬 및 완료 기록 보유자용 꺼내 보기(`A-3`)** | **1월 중순** *(`12/30` · `01/13` 관찰 직후)* | **Apple · Windows 정렬 / Web 경량 실험** | **찜 기록의 실제 감상 전환 확대.** `12/16` 선출시된 `WISHLIST` 전용 홈 `‘아껴둔 이야기’` 실측 후 Apple·Windows 적용 및 완료 기록 보유자의 예전 `WISHLIST` 저부담 재노출 여부 결정 | `12/17 ~ 12/30`(14일, 필요시 `~01/13` 28일) 관찰 진행 중 · 추가 API 변경 불필요 |
 | **조건부 4순위** | **12월 출시 6종의 만기일별 실측 판정 기반 ‘네이티브 2단계 확장 & 시즌 전환’** | **1월 초~말** *(아래 3-4절 판정 달력 순)* | **Android · iPhone/iPad · macOS · Windows · ChatGPT** | 감이 아닌 **출시 후 14~28일 실측 전환 데이터**로 검증된 과제만 네이티브·상시 기능으로 승격 | `12/30`~`01/31` 만기 도래 순 데이터 점검(네이티브 차기 릴리스에 `#259` 2차 문구 보완표 묶음 반영) |
@@ -103,6 +103,6 @@
 
 ## 5. 관리 본부의 착수 결정과 인수 순서 ([#158](https://github.com/chawon/ott/issues/158))
 
-1. **12월 21일**에는 [월 조회 API #323](https://github.com/chawon/ott/issues/323)에서 현지 월 경계, 페이지 완전성, 회상 후보·자격 판정과 오류 응답 예시를 먼저 공유한다. [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 목록을 유지한 채 달력과 회상 카드를 구현하고 같은 예시와 실제 API로 검증한다. 네이티브 화면과 달력 이미지 저장·공유는 1단계에서 제외한다.
-2. **출시 전**에는 한·영 화면과 설치형 PWA의 부분 캐시·오프라인·재연결, 월 이동과 동시 편집을 대조한다. 본부가 검증한 같은 커밋으로 API를 먼저 배포하고 실제 월 조회를 확인한 뒤 Web을 배포한다. 출시 후 온전한 28일(KST)을 관찰한다.
+1. **12월 21일** [월 조회 API #323](https://github.com/chawon/ott/issues/323)의 시간대·페이지·회상 응답을 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 대조했다. 한·영 화면과 설치형 PWA의 부분 캐시·오프라인·재연결, 월 이동과 동시 편집을 확인했다.
+2. **운영 확인**을 위해 [같은 커밋](monthly-calendar-and-recall-2026-11-24.md#12월-21일-운영-확인)으로 API를 먼저 배포하고 실제 월 조회를 확인한 뒤 Web을 배포했다. 온전한 28일(KST) 동안 달력 탐색과 회상 카드 이용을 관찰한다.
 3. **후속 과제**인 수정 이력 복원(#280)과 계측(#169)은 각각 검증 근거를 확인한다. QR 기기 연결(#165)과 Apple·Windows 홈 변경은 선행 조건과 3-4절 관찰 결과에 맞춰 별도로 결정한다.

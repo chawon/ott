@@ -1,8 +1,8 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> 상태: **기획 인수 완료(11월 25일) · 안전성 복구 후 Web 구현 착수 판단** · 작성일: `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 1단계 공개 · 28일 관찰** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
-> **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계 구현에 착수한다. 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
+> **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
 ---
 
@@ -116,7 +116,7 @@
 
 ## 출시와 복구 · 1단계 성공 지표 (공유 지표 제외)
 
-- **착수 및 배포 순서**. API #171, Web #162, [목록·설치 PWA #182](https://github.com/chawon/ott/issues/182#issuecomment-7183186703), [Windows #161](https://github.com/chawon/ott/issues/161#issuecomment-7453770405)와 Apple #163 검증을 마쳤다. [월 조회 API #323](https://github.com/chawon/ott/issues/323)의 월 범위·완전성·오류 응답 예시를 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에 먼저 연결한다. 본부가 같은 커밋으로 API를 배포해 실제 월 조회를 확인한 뒤 Web을 배포한다.
+- **착수 및 배포 순서**. API #171, Web #162, [목록·설치 PWA #182](https://github.com/chawon/ott/issues/182#issuecomment-7183186703), [Windows #161](https://github.com/chawon/ott/issues/161#issuecomment-7453770405)와 Apple #163 검증을 마쳤다. [월 조회 API #323](https://github.com/chawon/ott/issues/323)의 월 범위·완전성·오류 응답 예시를 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에 먼저 연결했다. 본부가 같은 커밋으로 API를 배포해 실제 월 조회를 확인한 뒤 Web을 배포했다.
 - **되돌림 조건**: 기존 목록 타임라인과 분리된 보기 전환으로 제공해 기록·동기화 데이터에 영향을 주지 않는다. 성능 저하나 4주 관찰 후 활용도 미흡 시 `달력` 전환과 회상 카드 노출을 제거해 즉시 복구할 수 있다.
 - **1단계 성공 지표 (Web/PWA 출시 후 완료된 28일 KST, 관리자·테스트 제외, `#169`·`#179` 확정 정의 기준)**:
   - **자기 선택 편향 분리**: 달력 조회자와 비조회자의 단순 재방문율 비교로 인과를 단정하지 않는다.
@@ -126,3 +126,13 @@
     - 회상 카드 상세 진입률 = 관찰 기간에 회상 카드를 통해 해당 기록의 상세를 한 번 이상 연 고유 사용자 수 ÷ 같은 기간에 회상 카드 노출 자격을 충족한 Web/PWA 고유 사용자 수
   - **반복 기록 관찰**: 도입 전후 동일 기준(관리자 제외, 완료된 주간 코호트) 비교 또는 제한 노출 실험으로 2~4주차 재기록 추이 확인(표본이 작으면 절대 건수와 표본 한계 병기).
   - *(후속 지표 분리)*: 월간 달력 공유 이미지 생성·공유 계측과 마케팅 공유 유입 안내는 공유 기능을 추가하는 후속 단계에서 별도 정의한다.
+
+## 12월 21일 운영 확인
+
+[API #342](https://github.com/chawon/ott/pull/342)와 [Web #343](https://github.com/chawon/ott/pull/343)을 병합하고 [`b93b5b7504ec6a4e8b8789d09a4ea8e897093f93`](https://github.com/chawon/ott/commit/b93b5b7504ec6a4e8b8789d09a4ea8e897093f93)에서 [API 검사](https://github.com/chawon/ott/actions/runs/50731055726)와 [Web 검사](https://github.com/chawon/ott/actions/runs/50731053252)를 통과했다.
+
+- [API 배포](https://github.com/chawon/ott/actions/runs/50731762101) 후 V38·V39 적용과 인덱스 3개의 유효 상태를 확인했다. V39는 9ms가 걸렸다. 0.2초 간격으로 확인한 표본에는 기록 테이블 잠금 대기가 없었다. 임시 계정으로 서울·로스앤젤레스 월 경계, 페이지 이어 읽기, 영상·책, 빈 달, 1년 전 기록을 대조했다. 조회 사이에 기록을 추가하면 이전 커서는 409를 반환했고 다시 조회하면 새 기록까지 표시됐다. 인증 없는 요청은 401이었다.
+- [Web/PWA 배포](https://github.com/chawon/ott/actions/runs/50732048179) 후 운영 [한국어](https://ottline.app/timeline)와 [영어](https://ottline.app/en/timeline)에서 Chromium 390px·1280px로 목록과 달력 전환, 회상 카드, 이전 달 이동, 위시리스트 선택 전후 2건과 3건, 날짜 열기와 키보드 포커스 복귀를 확인했다. 임시 계정과 기록, 동기화 정보는 검증 후 제거했다.
+- Web 교체 직후 공개 버전 경로에서 502가 한 번 발생했다. 이후 버전 경로 10회와 한·영 타임라인 각 4회 모두 200을 반환했다. 원인은 미확정이며 다음 배포에서 Web의 트래픽 수신 시점과 준비 상태를 대조한다.
+- 설치형 Chromium의 오프라인 재실행과 재연결은 [격리 검증](https://github.com/chawon/ott/issues/324#issuecomment-7901098919)에서 확인했다. 실제 휴대폰 설치판과 화면 읽기 음성은 추가 확인이 필요하다.
+- 2026년 12월 22일부터 2027년 1월 18일까지 온전한 28일(KST)을 집계한다. [본부 #158](https://github.com/chawon/ott/issues/158)에서 1월 19일 이후 달력 탐색과 회상 자격 대비 상세 진입을 검토해 이미지 저장·공유 및 네이티브 확장 여부를 결정한다.

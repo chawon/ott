@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-21 월간 달력과 회상 카드
+
+[공통 API](https://github.com/chawon/ott/actions/runs/50731762101)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/50732048179)에 `b93b5b7`을 배포했다. [타임라인](pages/features/timeline.md)에서 날짜별 기록과 지난 감상을 다시 열 수 있다. [운영 조회와 남은 설치판 확인](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-21일-운영-확인)
+
 ## 2026-12-20 AI 첫 기록과 기기 해제
 
 [Web/PWA `d348240`](https://github.com/chawon/ott/actions/runs/50594269946)에서 승인할 때 기록 연결 코드를 보관할 수 있게 했고 기기 해제 후 홈과 타임라인이 열리도록 수정했다. [배포 및 검증 범위](../docs/changes/ai-chat-timeline-connection-2026-12-04.md#7-12월-20일-첫-기록-연결과-기기-해제) · [Web/PWA](pages/platforms/pwa.md)

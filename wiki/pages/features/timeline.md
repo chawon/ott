@@ -12,7 +12,9 @@
 
 ## 구현 상태
 
-- `apps/web/app/[locale]/timeline/page.tsx`에서 타임라인 목록, 필터, CSV 내보내기, 미래의 타임라인 추천 전환을 제공한다.
+- `apps/web/app/[locale]/timeline/page.tsx`에서 목록과 달력 전환, 필터, CSV 내보내기, 미래의 타임라인 추천 전환을 제공한다.
+- Web/PWA의 달력은 기기 현지 날짜별로 완료·진행 중인 기록을 모은다. 위시리스트는 선택해서 포함한다. 월별 조회가 끝나기 전에는 빈 달로 확정하지 않는다.
+- 회상 카드는 1년 전, 6개월 전, 1개월 전 순으로 완료 기록 한 건을 찾는다. 닫은 기록은 같은 주에 다시 보여주지 않는다. [12월 21일 공개와 검증](../../../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-21일-운영-확인)
 - `apps/web/components/FiltersBar.tsx`에서 콘텐츠 타입, 상태, 출처, 플랫폼, 검색어 필터를 관리한다.
 - 검색어 필터는 제목, 메모, 플랫폼, 도서 저자/출판사를 대상으로 한다.
 - 개인 프로필이 완성된 경우 제목과 CTA 일부에 닉네임을 반영한다. 예: `{nickname}의 타임라인`, `{nickname}의 미래는?`.
@@ -25,6 +27,8 @@
 
 ## API 계약
 
+- `GET /api/logs/calendar/month`는 현지 월, 시간대와 필터별 기록을 반환한다. 이전 페이지 이후 기록이 바뀌어 409가 오면 첫 페이지부터 다시 읽는다.
+- `GET /api/logs/calendar/recall`은 같은 계정의 회상 자격과 후보를 반환한다.
 - `GET /api/logs?limit=&status=&origin=&ott=&q=&place=&occasion=&titleId=&sort=`
 - `GET /api/logs/page?limit=&status=&origin=&ott=&q=&place=&occasion=&titleId=&sort=&contentType=&cursor=`
 - 페이지 응답: `{ items, nextCursor }`. `nextCursor`는 정렬 시각과 UUID를 묶은 불투명 키셋 커서다.
