@@ -27,11 +27,13 @@ const records = [
 const copy = {
   ko: {
     account: "내 공간", path: "/account", retry: "다시 열기",
+    offline: "지금은 오프라인이에요", instructions: /인터넷 연결을 확인한 뒤 다시 열어 주세요/,
     heading: "AI 추천 질문 복사", button: "추천 질문 복사",
     empty: "기록을 하나 남기면", first: "기록 남기기", manual: "직접 복사할 질문",
   },
   en: {
     account: "My space", path: "/en/account", retry: "Try again",
+    offline: "You’re offline right now", instructions: /Check your internet connection, then try again/,
     heading: "Copy a recommendation prompt", button: "Copy recommendation prompt",
     empty: "Leave your first record", first: "Leave a record", manual: "Prompt to copy manually",
   },
@@ -169,8 +171,11 @@ try {
       const cold = await context.newPage();
       const start = await cold.goto(base.href);
       assert.equal(start.fromServiceWorker(), true);
+      assert.ok(await cold.getByRole("heading", { name: sample.offline, exact: true }).isVisible());
+      assert.ok(await cold.getByText(sample.instructions).isVisible());
       await cold.getByRole("link", { name: sample.account, exact: true }).press("Enter");
       await cold.getByRole("heading", { name: sample.account, exact: true }).waitFor();
+      assert.ok(await cold.getByText(sample.offline, { exact: true }).isVisible());
       await cold.waitForURL(accountUrl);
       assert.equal(await cold.locator("html").getAttribute("lang"), locale);
       const offlineCopy = cold.getByRole("region", { name: sample.heading });
