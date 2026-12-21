@@ -150,6 +150,22 @@ async function fixture(browser, locale, timeZone, options = {}) {
   return { context, page, state, path: locale === "ko" ? "/timeline" : "/en/timeline" };
 }
 
+async function checkViewSwitch(page, locale, calendar) {
+  const view = page.getByRole("group", { name: locale === "ko" ? "타임라인 보기" : "Timeline view" });
+  const names = locale === "ko" ? ["목록", "달력"] : ["List", "Calendar"];
+  for (const [index, name] of names.entries()) {
+    const button = view.getByRole("button", { name, exact: true });
+    await button.waitFor();
+    assert.equal(await button.getAttribute("aria-pressed"), String(index === (calendar ? 1 : 0)));
+    assert.equal(await button.locator('svg[aria-hidden="true"]').count(), 1);
+  }
+  const [list, month] = await view.getByRole("button").evaluateAll((buttons) =>
+    buttons.map((button) => button.getBoundingClientRect().toJSON()),
+  );
+  assert.ok(list.height >= 48 && list.height === month.height);
+  assert.ok(list.top === month.top && Math.abs(list.width - month.width) < 1);
+}
+
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH });
 const day = (page, value) => page.locator(`button[data-calendar-day="${value}"]`);
 const eventCount = (state, name) => state.events.filter((event) => event.eventName === name).length;
@@ -157,7 +173,10 @@ try {
   const { page, context, state, path } = await fixture(browser, "ko", "Asia/Seoul", { stale: true, recall: true });
   try {
     await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "달력", exact: true }).click();
+    await checkViewSwitch(page, "ko", false);
+    await page.getByRole("button", { name: "달력", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "이전 달" }).waitFor();
+    await checkViewSwitch(page, "ko", true);
     await page.getByRole("button", { name: "이전 달" }).click();
     const nov30 = day(page, "2026-11-30");
     await page.waitForFunction(() => document.querySelector('[data-calendar-day="2026-11-30"]')
@@ -254,6 +273,7 @@ try {
     const { page, context, state, path } = english;
     await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href, { waitUntil: "domcontentloaded" });
     await page.getByText("Loading records for this month.").waitFor();
+    await checkViewSwitch(page, "en", true);
     assert.equal(await page.getByText("You haven’t kept any records this month yet.").count(), 0);
     paused.resolve();
     await day(page, "2026-11-30").getByText("+2", { exact: true }).waitFor();

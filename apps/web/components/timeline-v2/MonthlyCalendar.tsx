@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, List, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/i18n/routing";
@@ -67,9 +67,15 @@ export function CalendarViewSwitch({
   const t = useTranslations("TimelineCalendar");
   const ref = useCalendarImpression(onVisible);
   return (
-    <div ref={ref} className={styles.switch} role="group" aria-label={t("viewLabel")} data-calendar-view-switch>
-      <button type="button" aria-pressed={!calendar} onClick={() => onChange(false)}>{t("list")}</button>
-      <button type="button" aria-pressed={calendar} onClick={() => onChange(true)}>{t("calendar")}</button>
+    <div ref={ref} className={styles.viewSwitch} role="group" aria-label={t("viewLabel")} data-calendar-view-switch>
+      <button type="button" className={styles.viewChoice} aria-pressed={!calendar} onClick={() => onChange(false)}>
+        <List size={18} aria-hidden="true" />
+        {t("list")}
+      </button>
+      <button type="button" className={styles.viewChoice} aria-pressed={calendar} onClick={() => onChange(true)}>
+        <CalendarDays size={18} aria-hidden="true" />
+        {t("calendar")}
+      </button>
     </div>
   );
 }
