@@ -288,6 +288,18 @@ export async function listAllLogsLocal() {
   return readLocalRecords(() => db.logs.orderBy("watchedAt").reverse().filter((log) => !log.deletedAt).toArray(), []);
 }
 
+export function readCalendarLogsLocal(firstDay: string, pastLastDay: string) {
+  const owner = getUserId();
+  return readLocalRecords(() => db.transaction("r", db.logs, db.outbox, async () => {
+    const pending = new Set((await listCurrentOutbox()).map(outboxLogId));
+    const records = await db.logs.where("watchedAt")
+      .between(firstDay, pastLastDay, true, false)
+      .filter((log) => !log.deletedAt && (!log.cachedFor || log.cachedFor === owner))
+      .toArray();
+    return { records, pending };
+  }), { records: [], pending: new Set<string>() });
+}
+
 export async function getTitleLocal(id: string) {
   return readLocalRecords(() => db.titles.get(id), undefined);
 }
@@ -304,6 +316,15 @@ export function listLogsByTitleLocal(titleId: string, limit: number) {
     .filter((log) => !log.deletedAt)
     .limit(limit)
     .toArray(), []);
+}
+
+export function getTitleLogLocal(titleId: string, logId: string) {
+  const owner = getUserId();
+  return readLocalRecords(async () => {
+    const log = await db.logs.get(logId);
+    return log?.titleId === titleId && !log.deletedAt &&
+      (!log.cachedFor || log.cachedFor === owner) ? log : undefined;
+  }, undefined);
 }
 
 /** A sync pull may replace a temporary title and merge its log into an older log. */

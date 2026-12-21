@@ -10,9 +10,9 @@ import {
   Share2,
   Users,
 } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import CommentsPanel from "@/components/CommentsPanel";
 import GoogleBooksAttribution from "@/components/GoogleBooksAttribution";
 import RecordFeelings from "@/components/RecordFeelings";
@@ -23,6 +23,7 @@ import { api, apiForDevice } from "@/lib/api";
 import { googleBooksUrl } from "@/lib/googleBooks";
 import {
   getTitleLocal,
+  getTitleLogLocal,
   getUserId,
   getDeviceIdentity,
   getLocalRecordScopeKey,
@@ -38,6 +39,8 @@ import {
 import { editedRecordDate, recordDateInput } from "@/lib/recordDate";
 import { recordDisplayYear } from "@/lib/recordMetadata";
 import { syncOutbox } from "@/lib/sync";
+import { trackRecallDetail } from "@/lib/timelineCalendarEvents";
+import { calendarReturnHref } from "@/lib/timelineCalendarNavigation";
 import type {
   Occasion,
   Place,
@@ -192,18 +195,23 @@ function bookMeta(item: Pick<Title, "author" | "publisher" | "year">) {
 
 export default function TitlePage() {
   const scope = useSyncExternalStore(subscribeToDeviceChanges, getLocalRecordScopeKey, () => "");
-  return <TitlePageContent key={scope} />;
+  return <Suspense><TitlePageContent key={scope} /></Suspense>;
 }
 
 function TitlePageContent() {
   const params = useParams<{ id: string }>();
   const rawId = params?.id;
   const titleId = Array.isArray(rawId) ? rawId[0] : rawId;
+  const searchParams = useSearchParams();
+  const source = searchParams.get("from");
+  const requestedRecord = source === "calendar" || source === "recall" ? searchParams.get("record") : null;
+  const returnToCalendar = calendarReturnHref(searchParams);
   const locale = useLocale();
   const tQuick = useTranslations("QuickLogCard");
   const tCommon = useTranslations("Common");
   const tStatus = useTranslations("Status");
   const tDetail = useTranslations("TitleDetail");
+  const tCalendar = useTranslations("TimelineCalendar");
 
   const [title, setTitle] = useState<Title | null>(null);
   const [log, setLog] = useState<WatchLog | null>(null);
@@ -211,6 +219,19 @@ function TitlePageContent() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const openedRecall = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (source !== "recall" || !requestedRecord || log?.id !== requestedRecord ||
+      openedRecall.current === requestedRecord || loading) return;
+    openedRecall.current = requestedRecord;
+    trackRecallDetail(requestedRecord);
+    if (window.location.hash === "#record-history") {
+      const historySection = document.getElementById("record-history");
+      historySection?.focus({ preventScroll: true });
+      historySection?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, [loading, log?.id, requestedRecord, source]);
 
   const [status, setStatus] = useState<Status>("IN_PROGRESS");
   const [ratingDraft, setRatingDraft] = useState<FeelingScore | null>();
@@ -351,12 +372,17 @@ function TitlePageContent() {
     [tCommon],
   );
 
+  const readLocalRecord = useCallback(async () => {
+    if (!titleId) return null;
+    if (requestedRecord) return (await getTitleLogLocal(titleId, requestedRecord)) ?? null;
+    return (await listLogsByTitleLocal(titleId, 1))[0] ?? null;
+  }, [requestedRecord, titleId]);
+
   const loadLocalOnly = useCallback(async () => {
     if (!titleId) return false;
     let applied = false;
     const localTitle = await getTitleLocal(titleId);
-    const localLogs = await listLogsByTitleLocal(titleId, 1);
-    const localCurrent = localLogs[0] ?? null;
+    const localCurrent = await readLocalRecord();
 
     if (localTitle) {
       applied = true;
@@ -396,7 +422,7 @@ function TitlePageContent() {
       setHistory([]);
     }
     return applied;
-  }, [titleId]);
+  }, [readLocalRecord, titleId]);
 
   const reloadAll = useCallback(async () => {
     if (!titleId) return;
@@ -415,11 +441,13 @@ function TitlePageContent() {
       if (!device) return;
 
       const logs = await apiForDevice<WatchLog[]>(
-        `/logs?titleId=${encodeURIComponent(titleId)}&limit=1`,
+        `/logs?titleId=${encodeURIComponent(titleId)}&limit=${requestedRecord ? 100 : 1}`,
         device,
       );
       await upsertLogsLocal(logs, device.userId, device.deviceId);
-      const [current = null] = await listLogsByTitleLocal(titleId, 1);
+      const local = await readLocalRecord();
+      const current = !requestedRecord || logs.some((row) => row.id === requestedRecord) ||
+        local?.syncStatus === "pending" || local?.syncStatus === "failed" ? local : null;
       setLog(current);
 
       if (!current) {
@@ -451,7 +479,7 @@ function TitlePageContent() {
         device,
       );
       await upsertHistoryLocal(h, device.userId, device.deviceId);
-      const [latest] = await listLogsByTitleLocal(titleId, 1);
+      const latest = await readLocalRecord();
       if (latest?.id === current.id) {
         setHistory(
           latest.syncStatus === "synced"
@@ -466,7 +494,7 @@ function TitlePageContent() {
     } finally {
       setLoading(false);
     }
-  }, [titleId, loadLocalOnly, tDetail]);
+  }, [titleId, loadLocalOnly, readLocalRecord, requestedRecord, tDetail]);
 
   useEffect(() => {
     setRatingDraft(undefined);
@@ -741,9 +769,9 @@ function TitlePageContent() {
   const displayYear = recordDisplayYear(title, log);
   return (
     <div className={styles.detail}>
-      <Link href="/timeline" className={styles.quiet}>
+      <Link href={returnToCalendar ?? "/timeline"} className={styles.quiet}>
         <ArrowLeft size={16} />
-        {copy("타임라인", "Timeline")}
+        {returnToCalendar ? tCalendar("backToCalendar") : copy("타임라인", "Timeline")}
       </Link>
       <section className={styles.detailHero}>
         {log?.seasonPosterUrl || title.posterUrl ? (
@@ -1153,7 +1181,7 @@ function TitlePageContent() {
           ) : null}
         </section>
 
-        <section className={styles.detailHistory} data-testid="record-history">
+        <section id="record-history" tabIndex={-1} className={styles.detailHistory} data-testid="record-history">
           <div>
             <div className="text-base font-semibold">
               {tDetail("historyTitle")}

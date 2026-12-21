@@ -6,6 +6,7 @@ import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackPageOpenOnce } from "@/lib/analytics";
 import { resumeLocalDeviceDisconnect, subscribeToDeviceChanges } from "@/lib/localStore";
 import { syncOutbox } from "@/lib/sync";
+import { flushCalendarEvents } from "@/lib/timelineCalendarEvents";
 
 function isAdminPath(pathname: string) {
   return pathname === "/admin" || pathname.startsWith("/admin/");
@@ -71,6 +72,7 @@ export default function SyncWorker() {
 
     function trackCurrentPageOpen() {
       void trackPageOpenOnce(window.location.pathname);
+      void flushCalendarEvents();
     }
 
     function handleOnline() {

@@ -72,9 +72,16 @@ class SyncRejectedError extends Error {
   }
 }
 
-function emitSyncUpdate() {
+let recordRevision = 0;
+
+export function getSyncRecordRevision() {
+  return recordRevision;
+}
+
+function emitSyncUpdate(recordsChanged = true) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent("sync:updated"));
+  if (recordsChanged) recordRevision++;
+  window.dispatchEvent(new CustomEvent("sync:updated", { detail: { recordsChanged } }));
 }
 
 function getLastSyncAt(userId: string) {
@@ -343,6 +350,7 @@ async function pullChanges(auth: SyncIdentity) {
   });
   requireAccount(auth);
   if (res.serverTime) setLastSyncAt(auth.userId, res.serverTime);
+  return res.changes.logs.length > 0 || res.changes.titles.length > 0;
 }
 
 async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
@@ -534,8 +542,7 @@ async function syncAccount(auth: SyncIdentity, ownedOnly = false): Promise<SyncS
       break;
     }
   }
-  await pullChanges(auth);
-  emitSyncUpdate();
+  emitSyncUpdate(await pullChanges(auth));
   return failure ? { status: "failed", failure } : IDLE_SYNC_STATE;
 }
 
