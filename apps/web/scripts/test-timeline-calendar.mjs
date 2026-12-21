@@ -64,6 +64,8 @@ async function fixture(browser, locale, timeZone, options = {}) {
       localStorage.setItem("watchlog.pairingCode", "FIXTURE");
     }
   }, identity);
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === base.origin
+    ? route.fallback() : route.abort());
   const state = { requests: [], events: [], history: [], retries: 0, moved: false, errors: [] };
   await context.route("**/api/**", async (route) => {
     const req = route.request();
@@ -151,7 +153,7 @@ const eventCount = (state, name) => state.events.filter((event) => event.eventNa
 try {
   const { page, context, state, path } = await fixture(browser, "ko", "Asia/Seoul", { stale: true, recall: true });
   try {
-    await page.goto(new URL(path, base).href);
+    await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "달력", exact: true }).click();
     await page.getByRole("button", { name: "이전 달" }).click();
     const nov30 = day(page, "2026-11-30");
@@ -239,7 +241,7 @@ try {
   const english = await fixture(browser, "en", "America/Los_Angeles", { monthGate: paused });
   try {
     const { page, context, state, path } = english;
-    await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href);
+    await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href, { waitUntil: "domcontentloaded" });
     await page.getByText("Loading records for this month.").waitFor();
     assert.equal(await page.getByText("You haven’t kept any records this month yet.").count(), 0);
     paused.resolve();
@@ -256,6 +258,11 @@ try {
     const firstAttempt = (await eventRequest).postDataJSON();
     await context.setOffline(true);
     await page.getByText(/You’re offline/).waitFor();
+    await page.waitForFunction(() => Object.keys(localStorage)
+      .filter((key) => key.startsWith("watchlog.timelineCalendar.event."))
+      .map((key) => JSON.parse(localStorage.getItem(key)))
+      .some((event) => event.name === "recall_eligibility" &&
+        event.properties.eligibility === "unknown" && !event.properties.complete));
     state.failMonth = false;
     const resend = page.waitForRequest((req) =>
       req.url().endsWith("/api/nalytic/events") && req.postDataJSON()?.eventId === firstAttempt.eventId,
@@ -264,6 +271,8 @@ try {
     const repeated = (await resend).postDataJSON();
     assert.equal(repeated.occurredAt, firstAttempt.occurredAt);
     assert.equal(repeated.sessionId, firstAttempt.sessionId);
+    assert.ok(state.events.some((event) => event.eventName === "recall_eligibility" &&
+      event.properties.eligibility === "ineligible" && event.properties.complete));
     assert.equal(await day(page, "2026-12-01").getByText("Midnight Film").count(), 0);
     assert.equal(state.requests.every((request) => request.timeZone === "America/Los_Angeles"), true);
     assert.deepEqual(state.errors, []);
@@ -278,7 +287,7 @@ try {
   try {
     const { page, context, state, path } = guarded;
     const started = page.waitForRequest((req) => req.url().includes("/calendar/month"));
-    await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href);
+    await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href, { waitUntil: "domcontentloaded" });
     await started;
     await page.evaluate(({ user, device }) => {
       localStorage.setItem("watchlog.userId", user);
