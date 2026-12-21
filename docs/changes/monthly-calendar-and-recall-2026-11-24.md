@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 1단계 공개 · 28일 관찰** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 네이티브 앱 구현 요청** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -97,15 +97,26 @@
 
 ---
 
-## 단계별 플랫폼 범위 (1단계 vs 후속)
+## 단계별 플랫폼 범위
+
+12월 21일 제품 오너가 Web에서 한 달의 기록을 한눈에 확인한 뒤 네이티브 앱에도 바로 적용하기로 했다. 화면 구현과 Web 이용 관찰을 병행한다. 월간 이미지 저장·공유는 기존 일정대로 28일 관찰 후 판단한다.
 
 | 단계 | 대상 | 포함 범위 |
 | --- | --- | --- |
 | **1단계 (선검증 · Web/PWA)** | **Web/PWA** | 타임라인 `목록 \| 달력` 전환(완료·진행 중 기본, 위시리스트 선택 필터), 일별 요약, 저부담 회상 카드(과거 완료 기록 보유 대상) |
-| **후속 단계 (1단계 반응 확인 후)** | **Web/PWA · Android · iPhone · iPad · macOS · Windows** | ① 월간 달력 이미지 저장·공유(렌더링 검토·공유 계측·마케팅 공유 안내 포함), ② 검증된 정책 기준의 네이티브 앱 순차 확산 |
+| **12월 21일 구현 요청** | [Android #345](https://github.com/chawon/ott/issues/345) · [iPhone·iPad·Mac #346](https://github.com/chawon/ott/issues/346) · [Windows #347](https://github.com/chawon/ott/issues/347) | 목록·달력 전환, 일별 기록과 상세 복귀, 회상 카드. 기기별 화면 구성과 입력 방식은 각 앱에 맞춘다. |
+| **1월 19일 이후 검토** | Web/PWA와 네이티브 앱 | 월간 이미지 저장·공유와 관련 계측·안내 |
 | **명시적 미지원** | **브라우저 확장 · 토스 인앱 · ChatGPT 앱** | 보조 진입·별도 채널 역할 범위 밖 |
 
 ---
+
+## 네이티브 앱 인수 기준
+
+[API #344](https://github.com/chawon/ott/issues/344) · [Android #345](https://github.com/chawon/ott/issues/345) · [Apple #346](https://github.com/chawon/ott/issues/346) · [Windows #347](https://github.com/chawon/ott/issues/347)
+
+- 각 팀은 이미 운영 중인 [월 조회·회상 계약](../product-contracts.md#월간-달력과-회상)을 사용한다. 위 완료 조건을 적용하고 기존 연결, 기록과 수정 이력 ID, 전송 대기열을 보존한다. 날짜 변경·삭제로 월이 바뀌면 양쪽 월을 다시 확인한다.
+- [API #344](https://github.com/chawon/ott/issues/344)에서 네이티브 이벤트 수신과 집계를 분리한다. 앱은 월 조회와 화면을 먼저 구현할 수 있다. 신규 이벤트는 운영 수신을 확인한 뒤 전송하고 Web/PWA의 28일 집계와 구분한다.
+- 각 담당은 한·영 화면, 월 경계와 부분 캐시, 상세 복귀, 오프라인 재시도 결과를 전용 PR의 검증 커밋과 함께 남긴다. Android의 휴대폰·큰 화면, Apple의 iPhone·iPad·Mac, Windows의 창 크기·배율과 키보드를 구분한다. 각 앱의 설치판 검증과 스토어 공개는 별도로 확인한다.
 
 ## 선행 기술 검토 연결 (`#179` · `#180`)
 
@@ -135,4 +146,4 @@
 - [Web/PWA 배포](https://github.com/chawon/ott/actions/runs/50732048179) 후 운영 [한국어](https://ottline.app/timeline)와 [영어](https://ottline.app/en/timeline)에서 Chromium 390px·1280px로 목록과 달력 전환, 회상 카드, 이전 달 이동, 위시리스트 선택 전후 2건과 3건, 날짜 열기와 키보드 포커스 복귀를 확인했다. 임시 계정과 기록, 동기화 정보는 검증 후 제거했다.
 - Web 교체 직후 공개 버전 경로에서 502가 한 번 발생했다. 이후 버전 경로 10회와 한·영 타임라인 각 4회 모두 200을 반환했다. 원인은 미확정이며 다음 배포에서 Web의 트래픽 수신 시점과 준비 상태를 대조한다.
 - 설치형 Chromium의 오프라인 재실행과 재연결은 [격리 검증](https://github.com/chawon/ott/issues/324#issuecomment-7901098919)에서 확인했다. 실제 휴대폰 설치판과 화면 읽기 음성은 추가 확인이 필요하다.
-- 2026년 12월 22일부터 2027년 1월 18일까지 온전한 28일(KST)을 집계한다. [본부 #158](https://github.com/chawon/ott/issues/158)에서 1월 19일 이후 달력 탐색과 회상 자격 대비 상세 진입을 검토해 이미지 저장·공유 및 네이티브 확장 여부를 결정한다.
+- 2026년 12월 22일부터 2027년 1월 18일까지 온전한 28일(KST)을 집계한다. [본부 #158](https://github.com/chawon/ott/issues/158)에서 1월 19일 이후 달력 탐색과 회상 자격 대비 상세 진입을 검토해 월간 이미지 저장·공유 여부를 결정한다.
