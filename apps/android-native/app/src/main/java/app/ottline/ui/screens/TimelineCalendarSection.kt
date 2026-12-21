@@ -93,7 +93,8 @@ fun CalendarViewSwitch(
     onSelectCalendarMode: (Boolean) -> Unit,
     onVisible: () -> Unit,
     activeFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = true
 ) {
     val palette = LocalOttlinePalette.current
     val activeAccent = if (palette.isDark) palette.ink else palette.brandNavy
@@ -108,7 +109,7 @@ fun CalendarViewSwitch(
         color = palette.card,
         border = BorderStroke(1.dp, palette.border),
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .semantics { contentDescription = groupLabel }
             .testTag("calendar_view_switch")
     ) {
@@ -200,7 +201,8 @@ fun CalendarFilterRow(
     includeWishlist: Boolean,
     onSelectMedia: (CalendarMedia) -> Unit,
     onToggleWishlist: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = true
 ) {
     val palette = LocalOttlinePalette.current
     val activeAccent = if (palette.isDark) palette.ink else palette.brandNavy
@@ -209,7 +211,7 @@ fun CalendarFilterRow(
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
     ) {
         listOf(
             CalendarMedia.ALL to tr("전체", "All"),

@@ -1146,4 +1146,110 @@ class TimelineCalendar345Test {
         assertTrue("Expected recall_impression in $sentEventNames", "recall_impression" in sentEventNames)
         assertTrue("Expected recall_detail_open in $sentEventNames", "recall_detail_open" in sentEventNames)
     }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-xxhdpi")
+    fun shortLandscapeTwoPaneCalendarRemainsVisibleAndInteractive() {
+        val logNov = makeLog(
+            id = "log-land-1",
+            titleId = "title-land-1",
+            titleName = "Landscape Horizon",
+            type = TitleType.MOVIE,
+            status = LogStatus.DONE,
+            watchedAt = "2026-11-14T12:00:00+09:00",
+            posterUrl = null
+        )
+        runBlocking { seedLocalLogs(logNov) }
+
+        monthHandler = { req ->
+            val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
+            val (fromMs, toMs) = TimelineCalendarHelper.calendarMonthBoundsMillis(month, ZoneId.of("Asia/Seoul"))
+            MockResponse().setResponseCode(200).setBody(
+                json.encodeToString(
+                    CalendarMonthPageResponse(
+                        items = if (month == "2026-11") listOf(logNov) else emptyList(),
+                        from = Instant.ofEpochMilli(fromMs).toString(),
+                        to = Instant.ofEpochMilli(toMs).toString(),
+                        asOf = "2026-12-21T07:00:00Z",
+                        complete = true,
+                        nextCursor = null
+                    )
+                )
+            )
+        }
+
+        val vm = OttlineMainViewModel(SavedStateHandle())
+        vm.updateTimelineFilter {
+            it.copy(
+                viewMode = "CALENDAR",
+                calendarMonth = "2026-11",
+                selectedCalendarDay = "2026-11-14",
+                includeWishlist = true
+            )
+        }
+        var showingDetailTitleId by mutableStateOf<String?>(null)
+
+        composeRule.setContent {
+            val filter by vm.timelineFilter.collectAsState()
+            val navCtx by vm.titleDetailNavContext.collectAsState()
+            CompositionLocalProvider(
+                LocalAppLocale provides "ko",
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(891)
+            ) {
+                OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                    if (showingDetailTitleId != null) {
+                        val tid = showingDetailTitleId!!
+                        TitleDetailScreen(
+                            titleId = tid,
+                            allLogs = listOf(logNov),
+                            prefsSnapshot = prefs.current,
+                            repository = repository,
+                            onBack = { showingDetailTitleId = null },
+                            onOpenQuickRecord = {},
+                            onNavigateToTitle = {},
+                            onReportContent = {},
+                            returnToCalendar = navCtx?.titleId == tid && navCtx?.fromCalendar == true
+                        )
+                    } else {
+                        TimelineScreen(
+                            allLogs = listOf(logNov),
+                            classifications = emptyList(),
+                            prefsSnapshot = prefs.current,
+                            repository = repository,
+                            filterState = filter,
+                            onUpdateFilter = { vm.updateTimelineFilter(it) },
+                            onOpenQuickRecord = {},
+                            onOpenTitleDetail = {},
+                            onOpenCalendarTitleDetail = { id ->
+                                vm.setTitleDetailNavContext(TitleDetailNavContext(id, fromCalendar = true))
+                                showingDetailTitleId = id
+                            },
+                            onOpenReport = {},
+                            onOpenBookshelf = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_two_pane").assertExists()
+        val leftBounds = composeRule.onNodeWithTag("calendar_left_pane").getUnclippedBoundsInRoot()
+        val rightBounds = composeRule.onNodeWithTag("calendar_right_pane").getUnclippedBoundsInRoot()
+        assertTrue("Expected left pane (${leftBounds.right}) left of right pane (${rightBounds.left})", leftBounds.right <= rightBounds.left + 1.dp)
+
+        val monthBounds = composeRule.onNodeWithTag("monthly_calendar_card").getUnclippedBoundsInRoot()
+        val panelBounds = composeRule.onNodeWithTag("calendar_day_panel").getUnclippedBoundsInRoot()
+        assertTrue("Expected monthly_calendar_card height >= 100.dp, got ${monthBounds.bottom - monthBounds.top}", (monthBounds.bottom - monthBounds.top) >= 100.dp)
+        assertTrue("Expected calendar_day_panel height >= 100.dp, got ${panelBounds.bottom - panelBounds.top}", (panelBounds.bottom - panelBounds.top) >= 100.dp)
+
+        composeRule.onNodeWithTag("calendar_record_log-land-1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("달력으로 돌아가기").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("CALENDAR", vm.timelineFilter.value.viewMode)
+        assertEquals("2026-11", vm.timelineFilter.value.calendarMonth)
+        assertEquals("2026-11-14", vm.timelineFilter.value.selectedCalendarDay)
+        assertTrue(vm.timelineFilter.value.includeWishlist)
+    }
 }

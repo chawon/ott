@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
@@ -689,105 +691,180 @@ fun TimelineScreen(
     }
 
     if (!futureMode && isCalendarMode && metrics.isSpread) {
-        // 700dp+ tablet / unfolded foldable two-pane calendar layout
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp)
-                .testTag("calendar_two_pane")
-        ) {
-            TimelineHeaderAndTools()
-            CalendarViewSwitch(
-                isCalendarMode = true,
-                onSelectCalendarMode = { handleSwitchView(it) },
-                onVisible = { repository.calendar.trackEntryImpression() },
-                activeFocusRequester = viewSwitchFocusRequester
-            )
-            CalendarFilterRow(
-                media = calendarMedia,
-                includeWishlist = includeWishlist,
-                onSelectMedia = { nextMedia ->
-                    onUpdateFilter { it.copy(typeFilter = nextMedia.filterKey) }
-                },
-                onToggleWishlist = { nextWishlist ->
-                    onUpdateFilter { it.copy(includeWishlist = nextWishlist) }
-                }
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+        // 700dp+ tablet / unfolded foldable / phone landscape two-pane calendar layout
+        @Composable
+        fun SpreadCalendarToolbar() {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                LazyColumn(
-                    state = calendarScrollState,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                CalendarViewSwitch(
+                    isCalendarMode = true,
+                    onSelectCalendarMode = { handleSwitchView(it) },
+                    onVisible = { repository.calendar.trackEntryImpression() },
+                    activeFocusRequester = viewSwitchFocusRequester,
+                    fillWidth = false,
                     modifier = Modifier
-                        .weight(1.12f)
-                        .fillMaxHeight()
-                        .testTag("calendar_left_pane")
+                        .width(248.dp)
+                        .align(Alignment.CenterVertically)
+                )
+                CalendarFilterRow(
+                    media = calendarMedia,
+                    includeWishlist = includeWishlist,
+                    onSelectMedia = { nextMedia ->
+                        onUpdateFilter { it.copy(typeFilter = nextMedia.filterKey) }
+                    },
+                    onToggleWishlist = { nextWishlist ->
+                        onUpdateFilter { it.copy(includeWishlist = nextWishlist) }
+                    },
+                    fillWidth = false,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
+        }
+
+        @Composable
+        fun SpreadCalendarCardContent() {
+            MonthlyCalendarCard(
+                month = effectiveMonth,
+                today = calendarToday,
+                selectedDay = validSelectedDay,
+                records = displayedCalendarRecords,
+                loadState = calendarResult.state,
+                asOf = calendarResult.asOf,
+                zoneId = calendarZone,
+                onPreviousMonth = {
+                    handleChangeCalendarMonth(
+                        TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, -1)
+                    )
+                },
+                onCurrentMonth = {
+                    handleChangeCalendarMonth(calendarToday.take(7))
+                },
+                onNextMonth = {
+                    handleChangeCalendarMonth(
+                        TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, 1)
+                    )
+                },
+                onSelectDay = { handleSelectCalendarDay(it) },
+                onRetry = { calendarRefreshNonce++ },
+                onLeaveRecord = { onOpenQuickRecord(QuickRecordRequest()) }
+            )
+        }
+
+        @Composable
+        fun SpreadDayPanelContent() {
+            CalendarDayDetailPanel(
+                selectedDay = validSelectedDay,
+                items = selectedDayRecords,
+                loadState = calendarResult.state,
+                onCloseDay = {
+                    onUpdateFilter { it.copy(selectedCalendarDay = null) }
+                },
+                onOpenRecord = { log -> onOpenCalendarTitleDetail(log.title.id) }
+            )
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            if (maxHeight >= 520.dp) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 16.dp)
+                        .testTag("calendar_two_pane")
                 ) {
-                    item(key = "calendar_month") {
-                        MonthlyCalendarCard(
-                            month = effectiveMonth,
-                            today = calendarToday,
-                            selectedDay = validSelectedDay,
-                            records = displayedCalendarRecords,
-                            loadState = calendarResult.state,
-                            asOf = calendarResult.asOf,
-                            zoneId = calendarZone,
-                            onPreviousMonth = {
-                                handleChangeCalendarMonth(
-                                    TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, -1)
-                                )
-                            },
-                            onCurrentMonth = {
-                                handleChangeCalendarMonth(calendarToday.take(7))
-                            },
-                            onNextMonth = {
-                                handleChangeCalendarMonth(
-                                    TimelineCalendarHelper.shiftCalendarMonth(effectiveMonth, 1)
-                                )
-                            },
-                            onSelectDay = { handleSelectCalendarDay(it) },
-                            onRetry = { calendarRefreshNonce++ },
-                            onLeaveRecord = { onOpenQuickRecord(QuickRecordRequest()) }
-                        )
-                    }
-                    recallModel?.let { activeRecall ->
-                        item(key = "calendar_recall_${activeRecall.evaluationId}") {
-                            TimelineRecallCard(
-                                recall = activeRecall,
-                                zoneId = calendarZone,
-                                onVisible = { repository.calendar.trackRecallImpression(it) },
-                                onOpen = { onOpenRecallTitleDetail(it, true) },
-                                onDismiss = { handleDismissRecall(it) }
-                            )
+                    TimelineHeaderAndTools()
+                    SpreadCalendarToolbar()
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        LazyColumn(
+                            state = calendarScrollState,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            modifier = Modifier
+                                .weight(1.12f)
+                                .fillMaxHeight()
+                                .testTag("calendar_left_pane")
+                        ) {
+                            item(key = "calendar_month") {
+                                SpreadCalendarCardContent()
+                            }
+                            recallModel?.let { activeRecall ->
+                                item(key = "calendar_recall_${activeRecall.evaluationId}") {
+                                    TimelineRecallCard(
+                                        recall = activeRecall,
+                                        zoneId = calendarZone,
+                                        onVisible = { repository.calendar.trackRecallImpression(it) },
+                                        onOpen = { onOpenRecallTitleDetail(it, true) },
+                                        onDismiss = { handleDismissRecall(it) }
+                                    )
+                                }
+                            }
+                        }
+
+                        LazyColumn(
+                            state = dayPanelScrollState,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            modifier = Modifier
+                                .weight(0.88f)
+                                .fillMaxHeight()
+                                .testTag("calendar_right_pane")
+                        ) {
+                            item(key = "calendar_day_detail") {
+                                SpreadDayPanelContent()
+                            }
                         }
                     }
                 }
-
-                LazyColumn(
-                    state = dayPanelScrollState,
+            } else {
+                // Short wide viewport (phone landscape / horizontal split-screen): scroll chrome with both panes
+                Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier
-                        .weight(0.88f)
-                        .fillMaxHeight()
-                        .testTag("calendar_right_pane")
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp)
+                        .testTag("calendar_two_pane")
                 ) {
-                    item(key = "calendar_day_detail") {
-                        CalendarDayDetailPanel(
-                            selectedDay = validSelectedDay,
-                            items = selectedDayRecords,
-                            loadState = calendarResult.state,
-                            onCloseDay = {
-                                onUpdateFilter { it.copy(selectedCalendarDay = null) }
-                            },
-                            onOpenRecord = { log -> onOpenCalendarTitleDetail(log.title.id) }
-                        )
+                    TimelineHeaderAndTools()
+                    SpreadCalendarToolbar()
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .weight(1.12f)
+                                .testTag("calendar_left_pane")
+                        ) {
+                            SpreadCalendarCardContent()
+                            recallModel?.let { activeRecall ->
+                                TimelineRecallCard(
+                                    recall = activeRecall,
+                                    zoneId = calendarZone,
+                                    onVisible = { repository.calendar.trackRecallImpression(it) },
+                                    onOpen = { onOpenRecallTitleDetail(it, true) },
+                                    onDismiss = { handleDismissRecall(it) }
+                                )
+                            }
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .weight(0.88f)
+                                .testTag("calendar_right_pane")
+                        ) {
+                            SpreadDayPanelContent()
+                        }
                     }
                 }
             }
