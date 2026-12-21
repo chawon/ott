@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -41,11 +42,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,8 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,6 +76,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.ottline.data.RecallUiModel
 import app.ottline.domain.CalendarLoadState
 import app.ottline.domain.CalendarMedia
@@ -86,6 +95,58 @@ import app.ottline.ui.i18n.tr
 import app.ottline.ui.theme.LocalOttlinePalette
 import coil3.compose.SubcomposeAsyncImage
 import java.time.ZoneId
+import kotlinx.coroutines.delay
+
+@Composable
+private fun Modifier.onViewportImpression(
+    key: Any,
+    minVisibleFraction: Float = 0.2f,
+    onVisible: () -> Unit
+): Modifier {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnVisible by rememberUpdatedState(onVisible)
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var hasVisibleIntersection by remember(key) { mutableStateOf(false) }
+    var reported by remember(key) { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(key, isResumed, hasVisibleIntersection) {
+        if (!reported && isResumed && hasVisibleIntersection) {
+            reported = true
+            currentOnVisible()
+        }
+    }
+
+    return this.onGloballyPositioned { coordinates ->
+        if (reported || !coordinates.isAttached) return@onGloballyPositioned
+        val size = coordinates.size
+        val totalArea = size.width.toFloat() * size.height.toFloat()
+        if (totalArea <= 0f) {
+            hasVisibleIntersection = false
+            return@onGloballyPositioned
+        }
+        val root = coordinates.findRootCoordinates()
+        val rootSize = root.size
+        val rootBounds = Rect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat())
+        val clippedInRoot = root.localBoundingBoxOf(coordinates, clipBounds = true)
+        val intersection = clippedInRoot.intersect(rootBounds)
+        val visibleArea = if (intersection.width > 0f && intersection.height > 0f) {
+            intersection.width * intersection.height
+        } else {
+            0f
+        }
+        hasVisibleIntersection = (visibleArea / totalArea) >= minVisibleFraction
+    }
+}
 
 @Composable
 fun CalendarViewSwitch(
@@ -100,16 +161,17 @@ fun CalendarViewSwitch(
     val activeAccent = if (palette.isDark) palette.ink else palette.brandNavy
     val groupLabel = tr("타임라인 보기", "Timeline view")
 
-    LaunchedEffect(Unit) {
-        onVisible()
-    }
-
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.border),
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .onViewportImpression(
+                key = "calendar_view_switch",
+                minVisibleFraction = 0.2f,
+                onVisible = onVisible
+            )
             .semantics { contentDescription = groupLabel }
             .testTag("calendar_view_switch")
     ) {
@@ -318,6 +380,16 @@ fun MonthlyCalendarCard(
     val weeks = remember(month) { TimelineCalendarHelper.calendarWeeks(month) }
     val weekdays = remember(locale) { TimelineCalendarHelper.weekdayShortLabels(locale) }
 
+    var showDelayedLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(loadState) {
+        if (loadState == CalendarLoadState.LOADING) {
+            delay(300L)
+            showDelayedLoading = true
+        } else {
+            showDelayedLoading = false
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = palette.card,
@@ -336,14 +408,30 @@ fun MonthlyCalendarCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = RecordDate.formatCalendarMonthHeading(month, locale),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = palette.ink,
-                    modifier = Modifier
-                        .semantics { heading() }
-                        .testTag("calendar_month_heading")
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = RecordDate.formatCalendarMonthHeading(month, locale),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = palette.ink,
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .testTag("calendar_month_heading")
+                    )
+                    if (showDelayedLoading) {
+                        val loadingLabel = tr("이달 기록을 불러오고 있어요.", "Loading records for this month.")
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = activeAccent,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .semantics { contentDescription = loadingLabel }
+                                .testTag("calendar_loading_indicator")
+                        )
+                    }
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -395,8 +483,10 @@ fun MonthlyCalendarCard(
                 }
             }
 
-            // Status notice banner (shown for non-complete states or confirmed empty month)
-            if (loadState != CalendarLoadState.COMPLETE || records.isEmpty()) {
+            // Status notice banner (shown for offline/partial/error/unconnected or confirmed empty month; LOADING uses non-shifting inline indicator)
+            if (loadState != CalendarLoadState.LOADING &&
+                (loadState != CalendarLoadState.COMPLETE || records.isEmpty())
+            ) {
                 CalendarStatusNotice(
                     loadState = loadState,
                     asOf = asOf,
@@ -975,16 +1065,17 @@ fun TimelineRecallCard(
     }
     var spoilerRevealed by rememberSaveable(log.id) { mutableStateOf(false) }
 
-    LaunchedEffect(recall.evaluationId) {
-        onVisible(recall.evaluationId)
-    }
-
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.border),
         modifier = modifier
             .fillMaxWidth()
+            .onViewportImpression(
+                key = recall.evaluationId,
+                minVisibleFraction = 0.2f,
+                onVisible = { onVisible(recall.evaluationId) }
+            )
             .testTag("timeline_recall_card")
     ) {
         Column(

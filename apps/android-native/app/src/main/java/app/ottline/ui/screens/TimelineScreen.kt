@@ -306,7 +306,7 @@ fun TimelineScreen(
             !prefsSnapshot.authRevokedReconnectPending
         ) {
             calendarResult = CalendarMonthResult(
-                state = CalendarLoadState.LOADING,
+                state = if (cachedAsOf != null) CalendarLoadState.COMPLETE else CalendarLoadState.LOADING,
                 records = localPreview,
                 asOf = cachedAsOf
             )
@@ -585,7 +585,8 @@ fun TimelineScreen(
                 calendarMonth = nextMonth,
                 selectedCalendarDay = null,
                 dayPanelScrollIndex = 0,
-                dayPanelScrollOffset = 0
+                dayPanelScrollOffset = 0,
+                compactLandscapeScrollOffset = 0
             )
         }
         repository.calendar.trackMonthChange()
@@ -825,11 +826,48 @@ fun TimelineScreen(
                 }
             } else {
                 // Short wide viewport (phone landscape / horizontal split-screen): scroll chrome with both panes
+                val compactLandscapeScrollState = rememberScrollState(
+                    initial = filterState.compactLandscapeScrollOffset
+                )
+                var compactScrollUserInteracted by remember { mutableStateOf(false) }
+
+                LaunchedEffect(compactLandscapeScrollState) {
+                    snapshotFlow {
+                        Triple(
+                            compactLandscapeScrollState.value,
+                            compactLandscapeScrollState.maxValue,
+                            compactLandscapeScrollState.isScrollInProgress
+                        )
+                    }
+                        .distinctUntilChanged()
+                        .collect { (value, maxVal, inProgress) ->
+                            if (inProgress) {
+                                compactScrollUserInteracted = true
+                            }
+                            if ((compactScrollUserInteracted || (maxVal > 0 && value > 0)) &&
+                                filterState.compactLandscapeScrollOffset != value
+                            ) {
+                                onUpdateFilter { it.copy(compactLandscapeScrollOffset = value) }
+                            }
+                        }
+                }
+
+                LaunchedEffect(compactLandscapeScrollState.maxValue, selectedDayRecords.size) {
+                    val target = filterState.compactLandscapeScrollOffset
+                    if (!compactScrollUserInteracted &&
+                        target > 0 &&
+                        compactLandscapeScrollState.value < target &&
+                        compactLandscapeScrollState.maxValue >= target
+                    ) {
+                        compactLandscapeScrollState.scrollTo(target)
+                    }
+                }
+
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(compactLandscapeScrollState)
                         .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp)
                         .testTag("calendar_two_pane")
                 ) {

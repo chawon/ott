@@ -79,7 +79,8 @@ data class TimelineFilterState(
     val calendarScrollIndex: Int = 0,
     val calendarScrollOffset: Int = 0,
     val dayPanelScrollIndex: Int = 0,
-    val dayPanelScrollOffset: Int = 0
+    val dayPanelScrollOffset: Int = 0,
+    val compactLandscapeScrollOffset: Int = 0
 )
 
 @Serializable

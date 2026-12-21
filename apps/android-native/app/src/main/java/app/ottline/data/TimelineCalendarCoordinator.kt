@@ -646,7 +646,7 @@ class TimelineCalendarCoordinator(
         onceKey: String? = null,
         explicitOwnerUserId: String? = null
     ) {
-        if (isAccountProtected()) return
+        if (!remoteAnalyticsEnabled || isAccountProtected()) return
         val owner = explicitOwnerUserId ?: prefs.current.userId?.takeIf { it.isNotBlank() }
         val clientId = prefs.analyticsClientId
         val actorKey = owner ?: clientId
@@ -759,6 +759,9 @@ class TimelineCalendarCoordinator(
 
     internal fun pendingQueuedEventsForTest(): List<PendingCalendarAnalyticsEvent> =
         synchronized(stateLock) { readPendingQueueLocked() }
+
+    internal fun persistedSeenKeysForTest(): List<String> =
+        synchronized(stateLock) { readPersistedSeenKeys() }
 
     private fun sanitizeCalendarProperties(
         eventName: String,

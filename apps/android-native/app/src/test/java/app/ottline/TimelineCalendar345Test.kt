@@ -5,9 +5,14 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -64,6 +70,7 @@ import app.ottline.ui.TitleDetailNavContext
 import app.ottline.ui.i18n.LocalAppLocale
 import app.ottline.ui.layout.AdaptiveLayoutMetrics
 import app.ottline.ui.layout.LocalAdaptiveLayoutMetrics
+import app.ottline.ui.screens.CalendarViewSwitch
 import app.ottline.ui.screens.TimelineScreen
 import app.ottline.ui.screens.TitleDetailScreen
 import app.ottline.ui.theme.OttlineTheme
@@ -868,12 +875,57 @@ class TimelineCalendar345Test {
     @Test
     fun nativeCalendarAnalyticsProductionGateRetryIdempotencyAndCrossAccountGuard() = runBlocking {
         // 1) Default production gate (CALENDAR_NATIVE_ANALYTICS_ENABLED == false):
-        //    calendar/recall events are NOT sent to production, while general "twa" events still work.
+        //    calendar/recall events and dedupe keys are NOT persisted while disabled,
+        //    while general "twa" events, outbox rows, and recall dismissals remain intact.
         assertFalse(BuildConfig.CALENDAR_NATIVE_ANALYTICS_ENABLED)
         assertFalse(repository.calendar.remoteAnalyticsEnabled)
+        val disabledEvalId = "44444444-4444-4444-8444-444444444444"
+        val disabledRecallLog = makeLog(
+            id = "log-disabled-recall",
+            titleId = "title-disabled-recall",
+            titleName = "Disabled Period Film",
+            type = TitleType.MOVIE,
+            status = LogStatus.DONE,
+            watchedAt = "2025-12-21T12:00:00+09:00",
+            updatedAt = "2025-12-21T12:00:00+09:00"
+        )
+        recallHandler = {
+            MockResponse().setResponseCode(200).setBody(
+                json.encodeToString(
+                    RecallEvaluationResponse(
+                        eligibility = "eligible",
+                        evaluationId = disabledEvalId,
+                        policyVersion = "v1",
+                        evaluatedAt = "2026-12-21T06:00:00Z",
+                        localDate = "2026-12-21",
+                        weekStart = "2026-12-21",
+                        candidate = RecallCandidateDto(window = "year", record = disabledRecallLog)
+                    )
+                )
+            )
+        }
         repository.calendar.trackCalendarOpen()
+        repository.calendar.trackMonthChange()
+        repository.calendar.trackDaySelect()
+        assertNotNull(repository.calendar.loadRecall(revision = 0L))
+        repository.calendar.trackRecallImpression(disabledEvalId)
+        repository.calendar.trackRecallDetailOpened(disabledEvalId)
         repository.calendar.flushCalendarEventsNow()
         assertEquals(0, analyticsCalls.size)
+        assertTrue(repository.calendar.pendingQueuedEventsForTest().isEmpty())
+        assertTrue(repository.calendar.persistedSeenKeysForTest().isEmpty())
+
+        // Record a recall dismissal and a Room outbox row that must survive restart
+        repository.calendar.dismissRecall("user-calendar-1", "2026-12-21", "log-dismissed-keep")
+        db.outboxDao().upsert(
+            OutboxEntity(
+                id = "outbox-keep-1",
+                type = "update_log",
+                targetLogId = "log-keep-1",
+                logChangeJson = "{}",
+                createdAt = "2026-12-21T06:00:00Z"
+            )
+        )
 
         repository.trackEvent("bookshelf_open")
         repository.awaitAnalyticsIdleForTest()
@@ -881,13 +933,46 @@ class TimelineCalendar345Test {
         val generalPayload = json.parseToJsonElement(analyticsCalls[0].body).jsonObject
         assertEquals("twa", generalPayload["platform"]?.jsonPrimitive?.content)
 
-        // 2) Isolated verification (remoteAnalyticsEnabled = true):
+        // 2) Simulate app restart with remoteAnalyticsEnabled = true WITHOUT clearing storage:
+        //    0 events from disabled period flush, dismissal/outbox remain preserved,
+        //    and new actions (including same evaluationId!) send exactly once.
+        analyticsCalls.clear()
+        val restartedCoordinator = TimelineCalendarCoordinator(
+            appContext = context,
+            db = db,
+            prefs = prefs,
+            api = api,
+            repoScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO),
+            sessionId = "session-restarted-1",
+            isNetworkOnline = { repository.isNetworkOnline() },
+            isAccountProtected = { prefs.current.authRevokedReconnectPending },
+            upsertLogsFromServerPage = { repository.upsertLogsFromServerPage(it) },
+            zoneProvider = { ZoneId.of("Asia/Seoul") },
+            nowProvider = { Instant.parse("2026-12-21T06:00:00Z") },
+            initialRemoteAnalyticsEnabled = true
+        )
+        restartedCoordinator.flushCalendarEventsNow()
+        assertEquals(0, analyticsCalls.size)
+        assertTrue(restartedCoordinator.isRecallDismissed("user-calendar-1", "2026-12-21", "log-dismissed-keep"))
+        assertEquals(1, db.outboxDao().getAll().size)
+
+        restartedCoordinator.trackMonthChange()
+        restartedCoordinator.trackRecallImpression(disabledEvalId)
+        restartedCoordinator.flushCalendarEventsNow()
+        val postEnableNames = analyticsCalls.map {
+            json.parseToJsonElement(it.body).jsonObject["eventName"]?.jsonPrimitive?.content
+        }
+        assertEquals(1, postEnableNames.count { it == TimelineCalendarCoordinator.EVENT_CALENDAR_MONTH_CHANGE })
+        assertEquals(1, postEnableNames.count { it == TimelineCalendarCoordinator.EVENT_RECALL_IMPRESSION })
+
+        db.outboxDao().clearAll()
+
+        // 3) Isolated verification (remoteAnalyticsEnabled = true):
         //    verifies X-Client-Platform=android_native, body platform=android_native,
         //    500 retry reusing the exact same eventId & occurredAt, strict property allowlist,
         //    recall_eligibility -> recall_impression -> recall_detail_open evaluationId link,
         //    400 drop without infinite loop, and cross-account offline attribution guard!
         analyticsCalls.clear()
-        context.getSharedPreferences("ottline.calendar_analytics", Context.MODE_PRIVATE).edit().clear().commit()
         repository.calendar.remoteAnalyticsEnabled = true
 
         val attemptCounter = AtomicInteger(0)
@@ -1150,16 +1235,19 @@ class TimelineCalendar345Test {
     @Test
     @Config(qualifiers = "w891dp-h411dp-xxhdpi")
     fun shortLandscapeTwoPaneCalendarRemainsVisibleAndInteractive() {
-        val logNov = makeLog(
-            id = "log-land-1",
-            titleId = "title-land-1",
-            titleName = "Landscape Horizon",
-            type = TitleType.MOVIE,
-            status = LogStatus.DONE,
-            watchedAt = "2026-11-14T12:00:00+09:00",
-            posterUrl = null
-        )
-        runBlocking { seedLocalLogs(logNov) }
+        val logsNov = (1..8).map { i ->
+            makeLog(
+                id = "log-land-$i",
+                titleId = "title-land-$i",
+                titleName = "Landscape Horizon $i",
+                type = TitleType.MOVIE,
+                status = LogStatus.DONE,
+                watchedAt = "2026-11-14T12:0${i}:00+09:00",
+                posterUrl = null,
+                note = "Memo line $i for long day panel scrolling verification."
+            )
+        }
+        runBlocking { seedLocalLogs(*logsNov.toTypedArray()) }
 
         monthHandler = { req ->
             val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
@@ -1167,7 +1255,7 @@ class TimelineCalendar345Test {
             MockResponse().setResponseCode(200).setBody(
                 json.encodeToString(
                     CalendarMonthPageResponse(
-                        items = if (month == "2026-11") listOf(logNov) else emptyList(),
+                        items = if (month == "2026-11") logsNov else emptyList(),
                         from = Instant.ofEpochMilli(fromMs).toString(),
                         to = Instant.ofEpochMilli(toMs).toString(),
                         asOf = "2026-12-21T07:00:00Z",
@@ -1187,6 +1275,7 @@ class TimelineCalendar345Test {
                 includeWishlist = true
             )
         }
+        var viewportWidthDp by mutableIntStateOf(891)
         var showingDetailTitleId by mutableStateOf<String?>(null)
 
         composeRule.setContent {
@@ -1194,39 +1283,41 @@ class TimelineCalendar345Test {
             val navCtx by vm.titleDetailNavContext.collectAsState()
             CompositionLocalProvider(
                 LocalAppLocale provides "ko",
-                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(891)
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(viewportWidthDp)
             ) {
                 OttlineTheme(themeMode = ThemeMode.LIGHT) {
-                    if (showingDetailTitleId != null) {
-                        val tid = showingDetailTitleId!!
-                        TitleDetailScreen(
-                            titleId = tid,
-                            allLogs = listOf(logNov),
-                            prefsSnapshot = prefs.current,
-                            repository = repository,
-                            onBack = { showingDetailTitleId = null },
-                            onOpenQuickRecord = {},
-                            onNavigateToTitle = {},
-                            onReportContent = {},
-                            returnToCalendar = navCtx?.titleId == tid && navCtx?.fromCalendar == true
-                        )
-                    } else {
-                        TimelineScreen(
-                            allLogs = listOf(logNov),
-                            classifications = emptyList(),
-                            prefsSnapshot = prefs.current,
-                            repository = repository,
-                            filterState = filter,
-                            onUpdateFilter = { vm.updateTimelineFilter(it) },
-                            onOpenQuickRecord = {},
-                            onOpenTitleDetail = {},
-                            onOpenCalendarTitleDetail = { id ->
-                                vm.setTitleDetailNavContext(TitleDetailNavContext(id, fromCalendar = true))
-                                showingDetailTitleId = id
-                            },
-                            onOpenReport = {},
-                            onOpenBookshelf = {}
-                        )
+                    Box(modifier = Modifier.width(viewportWidthDp.dp).fillMaxHeight()) {
+                        if (showingDetailTitleId != null) {
+                            val tid = showingDetailTitleId!!
+                            TitleDetailScreen(
+                                titleId = tid,
+                                allLogs = logsNov,
+                                prefsSnapshot = prefs.current,
+                                repository = repository,
+                                onBack = { showingDetailTitleId = null },
+                                onOpenQuickRecord = {},
+                                onNavigateToTitle = {},
+                                onReportContent = {},
+                                returnToCalendar = navCtx?.titleId == tid && navCtx?.fromCalendar == true
+                            )
+                        } else {
+                            TimelineScreen(
+                                allLogs = logsNov,
+                                classifications = emptyList(),
+                                prefsSnapshot = prefs.current,
+                                repository = repository,
+                                filterState = filter,
+                                onUpdateFilter = { vm.updateTimelineFilter(it) },
+                                onOpenQuickRecord = {},
+                                onOpenTitleDetail = {},
+                                onOpenCalendarTitleDetail = { id ->
+                                    vm.setTitleDetailNavContext(TitleDetailNavContext(id, fromCalendar = true))
+                                    showingDetailTitleId = id
+                                },
+                                onOpenReport = {},
+                                onOpenBookshelf = {}
+                            )
+                        }
                     }
                 }
             }
@@ -1243,13 +1334,212 @@ class TimelineCalendar345Test {
         assertTrue("Expected monthly_calendar_card height >= 100.dp, got ${monthBounds.bottom - monthBounds.top}", (monthBounds.bottom - monthBounds.top) >= 100.dp)
         assertTrue("Expected calendar_day_panel height >= 100.dp, got ${panelBounds.bottom - panelBounds.top}", (panelBounds.bottom - panelBounds.top) >= 100.dp)
 
-        composeRule.onNodeWithTag("calendar_record_log-land-1").performScrollTo().performClick()
+        // Scroll to the bottom record (8th item), open detail, return via "달력으로 돌아가기"
+        composeRule.onNodeWithTag("calendar_record_log-land-1").performScrollTo()
+        composeRule.waitForIdle()
+        assertTrue("Expected compactLandscapeScrollOffset > 0 after scrolling", vm.timelineFilter.value.compactLandscapeScrollOffset > 0)
+        composeRule.onNodeWithTag("calendar_record_log-land-1").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("달력으로 돌아가기").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_record_log-land-1").assertIsDisplayed()
+
+        // Rotate Landscape (891dp) -> Portrait (411dp) -> Landscape (891dp) and verify same bottom record still visible without scrolling
+        composeRule.runOnIdle { viewportWidthDp = 411 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_single_pane").assertExists()
+        composeRule.runOnIdle { viewportWidthDp = 891 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_two_pane").assertExists()
+        composeRule.onNodeWithTag("calendar_record_log-land-1").assertIsDisplayed()
         assertEquals("CALENDAR", vm.timelineFilter.value.viewMode)
         assertEquals("2026-11", vm.timelineFilter.value.calendarMonth)
         assertEquals("2026-11-14", vm.timelineFilter.value.selectedCalendarDay)
         assertTrue(vm.timelineFilter.value.includeWishlist)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-xxhdpi")
+    fun offScreenRecallAndEntryImpressionOnlyFireWhenVisibleIn891x411dp() {
+        val evalId = "55555555-5555-4555-8555-555555555555"
+        val recallLog = makeLog(
+            id = "log-recall-vis",
+            titleId = "title-recall-vis",
+            titleName = "Visible Memory",
+            type = TitleType.MOVIE,
+            status = LogStatus.DONE,
+            watchedAt = "2025-12-21T12:00:00+09:00",
+            updatedAt = "2025-12-21T12:00:00+09:00",
+            note = "Remembered only when scrolled into view"
+        )
+        runBlocking { seedLocalLogs(recallLog) }
+        recallHandler = {
+            MockResponse().setResponseCode(200).setBody(
+                json.encodeToString(
+                    RecallEvaluationResponse(
+                        eligibility = "eligible",
+                        evaluationId = evalId,
+                        policyVersion = "v1",
+                        evaluatedAt = "2026-12-21T06:00:00Z",
+                        localDate = "2026-12-21",
+                        weekStart = "2026-12-21",
+                        candidate = RecallCandidateDto(window = "year", record = recallLog)
+                    )
+                )
+            )
+        }
+        repository.calendar.remoteAnalyticsEnabled = true
+
+        val vm = OttlineMainViewModel(SavedStateHandle())
+        vm.updateTimelineFilter {
+            it.copy(viewMode = "CALENDAR", calendarMonth = "2026-12")
+        }
+        var viewportWidthDp by mutableIntStateOf(891)
+        var activeDetailTitleId by mutableStateOf<String?>(null)
+
+        composeRule.setContent {
+            val filter by vm.timelineFilter.collectAsState()
+            val navCtx by vm.titleDetailNavContext.collectAsState()
+            CompositionLocalProvider(
+                LocalAppLocale provides "ko",
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(viewportWidthDp)
+            ) {
+                OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                    Box(modifier = Modifier.width(viewportWidthDp.dp).fillMaxHeight()) {
+                        if (activeDetailTitleId != null) {
+                            val tid = activeDetailTitleId!!
+                            TitleDetailScreen(
+                                titleId = tid,
+                                allLogs = listOf(recallLog),
+                                prefsSnapshot = prefs.current,
+                                repository = repository,
+                                onBack = { activeDetailTitleId = null },
+                                onOpenQuickRecord = {},
+                                onNavigateToTitle = {},
+                                onReportContent = {},
+                                returnToCalendar = navCtx?.titleId == tid && navCtx?.fromCalendar == true,
+                                onLoadedActiveLogId = { loadedId ->
+                                    vm.consumeRecallDetailContext(tid, loadedId, prefs.current.userId)?.let { id ->
+                                        repository.calendar.trackRecallDetailOpened(id)
+                                    }
+                                }
+                            )
+                        } else {
+                            TimelineScreen(
+                                allLogs = listOf(recallLog),
+                                classifications = emptyList(),
+                                prefsSnapshot = prefs.current,
+                                repository = repository,
+                                filterState = filter,
+                                onUpdateFilter = { vm.updateTimelineFilter(it) },
+                                onOpenQuickRecord = {},
+                                onOpenTitleDetail = {},
+                                onOpenCalendarTitleDetail = {},
+                                onOpenRecallTitleDetail = { recall, fromCalendar ->
+                                    vm.setTitleDetailNavContext(
+                                        TitleDetailNavContext(
+                                            titleId = recall.record.title.id,
+                                            fromCalendar = fromCalendar,
+                                            recallLogId = recall.record.id,
+                                            recallEvaluationId = recall.evaluationId,
+                                            recallUserId = prefs.current.userId
+                                        )
+                                    )
+                                    activeDetailTitleId = recall.record.title.id
+                                },
+                                onOpenReport = {},
+                                onOpenBookshelf = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        fun eventCounts(): Map<String, Int> {
+            runBlocking { repository.calendar.flushCalendarEventsNow() }
+            return analyticsCalls
+                .mapNotNull { json.parseToJsonElement(it.body).jsonObject["eventName"]?.jsonPrimitive?.content }
+                .groupingBy { it }
+                .eachCount()
+        }
+
+        // Before scrolling: recall card is composed off-screen below calendar -> eligibility=1, impression=0!
+        composeRule.waitForIdle()
+        val beforeScroll = eventCounts()
+        assertEquals(1, beforeScroll[TimelineCalendarCoordinator.EVENT_CALENDAR_ENTRY_IMPRESSION])
+        assertEquals(1, beforeScroll[TimelineCalendarCoordinator.EVENT_RECALL_ELIGIBILITY])
+        assertEquals(0, beforeScroll[TimelineCalendarCoordinator.EVENT_RECALL_IMPRESSION] ?: 0)
+        assertEquals(0, beforeScroll[TimelineCalendarCoordinator.EVENT_RECALL_DETAIL_OPEN] ?: 0)
+
+        // Scroll recall card into viewport -> impression=1!
+        composeRule.onNodeWithTag("timeline_recall_card").performScrollTo()
+        composeRule.waitForIdle()
+        val afterScroll = eventCounts()
+        assertEquals(1, afterScroll[TimelineCalendarCoordinator.EVENT_RECALL_IMPRESSION])
+
+        // Rotate Landscape -> Portrait -> Landscape for same evaluationId -> still impression=1 (0 duplicates)!
+        composeRule.runOnIdle { viewportWidthDp = 411 }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { viewportWidthDp = 891 }
+        composeRule.waitForIdle()
+        val afterRotate = eventCounts()
+        assertEquals(1, afterRotate[TimelineCalendarCoordinator.EVENT_RECALL_IMPRESSION])
+
+        // Open detail from recall card -> detail_open=1 (and impression remains 1)!
+        composeRule.onNodeWithTag("timeline_recall_open").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val afterDetail = eventCounts()
+        assertEquals(1, afterDetail[TimelineCalendarCoordinator.EVENT_RECALL_DETAIL_OPEN])
+        assertEquals(1, afterDetail[TimelineCalendarCoordinator.EVENT_RECALL_IMPRESSION])
+    }
+
+    @Test
+    fun calendarViewSwitchOffScreenDoesNotFireEntryImpressionUntilVisible() {
+        repository.calendar.remoteAnalyticsEnabled = true
+        val focusRequester = FocusRequester()
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLocale provides "ko",
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(412)
+            ) {
+                OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Spacer(modifier = Modifier.height(1200.dp))
+                        CalendarViewSwitch(
+                            isCalendarMode = false,
+                            onSelectCalendarMode = {},
+                            onVisible = { repository.calendar.trackEntryImpression() },
+                            activeFocusRequester = focusRequester
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        runBlocking { repository.calendar.flushCalendarEventsNow() }
+        assertEquals(
+            0,
+            analyticsCalls.count {
+                json.parseToJsonElement(it.body).jsonObject["eventName"]?.jsonPrimitive?.content ==
+                    TimelineCalendarCoordinator.EVENT_CALENDAR_ENTRY_IMPRESSION
+            }
+        )
+
+        composeRule.onNodeWithTag("calendar_view_switch").performScrollTo()
+        composeRule.waitForIdle()
+        runBlocking { repository.calendar.flushCalendarEventsNow() }
+        assertEquals(
+            1,
+            analyticsCalls.count {
+                json.parseToJsonElement(it.body).jsonObject["eventName"]?.jsonPrimitive?.content ==
+                    TimelineCalendarCoordinator.EVENT_CALENDAR_ENTRY_IMPRESSION
+            }
+        )
     }
 }
