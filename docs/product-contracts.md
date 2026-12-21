@@ -57,6 +57,14 @@
 8. 일반·단일 OTT·복수 OTT 목록은 삭제된 행을 제외한 뒤 페이지 크기와 다음 커서를 계산한다. 배열·페이지 응답과 커서 형식을 유지하고, 기기는 `sync/pull`로 삭제 사실을 받는다. 2026년 11월 26일 운영 API `33942ae`에 적용했다. [#182 운영 계약](changes/api-active-log-lists-182-2026-11-26.md)
 9. 활성 목록의 부재만으로 로컬 기록을 삭제하지 않는다. Web/PWA는 업데이트 후 기존 계정의 기록을 한 번 전체 동기화한 뒤 새 계정별 체크포인트에서 증분 동기화를 재개한다. 응답을 현재 계정의 Dexie에 커밋하기 전에는 완료로 인정하지 않고, 실패 시 재시도하며 tombstone·이력·미전송 편집·outbox를 보존한다. 늦은 목록 응답으로 tombstone을 부활시키지 않으며 더 최신의 실제 sync 복구는 받는다.
 
+### 월간 달력과 회상
+
+1. `GET /api/logs/calendar/month?month=YYYY-MM&timeZone=&contentType=&includeWishlist=&limit=&cursor=`는 활성 일반 기기의 현재 기록을 현지 월초 이상·다음 달 월초 미만으로 읽는다. 기본 `DONE`·`IN_PROGRESS`에 `includeWishlist=true`로 위시리스트를 추가한다. `contentType=all|video|book`, 기본 50건과 최대 100건을 지원한다.
+2. `items`는 기존 `WatchLogDto`이며, 월 경계 `from`·`to`, 처음 페이지부터 이어지는 `asOf`, `nextCursor`·`complete`를 함께 반환한다. `(watchedAt DESC, id DESC)`로 정렬한다. 계정·월·시간대·필터 불일치는 `400 cursor_scope_mismatch`, 읽는 도중 기록이나 작품 유형이 변경됐으면 `409 cursor_stale`다. 커서 없이 처음부터 재조회해 완주한 `complete=true` 범위를 정정하며 미전송 편집과 대기열을 보존한다.
+3. `GET /api/logs/calendar/recall?timeZone=`은 1년 전 ±3일, 6개월 전 ±3일, 1개월 전 ±2일의 현재 완료 기록에서 처음 일치한 구간을 고른다. 실제 메모·장소·상황이 있는 기록, 최신 감상 시각, ID 내림차순으로 한 건을 선택한다. 서버가 확인한 `eligible` 또는 `ineligible`과 `evaluationId`, `policyVersion`, 현지 `weekStart`를 반환한다. 실패·부분 캐시·오프라인의 `unknown`은 Web이 판단한다.
+4. 기존 `POST /api/nalytic/events`에서 `calendar_entry_impression`·`calendar_open`·`calendar_month_change`·`calendar_day_select`와 `recall_eligibility`·`recall_impression`·`recall_detail_open`을 받는다. 같은 동작의 `eventId`와 `occurredAt`을 재사용한다. 회상 자격은 별도로 전송하고 실제 노출·상세는 같은 불투명 `evaluationId`로 연결한다. 제목, 원문 URL, 선택 날짜, 기록·계정·기기 ID는 이벤트 속성에 넣지 않는다.
+5. `GET /internal/admin/analytics/calendar?end=YYYY-MM-DD`는 `X-Admin-Token`으로 호출하며, KST 종료일 직전의 완료된 28일을 집계한다. 종료일 생략 시 오늘이 종료 경계다. 관리자 및 관리자와 연결된 익명 활동, `test:true` 이벤트를 제외하고 자격·미확인·확정 무자격을 고유 actor로 집계한다. 회상 상세 진입은 기간 내 자격을 확인한 actor의 같은 평가에 연결한다. [기획 변경안](changes/monthly-calendar-and-recall-2026-11-24.md)
+
 ### 이야기 티켓
 
 - 활성 기기는 `POST /api/story-tickets`에 동기화한 본인의 완료·진행 기록 ID와 원본 수정 시각, 공개 옵션을 보내고 `Idempotency-Key`로 UUID를 지정한다. 같은 요청의 재시도는 기존 티켓을 반환한다. 발행자의 열린 티켓 목록은 `GET /api/story-tickets`로 조회한다.
