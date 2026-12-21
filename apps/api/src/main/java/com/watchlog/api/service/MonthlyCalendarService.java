@@ -15,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Types;
 import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -80,7 +81,7 @@ public class MonthlyCalendarService {
         }
 
         // The revision and all joined log rows must come from the same MVCC snapshot.
-        Revisions revision = revisions(userId);
+        Revisions revision = revisions(userId, pageCursor == null ? null : pageCursor.revision().changeXmin());
         if (pageCursor != null && !revision.equals(pageCursor.revision())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "cursor_stale");
         }
@@ -119,13 +120,22 @@ public class MonthlyCalendarService {
         return new RecallEvaluation("ineligible", UUID.randomUUID(), RECALL_POLICY, evaluatedAt, today, weekStart, null);
     }
 
-    private Revisions revisions(UUID userId) {
+    private Revisions revisions(UUID userId, String cursorXmin) {
+        // A write still in flight at the first read has an xid at or above its snapshot xmin.
+        // Each record's stamp increases under its row lock, so the sum advances on a later commit
+        // even if another transaction with a newer xid committed first.
         return jdbc.sql("""
-                        select coalesce((select revision from calendar_log_revisions where user_id = :user), 0) as logs,
-                               revision as titles
-                        from calendar_title_revision where id = 1
+                        select minimum.change_xmin::text as change_xmin,
+                               (coalesce((select sum(stamp) from calendar_log_revisions
+                                          where user_id = :user and change_xid >= minimum.change_xmin), 0)
+                                + coalesce((select sum(stamp) from calendar_title_revisions
+                                            where change_xid >= minimum.change_xmin), 0))::text as stamp_total
+                        from (select coalesce(cast(:xmin as xid8), pg_snapshot_xmin(pg_current_snapshot())) as change_xmin) minimum
+                        where minimum.change_xmin <= pg_snapshot_xmin(pg_current_snapshot())
                         """).param("user", userId)
-                .query((row, number) -> new Revisions(row.getLong("logs"), row.getLong("titles"))).single();
+                .param("xmin", cursorXmin, Types.VARCHAR)
+                .query((row, number) -> new Revisions(row.getString("change_xmin"), row.getString("stamp_total")))
+                .optional().orElseThrow(MonthlyCalendarService::invalidCursor);
     }
 
     private static ZoneId parseTimeZone(String value) {
@@ -175,25 +185,24 @@ public class MonthlyCalendarService {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid_cursor");
     }
 
-    private record Revisions(long logs, long titles) {}
+    private record Revisions(String changeXmin, String stampTotal) {}
 
     private record CalendarCursor(String scope, Revisions revision, Instant asOf, WatchLogCursor.Decoded position) {
         String encode() {
-            return String.join(".", "1", scope, Long.toString(revision.logs()), Long.toString(revision.titles()),
+            return String.join(".", "2", scope, revision.changeXmin(), revision.stampTotal(),
                     Long.toString(asOf.toEpochMilli()), WatchLogCursor.encode(false, position.at(), position.id()));
         }
 
         static CalendarCursor decode(String cursor) {
             if (cursor.length() > 512) throw invalidCursor();
             String[] parts = cursor.split("\\.", -1);
-            if (parts.length != 6 || !parts[0].equals("1") || !parts[1].matches("[0-9a-f]{64}") || parts[5].isBlank()) {
+            if (parts.length != 6 || !parts[0].equals("2") || !parts[1].matches("[0-9a-f]{64}")
+                    || !parts[2].matches("[1-9][0-9]{0,19}") || !parts[3].matches("0|[1-9][0-9]{0,38}") || parts[5].isBlank()) {
                 throw invalidCursor();
             }
             try {
-                long logs = Long.parseLong(parts[2]);
-                long titles = Long.parseLong(parts[3]);
-                if (logs < 0 || titles < 0) throw invalidCursor();
-                return new CalendarCursor(parts[1], new Revisions(logs, titles), Instant.ofEpochMilli(Long.parseLong(parts[4])),
+                Long.parseUnsignedLong(parts[2]);
+                return new CalendarCursor(parts[1], new Revisions(parts[2], parts[3]), Instant.ofEpochMilli(Long.parseLong(parts[4])),
                         WatchLogCursor.decode(parts[5], false));
             } catch (IllegalArgumentException invalid) {
                 throw invalidCursor();
