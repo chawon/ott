@@ -25,10 +25,6 @@ import { useYearEndRecapClock } from "@/lib/useYearEndRecapClock";
 import { occasionLabel, placeLabel, tmdbResize } from "@/lib/utils";
 import { yearEndRecapPeriod } from "@/lib/yearEndRecap";
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : null;
-}
-
 export default function MyReportPage() {
   const t = useTranslations("Report");
   const tCommon = useTranslations("Common");
@@ -72,9 +68,9 @@ export default function MyReportPage() {
           setData(result);
           setError(null);
         }
-      } catch (error) {
+      } catch {
         if (active && current === request)
-          setError(errorMessage(error) ?? t("loadError"));
+          setError(t("loadError"));
       } finally {
         if (active && current === request) setLoading(false);
       }

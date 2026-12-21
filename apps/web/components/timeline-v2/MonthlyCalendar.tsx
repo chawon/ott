@@ -15,6 +15,7 @@ import {
   type CalendarMedia,
   type CalendarNavigation,
 } from "@/lib/timelineCalendar";
+import type { RecallWindow } from "@/lib/timelineCalendarApi";
 import type { WatchLog } from "@/lib/types";
 import { formatNoteInline, statusLabel } from "@/lib/utils";
 import { monthLabel, RecordMoment, RecordPoster } from "./RecordParts";
@@ -371,10 +372,17 @@ export function MonthlyCalendar({
   );
 }
 
+const recallTimingKeys = {
+  year: "recallYear",
+  six_months: "recallSixMonths",
+  month: "recallMonth",
+} as const satisfies Record<RecallWindow, string>;
+
 export function TimelineRecallCard({
-  log, href, onVisible, onOpen, onDismiss,
+  log, recallWindow, href, onVisible, onOpen, onDismiss,
 }: {
   log: WatchLog;
+  recallWindow?: RecallWindow;
   href: string;
   onVisible: () => void;
   onOpen: () => void;
@@ -383,12 +391,19 @@ export function TimelineRecallCard({
   const t = useTranslations("TimelineCalendar");
   const ref = useCalendarImpression(onVisible);
   const labelId = useId();
+  const timingKey = recallWindow && Object.hasOwn(recallTimingKeys, recallWindow)
+    ? recallTimingKeys[recallWindow]
+    : null;
+  const timingId = timingKey ? `${labelId}-timing` : undefined;
   return (
-    <section aria-labelledby={labelId}>
+    <section aria-labelledby={labelId} aria-describedby={timingId}>
       <div className={styles.recall} ref={ref}>
         <RecordPoster log={log} variant="compact" className={styles.recallPoster} />
         <div>
-          <p id={labelId} className={styles.recallLabel}>{t("recall")}</p>
+          <div className={styles.recallLabels}>
+            <p id={labelId} className={styles.recallLabel}>{t("recall")}</p>
+            {timingKey ? <p id={timingId} className={styles.recallTiming}>{t(timingKey)}</p> : null}
+          </div>
           <Link
             id={`calendar-recall-${log.id}`}
             className={styles.titleLink}

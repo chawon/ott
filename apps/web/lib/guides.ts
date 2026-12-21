@@ -79,7 +79,7 @@ const koHub: GuideHubDocument = {
   cardLabel: "안내 보기",
   connectionTitle: "다른 기기에서도 같은 타임라인을 이어서 기록해요",
   connectionDescription:
-    "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. iPhone·iPad·Mac·Android·Windows 앱이나 웹의 ‘내 공간’에 같은 코드를 입력하면 기록을 이어볼 수 있어요.",
+    "기록이 있는 기기의 ‘내 공간’이나 저장해 둔 복구 카드에서 기록 연결 코드를 확인해 주세요. iPhone·iPad·Mac·Android·Windows 앱이나 웹의 ‘내 공간’에 같은 코드를 입력하면 기록을 이어볼 수 있어요.",
   connectionAction: "사용할 앱 살펴보기",
   closingTitle: "정답 없이, 내 방식대로 남겨요",
   closingDescription:
@@ -97,7 +97,7 @@ const enHub: GuideHubDocument = {
   cardLabel: "Read the guide",
   connectionTitle: "Keep your timeline with you",
   connectionDescription:
-    "Find your record connection code in My space on a device that has your records. Enter it in My space on iPhone, iPad, Mac, Android, Windows, or the web to continue the same timeline.",
+    "Find your record connection code in My space on a device that has your records or on your saved recovery card. Enter it in My space on iPhone, iPad, Mac, Android, Windows, or the web to continue the same timeline.",
   connectionAction: "Explore the apps",
   closingTitle: "Your records can be as simple as you like",
   closingDescription:
@@ -165,7 +165,7 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "개인 기록이 기본이고, 공유는 선택이에요",
         paragraphs: [
-          "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 나누기’를 직접 선택하면 작품과 메모가 ‘함께’ 화면에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
+          "기록은 내 타임라인에 먼저 남아요. 메모를 적는 것만으로 공개되지는 않아요. ‘함께 나누기’를 직접 선택하면 작품과 메모가 ‘함께’에 공개되고, 날짜·장소·상황은 공개되지 않아요.",
           "공유 카드도 원할 때 따로 만들 수 있어요. 나만 다시 읽을 기록은 개인 타임라인에 그대로 두어도 괜찮아요.",
         ],
       },
@@ -240,13 +240,13 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "생각이 달라지면 기록을 이어 고쳐요",
         paragraphs: [
-          "보는 중이던 시리즈를 다 봤거나, 시간이 지나 느낌과 메모가 달라졌다면 기존 기록을 수정할 수 있어요. 바뀐 내용은 히스토리에 남아, 처음의 인상과 나중의 마음을 함께 돌아볼 수 있어요.",
+          "보는 중이던 시리즈를 다 봤거나, 시간이 지나 느낌과 메모가 달라졌다면 기존 기록을 수정할 수 있어요. 바뀐 내용은 지난 기록에 남아, 처음의 인상과 나중의 마음을 함께 돌아볼 수 있어요.",
         ],
       },
       {
         title: "원할 때만 ‘함께’에 이야기를 나눠요",
         paragraphs: [
-          "‘함께 나누기’를 선택하면 작품과 메모가 ‘함께’ 화면에 공개돼요. 다른 사람들이 같은 작품에 남긴 짧은 이야기도 이곳에서 둘러볼 수 있어요. 개인 기록에 메모를 쓰는 것만으로 공개되지는 않아요.",
+          "‘함께 나누기’를 선택하면 작품과 메모가 ‘함께’에 공개돼요. 다른 사람들이 같은 작품에 남긴 짧은 이야기도 이곳에서 둘러볼 수 있어요. 개인 기록에 메모를 쓰는 것만으로 공개되지는 않아요.",
         ],
       },
     ],
@@ -274,7 +274,7 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       height: 1600,
       alt: "아직 기록이 없는 ottline 내 공간 화면에 프로필 안내, 내 기록 이어보기와 연결된 기기 영역이 보이는 모습",
       caption:
-        "첫 기록이 서버와 동기화되면 ‘내 공간’에 기록 연결 코드가 생겨요. 다른 기기에서도 같은 기록을 이어볼 수 있어요.",
+        "첫 기록이 서버와 동기화되면 ‘내 공간’에 기록 연결 코드가 생겨요. 복구 카드로 저장해 두면 다른 기기에서도 같은 기록을 이어볼 수 있어요.",
     },
     cardTitle: "부담 없이 독서 기록을 이어가는 방법",
     cardDescription:
@@ -289,9 +289,9 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
         ],
       },
       {
-        title: "책 제목이나 저자부터 찾아요",
+        title: "표지를 고르거나 책을 찾아요",
         paragraphs: [
-          "홈에서 기록 버튼을 눌러 검색창을 열고 ‘책’을 골라요. 제목이나 저자로 검색한 뒤 표지와 책 정보를 확인해 기록할 책을 선택해요.",
+          "첫 기록이라면 홈의 ‘책’ 탭에 있는 인기 도서나 최근 이야기가 오간 책의 표지를 골라 바로 기록 창을 열 수 있어요. 원하는 책이 보이지 않으면 홈에서 기록 버튼을 누르고 ‘책’을 골라 제목이나 저자로 검색해 보세요.",
         ],
         ordered: true,
         items: [
@@ -321,7 +321,7 @@ const koGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "내 기록은 이어보고, 필요할 때 내보내요",
         paragraphs: [
-          "첫 기록이 서버와 동기화되면 ‘내 공간’에서 기록 연결 코드를 확인할 수 있어요. 다른 기기의 ‘내 공간’에 이 코드를 입력하면 같은 기록을 이어볼 수 있어요. ‘내 기록 내보내기’에서는 이 기기에 저장된 기록을 CSV 파일로 내보낼 수도 있어요.",
+          "첫 기록이 서버와 동기화되면 ‘내 공간’에서 기록 연결 코드를 확인하고 복구 카드로 저장할 수 있어요. 다른 기기의 ‘내 공간’에 코드를 입력하면 같은 기록을 이어볼 수 있어요. ‘내 기록 내보내기’에서는 이 기기에 저장된 기록을 CSV 파일로 내보낼 수도 있어요.",
           "기록을 공개하는 일은 선택이에요. 메모를 적는 것만으로 공개되지는 않으니, 나만 다시 읽을 기록은 개인 타임라인에 그대로 두어도 괜찮아요.",
         ],
       },
@@ -509,7 +509,7 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
       height: 1600,
       alt: "ottline My space before the first record, with profile guidance, record connection guidance, and the Connected devices section",
       caption:
-        "Your record connection code appears in My space after your first record syncs. Use it to continue with the same records on another device.",
+        "Your record connection code appears in My space after your first record syncs. Save it on a recovery card to continue with the same records on another device.",
     },
     cardTitle: "A simple place for your reading records",
     cardDescription:
@@ -524,9 +524,9 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
         ],
       },
       {
-        title: "Begin with a title or author",
+        title: "Pick a cover or search for a book",
         paragraphs: [
-          "Use the record button on Home to open search and choose Book. Search by title or author, then check the cover and book details to select the right edition.",
+          "For your first record, open the Book tab on Home and pick a cover from popular or recently discussed books to start a draft. If you don’t see the book you want, use the record button on Home, choose Book, and search by title or author.",
         ],
         ordered: true,
         items: [
@@ -556,7 +556,7 @@ const enGuides: Record<GuideSlug, GuideDocument> = {
       {
         title: "Continue your records and keep a copy",
         paragraphs: [
-          "After your first record syncs, you can find your record connection code in My space. Enter it in My space on another device to continue with the same records. Use Export my records to export the records saved on this device as CSV.",
+          "After your first record syncs, find your record connection code in My space and save it on a recovery card. Enter the code in My space on another device to continue with the same records. Use Export my records to export the records saved on this device as CSV.",
           "Sharing is optional. Adding a note does not make it public, so records meant just for you can stay on your personal timeline.",
         ],
       },

@@ -418,10 +418,21 @@
   border-radius: calc(var(--radius) / 2);
 }
 
-.recall .recallLabel {
+.recallLabels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.65rem;
+}
+
+.recallLabel,
+.recallTiming {
   font-size: 0.875rem;
-  font-weight: 600;
   color: var(--muted-foreground);
+}
+
+.recallLabel {
+  font-weight: 600;
 }
 
 .recall .titleLink {

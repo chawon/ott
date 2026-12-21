@@ -107,7 +107,7 @@ export default async function GuideArticlePage({
           className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-brand-navy underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:text-foreground"
         >
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          <span>{hub.metaTitle}</span>
+          <span>{locale === "ko" ? "기록 가이드" : "Recording guides"}</span>
         </Link>
       </nav>
 

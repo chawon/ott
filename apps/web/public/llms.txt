@@ -1,23 +1,25 @@
 # ottline
 
-> ottline(오티티라인)은 가입 없이 영상과 책 기록을 시작하고, 개인 타임라인으로 다시 돌아보는 무료 기록 서비스입니다.
-> ottline is a free personal timeline for keeping video and book records without creating an account first.
+> ottline(오티티라인)은 가입 없이 영화·시리즈·책 기록을 시작하고, 비공개 개인 타임라인으로 다시 돌아보는 무료 기록 서비스입니다.
+> ottline is a free, private-first personal timeline for keeping movie, series, and book records without creating an account first.
 
-ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPhone·iPad(iOS/iPadOS), macOS, Windows, 브라우저 확장에서 같은 기록 흐름을 이어가고, 공식 디렉터리의 ChatGPT용 ottline(ottline 승인 화면에서 기록 연결 코드 입력)과 원격 MCP 연결로 읽기 전용 조회·추천을 지원합니다.
+ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPhone·iPad(iOS/iPadOS), macOS, Windows, 브라우저 확장에서 같은 기록 흐름을 이어가고, 공식 디렉터리의 ChatGPT용 ottline과 원격 MCP 연결(https://ottline.app/mcp)로 읽기 전용 조회·추천을 지원합니다(현재 브라우저 연결, 무코드 새 타임라인 시작, 또는 내 공간·복구 카드에서 확인한 기록 연결 코드 입력을 지원하며 메모·장소·상황은 기본 제외되고 ottline 승인 화면에서 직접 선택한 경우에만 공유합니다).
+
+Available in Korean and English across Web, installable PWA, Android, iPhone, iPad, macOS, Windows, and browser extensions, ottline also supports read-only timeline lookup and recommendations through ottline for ChatGPT and remote MCP connections (https://ottline.app/mcp). You can connect from your current browser, start a new timeline without a code, or enter the record connection code from My space or a saved recovery card on the ottline approval page; notes, places, and occasions stay off by default unless selected during approval.
 
 ## How data works
 
-- 기록은 현재 기기에 먼저 저장됩니다.
-- 인터넷에 연결되면 기기에 먼저 보관한 기록이 서버와 자동으로 동기화됩니다.
-- 기록 연결 코드로 다른 기기를 연결하면 같은 타임라인을 이어볼 수 있습니다.
-- 공개 기록·댓글을 남기면 해당 내용이 다른 사용자에게 표시됩니다.
-- 서비스 안정성과 사용 흐름을 이해하기 위한 운영 분석 정보가 처리됩니다.
-- 기기 연결, 내보내기, 데이터 관리는 내 공간에서 제공합니다.
+- 기록은 현재 기기에 먼저 저장되며, 인터넷에 연결되면 서버와 자동으로 동기화됩니다. (Records save locally on your device first and sync automatically when online.)
+- 내 공간이나 저장해 둔 복구 카드에서 확인한 기록 연결 코드를 다른 기기에 입력하면 같은 타임라인을 이어볼 수 있습니다. (Enter the record connection code from My space or your saved recovery card on another device to continue the same timeline.)
+- 모든 기록은 기본 비공개입니다. 직접 ‘함께 나누기’로 공개하거나, 링크를 가진 사람만 선택한 항목을 볼 수 있는 이야기 티켓을 전달하거나, 만든 공유 카드 이미지를 직접 외부에 보낼 때만 해당 내용이 공유되며 공유 카드 이미지를 기기에 저장하는 것만으로는 외부에 전송되지 않습니다. (Records stay private by default. Nothing is shared unless you publish with Share in Together, share a story ticket link so people with the link can view the details you selected, or send a share card image yourself—saving a share card image to your device alone does not send it anywhere.)
+- 추천 질문은 내 공간에서 이 기기의 기록으로 만들어 연결 없이 복사할 수 있습니다. 메모·장소·상황은 기본 제외되며, 포함하려면 복사 전에 내 공간에서 직접 선택합니다. (My space makes a recommendation prompt from the records on this device that you can copy without connecting. Notes, places, and occasions are off by default; select them in My space before copying to include them.)
+- 기기 연결, CSV 내보내기, 로컬 데이터 초기화와 서버 데이터 전체 삭제는 내 공간에서 구분해 제공합니다. (Device connection, CSV export, local data reset, and full server data deletion are managed separately in My space.)
+- 서비스 안정성과 사용 흐름을 이해하기 위한 운영 분석 정보가 처리됩니다. (Operational analytics are processed to maintain service reliability and understand usage flows.)
 
 ## Main pages
 
-- [Home](https://ottline.app/): 영상·책 기록 시작
-- [English home](https://ottline.app/en): Start a video or book record
+- [Home](https://ottline.app/): 영화·시리즈·책 기록 시작
+- [English home](https://ottline.app/en): Start a movie, series, or book record
 - [About](https://ottline.app/about): 서비스 소개와 지원 플랫폼
 - [About in English](https://ottline.app/en/about): Product overview and supported platforms
 - [AI 연결 안내](https://ottline.app/ai/connect): ChatGPT용 ottline과 원격 MCP 연결 방법
@@ -25,11 +27,14 @@ ottline은 한국어와 영어로 제공되며 Web, 설치형 PWA, Android, iPho
 - [Guide](https://ottline.app/guide): 영상·책 기록 가이드
 - [Guides in English](https://ottline.app/en/guide): Video and book recording guides
 - [Public records](https://ottline.app/public): 공개 기록 목록
-- [FAQ](https://ottline.app/faq): 기록 보관, 기기 연결, 내보내기 안내
+- [FAQ](https://ottline.app/faq): 기록 보관, 기기 연결, 비공개 범위, AI 연결, 내보내기 안내
+- [FAQ in English](https://ottline.app/en/faq): Storage, device sync, privacy, AI connections, and CSV export
 - [Privacy policy](https://ottline.app/privacy): 데이터 처리와 보관 정책
 
 ## Product boundaries
 
-- 모든 기능은 무료입니다.
-- ottline의 중심은 추천 피드가 아니라 개인 기록, 회상, 공유입니다.
-- 개인 타임라인과 기록 편집 화면은 검색 색인 대상이 아닙니다.
+- 모든 기능은 무료입니다. (All features are free with no mandatory sign-up.)
+- 별점 대신 선택형 세 가지 느낌과 메모를 남길 수 있으며, 메모가 비어 있어도 완성된 기록입니다. (Three optional feelings replace star ratings; a record without a note is still complete.)
+- ottline의 중심은 추천 피드가 아니라 개인 기록, 회상, 선택적 공유입니다. (ottline centers on personal records, recall, and opt-in sharing rather than recommendation feeds.)
+- AI 연결은 모두 읽기 전용이며 내 공간의 연결된 기기에서 언제든 해제할 수 있습니다. (All AI connections are read-only and can be disconnected anytime under My space > Connected devices.)
+- 개인 타임라인과 기록 편집 화면은 검색 색인 대상이 아닙니다. (Personal timelines and account management pages are excluded from search indexing.)
