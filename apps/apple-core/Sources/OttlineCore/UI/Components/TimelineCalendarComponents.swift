@@ -308,7 +308,7 @@ private struct CalendarCellCoverView: View {
     @State private var loadedUrl: URL?
 
     var body: some View {
-        let resolvedUrl = tmdbResizeUrl(posterUrl, bucket: "w185").flatMap(URL.init(string:))
+        let resolvedUrl = tmdbResizeUrl(posterUrl, bucket: "w342").flatMap(URL.init(string:))
         let activeImage: OttlinePlatformImage? = {
             guard let resolvedUrl else { return nil }
             if let hit = OttlinePosterImageCache.shared.cachedImage(for: resolvedUrl) {
@@ -322,15 +322,14 @@ private struct CalendarCellCoverView: View {
 
         Group {
             if let activeImage {
-                let img = OttlinePosterImageCache.swiftUIImage(activeImage)
-                if titleType == .book {
-                    ZStack {
-                        palette.mutedBg
-                        img.resizable().scaledToFit()
-                    }
-                } else {
-                    img.resizable().scaledToFill()
-                }
+                OttlinePosterImageCache.swiftUIImage(activeImage)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(palette.border.opacity(0.6), lineWidth: 0.5)
+                    )
             } else {
                 ZStack {
                     palette.paperStrong
@@ -342,13 +341,15 @@ private struct CalendarCellCoverView: View {
                         .padding(.horizontal, 3)
                         .padding(.vertical, 2)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
                         .stroke(palette.border, lineWidth: 0.75)
                 )
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
         .task(id: resolvedUrl) {
             guard let resolvedUrl else {
                 loadedImage = nil
@@ -774,14 +775,25 @@ public struct TimelineCalendarSectionView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
     }
 
-    private var cellMinHeight: CGFloat {
+    private var coverSlotHeight: CGFloat {
         if dynamicTypeSize.isAccessibilitySize {
-            return layoutMode.isTwoColumn ? 104 : 84
+            return layoutMode.isTwoColumn ? 64 : 44
         }
         switch layoutMode {
-        case .compact: return 74
-        case .padSpread: return 86
-        case .macSpread: return 96
+        case .compact: return 54
+        case .padSpread: return 70
+        case .macSpread: return 80
+        }
+    }
+
+    private var cellMinHeight: CGFloat {
+        if dynamicTypeSize.isAccessibilitySize {
+            return layoutMode.isTwoColumn ? 116 : 92
+        }
+        switch layoutMode {
+        case .compact: return 82
+        case .padSpread: return 100
+        case .macSpread: return 112
         }
     }
 
@@ -819,18 +831,19 @@ public struct TimelineCalendarSectionView: View {
                     }
                 }
 
-                if let rep = representative {
-                    CalendarCellCoverView(
-                        posterUrl: TimelineCalendarHelper.resolvedPosterUrl(rep),
-                        titleName: rep.title.name,
-                        titleType: rep.title.type,
-                        isCompactDynamicLarge: isAccessibleLarge
-                    )
+                Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: isAccessibleLarge ? 38 : (layoutMode.isTwoColumn ? 62 : 46))
-                } else {
-                    Spacer(minLength: 0)
-                }
+                    .frame(height: coverSlotHeight)
+                    .overlay(alignment: .center) {
+                        if let rep = representative {
+                            CalendarCellCoverView(
+                                posterUrl: TimelineCalendarHelper.resolvedPosterUrl(rep),
+                                titleName: rep.title.name,
+                                titleType: rep.title.type,
+                                isCompactDynamicLarge: isAccessibleLarge
+                            )
+                        }
+                    }
             }
             .padding(layoutMode.isTwoColumn ? 5 : 4)
             .frame(maxWidth: .infinity, minHeight: cellMinHeight, alignment: .topLeading)
