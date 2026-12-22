@@ -1689,151 +1689,163 @@ class TimelineCalendar345Test {
         var failOct = true
         val octRequests = AtomicInteger(0)
 
-        monthHandler = { req ->
-            val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
-            val (fromMs, toMs) = TimelineCalendarHelper.calendarMonthBoundsMillis(month, ZoneId.of("Asia/Seoul"))
-            when (month) {
-                "2026-11" -> {
-                    if (blockNov) recreateApiLatch.await(5, TimeUnit.SECONDS)
-                    MockResponse().setResponseCode(200).setBody(
-                        json.encodeToString(
-                            CalendarMonthPageResponse(
-                                items = novLogs,
-                                from = Instant.ofEpochMilli(fromMs).toString(),
-                                to = Instant.ofEpochMilli(toMs).toString(),
-                                asOf = "2026-12-21T07:00:00Z",
-                                complete = true,
-                                nextCursor = null
-                            )
-                        )
-                    )
-                }
-                "2026-10" -> {
-                    octRequests.incrementAndGet()
-                    octStartedLatch.countDown()
-                    slowOctLatch.await(5, TimeUnit.SECONDS)
-                    if (failOct) {
-                        MockResponse().setResponseCode(500).setBody("""{"error":"server_error"}""")
-                    } else {
+        try {
+            monthHandler = { req ->
+                val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
+                val (fromMs, toMs) = TimelineCalendarHelper.calendarMonthBoundsMillis(month, ZoneId.of("Asia/Seoul"))
+                when (month) {
+                    "2026-11" -> {
+                        if (blockNov) recreateApiLatch.await(5, TimeUnit.SECONDS)
                         MockResponse().setResponseCode(200).setBody(
                             json.encodeToString(
                                 CalendarMonthPageResponse(
-                                    items = emptyList(),
+                                    items = novLogs,
                                     from = Instant.ofEpochMilli(fromMs).toString(),
                                     to = Instant.ofEpochMilli(toMs).toString(),
-                                    asOf = "2026-12-21T07:01:00Z",
+                                    asOf = "2026-12-21T07:00:00Z",
                                     complete = true,
                                     nextCursor = null
                                 )
                             )
                         )
                     }
-                }
-                else -> MockResponse().setResponseCode(200).setBody(
-                    json.encodeToString(
-                        CalendarMonthPageResponse(
-                            items = emptyList(),
-                            from = Instant.ofEpochMilli(fromMs).toString(),
-                            to = Instant.ofEpochMilli(toMs).toString(),
-                            asOf = "2026-12-21T07:02:00Z",
-                            complete = true,
-                            nextCursor = null
+                    "2026-10" -> {
+                        octRequests.incrementAndGet()
+                        octStartedLatch.countDown()
+                        slowOctLatch.await(5, TimeUnit.SECONDS)
+                        if (failOct) {
+                            MockResponse().setResponseCode(500).setBody("""{"error":"server_error"}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody(
+                                json.encodeToString(
+                                    CalendarMonthPageResponse(
+                                        items = emptyList(),
+                                        from = Instant.ofEpochMilli(fromMs).toString(),
+                                        to = Instant.ofEpochMilli(toMs).toString(),
+                                        asOf = "2026-12-21T07:01:00Z",
+                                        complete = true,
+                                        nextCursor = null
+                                    )
+                                )
+                            )
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(200).setBody(
+                        json.encodeToString(
+                            CalendarMonthPageResponse(
+                                items = emptyList(),
+                                from = Instant.ofEpochMilli(fromMs).toString(),
+                                to = Instant.ofEpochMilli(toMs).toString(),
+                                asOf = "2026-12-21T07:02:00Z",
+                                complete = true,
+                                nextCursor = null
+                            )
                         )
                     )
-                )
+                }
             }
-        }
 
-        val vm = OttlineMainViewModel(SavedStateHandle())
-        vm.updateTimelineFilter {
-            it.copy(viewMode = "CALENDAR", calendarMonth = "2026-11")
-        }
-        var recreateKey by mutableIntStateOf(0)
-        var displayedLogs by mutableStateOf(novLogs)
-        var localLogsLoaded by mutableStateOf(true)
+            val vm = OttlineMainViewModel(SavedStateHandle())
+            vm.updateTimelineFilter {
+                it.copy(viewMode = "CALENDAR", calendarMonth = "2026-11")
+            }
+            var recreateKey by mutableIntStateOf(0)
+            var displayedLogs by mutableStateOf(novLogs)
+            var localLogsLoaded by mutableStateOf(true)
 
-        composeRule.setContent {
-            val filter by vm.timelineFilter.collectAsState()
-            CompositionLocalProvider(
-                LocalAppLocale provides "ko",
-                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(412)
-            ) {
-                OttlineTheme(themeMode = ThemeMode.LIGHT) {
-                    key(recreateKey) {
-                        TimelineScreen(
-                            allLogs = displayedLogs,
-                            classifications = emptyList(),
-                            prefsSnapshot = prefs.current,
-                            repository = repository,
-                            filterState = filter,
-                            onUpdateFilter = { vm.updateTimelineFilter(it) },
-                            onOpenQuickRecord = {},
-                            onOpenTitleDetail = {},
-                            onOpenReport = {},
-                            onOpenBookshelf = {},
-                            localLogsLoaded = localLogsLoaded
-                        )
+            composeRule.setContent {
+                val filter by vm.timelineFilter.collectAsState()
+                CompositionLocalProvider(
+                    LocalAppLocale provides "ko",
+                    LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(412)
+                ) {
+                    OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                        key(recreateKey) {
+                            TimelineScreen(
+                                allLogs = displayedLogs,
+                                classifications = emptyList(),
+                                prefsSnapshot = prefs.current,
+                                repository = repository,
+                                filterState = filter,
+                                onUpdateFilter = { vm.updateTimelineFilter(it) },
+                                onOpenQuickRecord = {},
+                                onOpenTitleDetail = {},
+                                onOpenReport = {},
+                                onOpenBookshelf = {},
+                                localLogsLoaded = localLogsLoaded
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // Initial load populates 2026-11 cache (2 records)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+            // Initial load populates 2026-11 cache (2 records)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
 
-        // Part A: Recreate screen while local logs are not yet loaded AND API is delayed
-        // -> must keep intact 2 records and NEVER flash false empty-month notice!
-        blockNov = true
-        composeRule.runOnIdle {
-            localLogsLoaded = false
-            displayedLogs = emptyList()
-            recreateKey++
-        }
-        composeRule.waitForIdle()
-        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
-        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+            // Part A: Recreate screen while local logs are not yet loaded AND API is delayed
+            // -> must keep intact 2 records and NEVER flash false empty-month notice!
+            blockNov = true
+            composeRule.runOnIdle {
+                localLogsLoaded = false
+                displayedLogs = emptyList()
+                recreateKey++
+            }
+            composeRule.waitForIdle()
+            assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+            composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
 
-        recreateApiLatch.countDown()
-        composeRule.runOnIdle {
-            localLogsLoaded = true
-            displayedLogs = novLogs
-        }
-        composeRule.waitForIdle()
-        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
-        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+            recreateApiLatch.countDown()
+            composeRule.runOnIdle {
+                localLogsLoaded = true
+                displayedLogs = novLogs
+            }
+            composeRule.waitForIdle()
+            assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+            composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
 
-        // Part B: Uncached month (2026-10) delayed > 300ms:
-        //  < 300ms: no spinner, no loading banner, no empty notice
-        //  >= 300ms: inline spinner shown with loading a11y label, still no empty notice
-        //  500 error: unconfirmed ERROR notice shown (NOT emptyMonth)
-        //  retry with complete=true items=[]: confirmed emptyMonth notice shown
-        composeRule.mainClock.autoAdvance = false
-        composeRule.runOnIdle {
-            vm.updateTimelineFilter { it.copy(calendarMonth = "2026-10") }
-        }
-        composeRule.mainClock.advanceTimeBy(100L)
-        assertEquals(0, composeRule.onAllNodesWithText("이달 기록을 불러오고 있어요.").fetchSemanticsNodes().size)
-        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
-        composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
+            // Part B: Uncached month (2026-10) delayed > 300ms:
+            //  < 300ms: no spinner, no loading banner, no empty notice
+            //  >= 300ms: inline spinner shown with loading a11y label, still no empty notice
+            //  500 error: unconfirmed ERROR notice shown (NOT emptyMonth)
+            //  retry with complete=true items=[]: confirmed emptyMonth notice shown
+            composeRule.mainClock.autoAdvance = false
+            composeRule.runOnIdle {
+                vm.updateTimelineFilter { it.copy(calendarMonth = "2026-10") }
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+            assertTrue("Expected 2026-10 request to start", octStartedLatch.await(5, TimeUnit.SECONDS))
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
 
-        composeRule.mainClock.advanceTimeBy(250L)
-        composeRule.onNodeWithTag("calendar_loading_indicator").assertExists()
-        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+            composeRule.mainClock.advanceTimeBy(100L)
+            assertEquals(0, composeRule.onAllNodesWithText("이달 기록을 불러오고 있어요.").fetchSemanticsNodes().size)
+            assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+            composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
 
-        composeRule.mainClock.autoAdvance = true
-        assertTrue("Expected 2026-10 request to start", octStartedLatch.await(5, TimeUnit.SECONDS))
-        slowOctLatch.countDown()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("이달 기록을 불러오지 못했어요. 이 기기에 저장된 기록을 보여드려요.").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
-        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+            composeRule.mainClock.advanceTimeBy(350L)
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNodeWithTag("calendar_loading_indicator").assertExists()
+            composeRule.onNodeWithContentDescription("이달 기록을 불러오고 있어요.").assertExists()
+            assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
 
-        failOct = false
-        composeRule.onNodeWithTag("calendar_retry_button").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().isNotEmpty()
+            slowOctLatch.countDown()
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithText("이달 기록을 불러오지 못했어요. 이 기기에 저장된 기록을 보여드려요.").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
+            assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+
+            failOct = false
+            composeRule.onNodeWithTag("calendar_retry_button").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            recreateApiLatch.countDown()
+            slowOctLatch.countDown()
+            composeRule.mainClock.autoAdvance = true
         }
     }
 }

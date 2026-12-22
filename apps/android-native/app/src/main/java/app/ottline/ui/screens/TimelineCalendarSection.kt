@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +96,6 @@ import app.ottline.ui.i18n.tr
 import app.ottline.ui.theme.LocalOttlinePalette
 import coil3.compose.SubcomposeAsyncImage
 import java.time.ZoneId
-import kotlinx.coroutines.delay
 
 @Composable
 private fun Modifier.onViewportImpression(
@@ -383,7 +383,10 @@ fun MonthlyCalendarCard(
     var showDelayedLoading by remember { mutableStateOf(false) }
     LaunchedEffect(loadState) {
         if (loadState == CalendarLoadState.LOADING) {
-            delay(300L)
+            val startNs = withFrameNanos { it }
+            while (withFrameNanos { it } - startNs < 300_000_000L) {
+                // Wait 300ms on Compose's MonotonicFrameClock (Choreographer on device, mainClock in tests)
+            }
             showDelayedLoading = true
         } else {
             showDelayedLoading = false
