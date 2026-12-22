@@ -5,7 +5,9 @@ import OttlineCore
 
 public struct MacTimelineSpreadView: View {
     @ObservedObject public var repository: OttlineRepository
+    @ObservedObject private var calendarCoordinator: TimelineCalendarCoordinator
     @Bindable public var appState: OttlineMacAppState
+    public var isVisible: Bool
 
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
@@ -29,10 +31,13 @@ public struct MacTimelineSpreadView: View {
     @State private var editionCandidates: [TitleSearchItem] = []
     @State private var editionPickerTitle: String = ""
     @State private var showEditionPicker: Bool = false
+    @State private var recallFocusReturnToken: Int = 0
 
-    public init(repository: OttlineRepository, appState: OttlineMacAppState) {
+    public init(repository: OttlineRepository, appState: OttlineMacAppState, isVisible: Bool = true) {
         self._repository = ObservedObject(wrappedValue: repository)
+        self._calendarCoordinator = ObservedObject(wrappedValue: repository.calendarCoordinator)
         self.appState = appState
+        self.isVisible = isVisible
         self._recCoordinator = StateObject(wrappedValue: FutureTimelineCoordinator(repository: repository))
     }
 
@@ -70,55 +75,120 @@ public struct MacTimelineSpreadView: View {
         let hasActiveFilters = momentFilterCount > 0
             || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || typeFilter != "all"
-        let useStickyFooter = futureMode || totalFilteredCount <= 4
+        let isCalendarMode = !futureMode && calendarCoordinator.navigation.viewMode == .calendar
+        let useStickyFooter = futureMode || isCalendarMode || totalFilteredCount <= 4
         let filterTriggerKey = "\(typeFilter)-\(statusFilter?.rawValue ?? "")-\(platformFilter)-\(placeFilter?.rawValue ?? "")-\(occasionFilter?.rawValue ?? "")-\(originFilter?.rawValue ?? "")-\(searchQuery)"
+        let recallTriggerKey = "\(isVisible)-\(futureMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
+        let calendarTriggerKey = "\(isVisible)-\(isCalendarMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
 
         Group {
             if useStickyFooter {
                 GeometryReader { scrollGeo in
-                    ScrollView {
-                        OttlineStickyFooterLayout(
-                            minHeight: scrollGeo.size.height,
-                            topPadding: 24,
-                            bottomPadding: 28,
-                            minSpacing: 24
-                        ) {
-                            VStack(alignment: .leading, spacing: 20) {
-                                desktopHeaderBar(snap: snap, nickname: nickname, personaTitle: personaTitle)
+                    let calendarContentWidth = max(320, min(1280, scrollGeo.size.width) - 64)
+                    ScrollViewReader { scrollProxy in
+                        ScrollView {
+                            OttlineStickyFooterLayout(
+                                minHeight: scrollGeo.size.height,
+                                topPadding: 24,
+                                bottomPadding: 28,
+                                minSpacing: 24
+                            ) {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    desktopHeaderBar(snap: snap, nickname: nickname, personaTitle: personaTitle)
 
-                                if futureMode {
-                                    futureTimelineDesktopSection
-                                } else {
-                                    filterDesktopBar(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
-
-                                    if repository.logs.isEmpty {
-                                        emptyNoLogsCard
-                                    } else if monthGroups.isEmpty {
-                                        emptyFilteredCard
+                                    if futureMode {
+                                        futureTimelineDesktopSection
                                     } else {
-                                        ForEach(monthGroups) { group in
-                                            VStack(alignment: .leading, spacing: 12) {
-                                                desktopMonthHeader(group.monthKey)
-                                                LazyVGrid(
-                                                    columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)],
-                                                    spacing: 16
-                                                ) {
-                                                    ForEach(group.logs) { log in
-                                                        timelineDesktopCard(log)
+                                        if let recall = calendarCoordinator.recallModel {
+                                            TimelineRecallCardView(
+                                                model: recall,
+                                                timeZone: calendarCoordinator.currentTimeZone(),
+                                                isVisible: isVisible,
+                                                restoreFocusToken: recallFocusReturnToken,
+                                                onCardAppeared: { evalId in
+                                                    calendarCoordinator.trackRecallImpression(evaluationId: evalId)
+                                                },
+                                                onOpenDetail: { model in
+                                                    calendarCoordinator.navigation.lastReturnFocusTarget = .recallCard
+                                                    appState.overlayStack.append(
+                                                        .titleDetailFromCalendar(
+                                                            titleId: model.record.title.id,
+                                                            logId: model.record.id,
+                                                            recallEvaluationId: model.evaluationId,
+                                                            backToCalendar: calendarCoordinator.navigation.viewMode == .calendar
+                                                        )
+                                                    )
+                                                },
+                                                onDismiss: {
+                                                    calendarCoordinator.dismissActiveRecall()
+                                                }
+                                            )
+                                        }
+
+                                        if isCalendarMode {
+                                            TimelineCalendarSectionView(
+                                                coordinator: calendarCoordinator,
+                                                layoutMode: .macSpread(availableWidth: calendarContentWidth),
+                                                isVisible: isVisible,
+                                                onOpenRecordDetail: { log in
+                                                    appState.overlayStack.append(
+                                                        .titleDetailFromCalendar(
+                                                            titleId: log.title.id,
+                                                            logId: log.id,
+                                                            recallEvaluationId: nil,
+                                                            backToCalendar: true
+                                                        )
+                                                    )
+                                                },
+                                                onOpenQuickRecord: { req in
+                                                    appState.quickRecordRequest = req
+                                                },
+                                                onSyncMediaFilter: { media in
+                                                    typeFilter = media.typeFilterKey
+                                                }
+                                            )
+                                        } else {
+                                            filterDesktopBar(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
+
+                                            if repository.logs.isEmpty {
+                                                emptyNoLogsCard
+                                            } else if monthGroups.isEmpty {
+                                                emptyFilteredCard
+                                            } else {
+                                                ForEach(monthGroups) { group in
+                                                    VStack(alignment: .leading, spacing: 12) {
+                                                        desktopMonthHeader(group.monthKey)
+                                                        LazyVGrid(
+                                                            columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)],
+                                                            spacing: 16
+                                                        ) {
+                                                            ForEach(group.logs) { log in
+                                                                timelineDesktopCard(log)
+                                                            }
+                                                        }
                                                     }
                                                 }
+                                                if hasMorePages { desktopLoadMoreButton }
                                             }
                                         }
-                                        if hasMorePages { desktopLoadMoreButton }
                                     }
                                 }
-                            }
 
-                            OttlineAppFooter(bottomPadding: 0)
+                                OttlineAppFooter(bottomPadding: 0)
+                            }
+                            .frame(maxWidth: 1280, alignment: .leading)
+                            .padding(.horizontal, 32)
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: 1280, alignment: .leading)
-                        .padding(.horizontal, 32)
-                        .frame(maxWidth: .infinity)
+                        .onChange(of: isVisible) { _, nowVisible in
+                            if nowVisible && isCalendarMode,
+                               calendarCoordinator.navigation.lastReturnFocusTarget != .recallCard,
+                               let anchor = calendarCoordinator.navigation.calendarScrollAnchorId {
+                                DispatchQueue.main.async {
+                                    scrollProxy.scrollTo(anchor, anchor: .center)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -126,6 +196,31 @@ public struct MacTimelineSpreadView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 20) {
                             desktopHeaderBar(snap: snap, nickname: nickname, personaTitle: personaTitle)
+                            if let recall = calendarCoordinator.recallModel {
+                                TimelineRecallCardView(
+                                    model: recall,
+                                    timeZone: calendarCoordinator.currentTimeZone(),
+                                    isVisible: isVisible,
+                                    restoreFocusToken: recallFocusReturnToken,
+                                    onCardAppeared: { evalId in
+                                        calendarCoordinator.trackRecallImpression(evaluationId: evalId)
+                                    },
+                                    onOpenDetail: { model in
+                                        calendarCoordinator.navigation.lastReturnFocusTarget = .recallCard
+                                        appState.overlayStack.append(
+                                            .titleDetailFromCalendar(
+                                                titleId: model.record.title.id,
+                                                logId: model.record.id,
+                                                recallEvaluationId: model.evaluationId,
+                                                backToCalendar: false
+                                            )
+                                        )
+                                    },
+                                    onDismiss: {
+                                        calendarCoordinator.dismissActiveRecall()
+                                    }
+                                )
+                            }
                             filterDesktopBar(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
                         }
                         .padding(.bottom, 20)
@@ -161,18 +256,47 @@ public struct MacTimelineSpreadView: View {
             }
         }
         .onAppear {
+            calendarCoordinator.syncEnvironmentIfNeeded()
+            if isVisible && !futureMode {
+                calendarCoordinator.trackEntryImpression()
+            }
             if let pf = appState.pendingPlaceFilter {
+                calendarCoordinator.setViewMode(.list)
                 placeFilter = pf
                 filterExpanded = true
                 appState.pendingPlaceFilter = nil
             }
             if let of = appState.pendingOccasionFilter {
+                calendarCoordinator.setViewMode(.list)
                 occasionFilter = of
                 filterExpanded = true
                 appState.pendingOccasionFilter = nil
             }
         }
+        .onChange(of: isVisible) { _, nowVisible in
+            if nowVisible && !futureMode {
+                calendarCoordinator.syncEnvironmentIfNeeded()
+                calendarCoordinator.trackEntryImpression()
+                if calendarCoordinator.navigation.lastReturnFocusTarget == .recallCard {
+                    recallFocusReturnToken += 1
+                }
+            }
+        }
+        .onChange(of: typeFilter) { _, nextType in
+            calendarCoordinator.selectMedia(CalendarMedia.fromTypeFilter(nextType))
+        }
+        .task(id: recallTriggerKey) {
+            if isVisible && !futureMode {
+                calendarCoordinator.refreshRecall()
+            }
+        }
+        .task(id: calendarTriggerKey) {
+            if isVisible && isCalendarMode {
+                calendarCoordinator.refreshActiveMonth()
+            }
+        }
         .task(id: filterTriggerKey) {
+            guard !isCalendarMode else { return }
             await loadFirstServerPage()
         }
         .onChange(of: locale) { _, nextLocale in
@@ -228,6 +352,14 @@ public struct MacTimelineSpreadView: View {
 
             FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                 if !futureMode {
+                    TimelineViewModeToggle(
+                        mode: calendarCoordinator.navigation.viewMode,
+                        minHeight: 38,
+                        onSelect: { mode in
+                            calendarCoordinator.setViewMode(mode)
+                        }
+                    )
+
                     Button {
                         appState.overlayStack.append(.report)
                     } label: {

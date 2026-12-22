@@ -284,6 +284,7 @@ public final class AppPreferences: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    internal var userDefaultsForCore: UserDefaults { defaults }
     private let groupDefaults: UserDefaults?
     private let keychainService: String
     /// Two-tier recovery vault (`device_local` + `account_cloud`).

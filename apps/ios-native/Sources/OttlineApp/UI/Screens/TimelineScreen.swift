@@ -3,11 +3,14 @@ import OttlineCore
 
 public struct TimelineScreen: View {
     @ObservedObject public var repository: OttlineRepository
+    @ObservedObject private var calendarCoordinator: TimelineCalendarCoordinator
     public var initialPlaceFilter: Place?
     public var initialOccasionFilter: Occasion?
+    public var isVisible: Bool
     public var onClearInitialMomentFilter: () -> Void
     public var onOpenQuickRecord: (QuickRecordRequest) -> Void
     public var onOpenTitleDetail: (String) -> Void
+    public var onOpenCalendarTitleDetail: ((String, String?, String?, Bool) -> Void)?
     public var onOpenReport: () -> Void
     public var onOpenBookshelf: (Int?) -> Void
     public var onOpenShareCard: (WatchLog) -> Void
@@ -45,24 +48,30 @@ public struct TimelineScreen: View {
     @State private var editionPickerSourceTitle: String = ""
     // Edition picker for Future Timeline catalog connection
     @State private var showEditionPicker: Bool = false
+    @State private var recallFocusReturnToken: Int = 0
 
     public init(
         repository: OttlineRepository,
         initialPlaceFilter: Place? = nil,
         initialOccasionFilter: Occasion? = nil,
+        isVisible: Bool = true,
         onClearInitialMomentFilter: @escaping () -> Void = {},
         onOpenQuickRecord: @escaping (QuickRecordRequest) -> Void,
         onOpenTitleDetail: @escaping (String) -> Void,
+        onOpenCalendarTitleDetail: ((String, String?, String?, Bool) -> Void)? = nil,
         onOpenReport: @escaping () -> Void,
         onOpenBookshelf: @escaping (Int?) -> Void = { _ in },
         onOpenShareCard: @escaping (WatchLog) -> Void = { _ in }
     ) {
         self._repository = ObservedObject(wrappedValue: repository)
+        self._calendarCoordinator = ObservedObject(wrappedValue: repository.calendarCoordinator)
         self.initialPlaceFilter = initialPlaceFilter
         self.initialOccasionFilter = initialOccasionFilter
+        self.isVisible = isVisible
         self.onClearInitialMomentFilter = onClearInitialMomentFilter
         self.onOpenQuickRecord = onOpenQuickRecord
         self.onOpenTitleDetail = onOpenTitleDetail
+        self.onOpenCalendarTitleDetail = onOpenCalendarTitleDetail
         self.onOpenReport = onOpenReport
         self.onOpenBookshelf = onOpenBookshelf
         self.onOpenShareCard = onOpenShareCard
@@ -113,47 +122,84 @@ public struct TimelineScreen: View {
             || typeFilter != "all"
 
         let filterTriggerKey = "\(typeFilter)-\(statusFilter?.rawValue ?? "")-\(platformFilter)-\(placeFilter?.rawValue ?? "")-\(occasionFilter?.rawValue ?? "")-\(originFilter?.rawValue ?? "")-\(searchQuery)"
-        let useStickyFooter = futureMode || totalFilteredCount <= 4
+        let isCalendarMode = !futureMode && calendarCoordinator.navigation.viewMode == .calendar
+        let useStickyFooter = futureMode || isCalendarMode || totalFilteredCount <= 4
+        let recallTriggerKey = "\(isVisible)-\(futureMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
+        let calendarTriggerKey = "\(isVisible)-\(isCalendarMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
 
         Group {
             if useStickyFooter {
                 GeometryReader { scrollGeo in
-                    ScrollView {
-                        OttlineStickyFooterLayout(
-                            minHeight: scrollGeo.size.height,
-                            topPadding: metrics.isSpread ? 24 : 18,
-                            bottomPadding: 24,
-                            minSpacing: 20
-                        ) {
-                            VStack(alignment: .leading, spacing: 20) {
-                                OttlineDeferredSection {
-                                    timelineTopHeaderSections(
-                                        snap: snap,
-                                        nickname: nickname,
-                                        personaTitle: personaTitle,
-                                        momentFilterCount: momentFilterCount,
-                                        hasActiveFilters: hasActiveFilters
-                                    )
+                    let calendarContentWidth = max(320, min(scrollGeo.size.width, metrics.maxContentWidth) - metrics.horizontalPadding * 2)
+                    ScrollViewReader { scrollProxy in
+                        ScrollView {
+                            OttlineStickyFooterLayout(
+                                minHeight: scrollGeo.size.height,
+                                topPadding: metrics.isSpread ? 24 : 18,
+                                bottomPadding: 24,
+                                minSpacing: 20
+                            ) {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    OttlineDeferredSection {
+                                        timelineTopHeaderSections(
+                                            snap: snap,
+                                            nickname: nickname,
+                                            personaTitle: personaTitle,
+                                            momentFilterCount: momentFilterCount,
+                                            hasActiveFilters: hasActiveFilters
+                                        )
+                                    }
+
+                                    if futureMode {
+                                        OttlineDeferredSection {
+                                            futureTimelineContent(allLogsCount: allLogs.count)
+                                        }
+                                    } else if isCalendarMode {
+                                        OttlineDeferredSection {
+                                            TimelineCalendarSectionView(
+                                                coordinator: calendarCoordinator,
+                                                layoutMode: metrics.isSpread ? .padSpread(availableWidth: calendarContentWidth) : .compact,
+                                                isVisible: isVisible,
+                                                onOpenRecordDetail: { log in
+                                                    openCalendarRecordDetail(titleId: log.title.id, logId: log.id, recallEvaluationId: nil, backToCalendar: true)
+                                                },
+                                                onOpenQuickRecord: onOpenQuickRecord,
+                                                onSyncMediaFilter: { media in
+                                                    typeFilter = media.typeFilterKey
+                                                }
+                                            )
+                                        }
+                                    } else if totalFilteredCount == 0 {
+                                        OttlineDeferredSection {
+                                            timelineEmptyState(hasActiveFilters: hasActiveFilters)
+                                        }
+                                    } else {
+                                        OttlineDeferredSection {
+                                            timelineShortMonthList(monthGroups: monthGroups)
+                                        }
+                                    }
                                 }
 
-                                if futureMode {
-                                    OttlineDeferredSection {
-                                        futureTimelineContent(allLogsCount: allLogs.count)
-                                    }
-                                } else if totalFilteredCount == 0 {
-                                    OttlineDeferredSection {
-                                        timelineEmptyState(hasActiveFilters: hasActiveFilters)
-                                    }
-                                } else {
-                                    OttlineDeferredSection {
-                                        timelineShortMonthList(monthGroups: monthGroups)
-                                    }
+                                OttlineAppFooter(bottomPadding: 0)
+                            }
+                            .ottlineContentContainer(metrics)
+                        }
+                        .onChange(of: calendarCoordinator.navigation.selectedDay) { nextDay in
+                            if isCalendarMode, nextDay != nil, !metrics.isSpread {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    scrollProxy.scrollTo("calendar-day-panel", anchor: .top)
                                 }
                             }
-
-                            OttlineAppFooter(bottomPadding: 0)
                         }
-                        .ottlineContentContainer(metrics)
+                        .onChange(of: isVisible) { nowVisible in
+                            if nowVisible && isCalendarMode,
+                               calendarCoordinator.navigation.lastReturnFocusTarget != .recallCard,
+                               let anchor = calendarCoordinator.navigation.calendarScrollAnchorId {
+                                DispatchQueue.main.async {
+                                    scrollProxy.scrollTo(anchor, anchor: .center)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -239,14 +285,42 @@ public struct TimelineScreen: View {
             catalogEditionPickerSheet
         }
         .onAppear {
+            calendarCoordinator.syncEnvironmentIfNeeded()
+            if isVisible && !futureMode {
+                calendarCoordinator.trackEntryImpression()
+            }
             if initialPlaceFilter != nil || initialOccasionFilter != nil {
+                calendarCoordinator.setViewMode(.list)
                 placeFilter = initialPlaceFilter
                 occasionFilter = initialOccasionFilter
                 filterExpanded = true
                 onClearInitialMomentFilter()
             }
         }
+        .onChange(of: isVisible) { nowVisible in
+            if nowVisible && !futureMode {
+                calendarCoordinator.syncEnvironmentIfNeeded()
+                calendarCoordinator.trackEntryImpression()
+                if calendarCoordinator.navigation.lastReturnFocusTarget == .recallCard {
+                    recallFocusReturnToken += 1
+                }
+            }
+        }
+        .onChange(of: typeFilter) { nextType in
+            calendarCoordinator.selectMedia(CalendarMedia.fromTypeFilter(nextType))
+        }
+        .task(id: recallTriggerKey) {
+            if isVisible && !futureMode {
+                calendarCoordinator.refreshRecall()
+            }
+        }
+        .task(id: calendarTriggerKey) {
+            if isVisible && isCalendarMode {
+                calendarCoordinator.refreshActiveMonth()
+            }
+        }
         .task(id: filterTriggerKey) {
+            guard !isCalendarMode else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !Task.isCancelled {
                 await loadFirstServerPage()
@@ -331,13 +405,52 @@ public struct TimelineScreen: View {
             )
         }
 
-        // 3. Filters (Present mode only)
+        // 3. Recall Card + Filters (List mode only)
         if !futureMode {
-            if metrics.isSpread {
-                spreadFiltersBarSection(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
-            } else {
-                filtersBarSection(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
+            if let recall = calendarCoordinator.recallModel {
+                TimelineRecallCardView(
+                    model: recall,
+                    timeZone: calendarCoordinator.currentTimeZone(),
+                    isVisible: isVisible,
+                    restoreFocusToken: recallFocusReturnToken,
+                    onCardAppeared: { evalId in
+                        calendarCoordinator.trackRecallImpression(evaluationId: evalId)
+                    },
+                    onOpenDetail: { model in
+                        calendarCoordinator.navigation.lastReturnFocusTarget = .recallCard
+                        openCalendarRecordDetail(
+                            titleId: model.record.title.id,
+                            logId: model.record.id,
+                            recallEvaluationId: model.evaluationId,
+                            backToCalendar: calendarCoordinator.navigation.viewMode == .calendar
+                        )
+                    },
+                    onDismiss: {
+                        calendarCoordinator.dismissActiveRecall()
+                    }
+                )
             }
+
+            if calendarCoordinator.navigation.viewMode == .list {
+                if metrics.isSpread {
+                    spreadFiltersBarSection(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
+                } else {
+                    filtersBarSection(momentFilterCount: momentFilterCount, hasActiveFilters: hasActiveFilters)
+                }
+            }
+        }
+    }
+
+    private func openCalendarRecordDetail(
+        titleId: String,
+        logId: String?,
+        recallEvaluationId: String?,
+        backToCalendar: Bool
+    ) {
+        if let onOpenCalendarTitleDetail {
+            onOpenCalendarTitleDetail(titleId, logId, recallEvaluationId, backToCalendar)
+        } else {
+            onOpenTitleDetail(titleId)
         }
     }
 
@@ -504,6 +617,14 @@ public struct TimelineScreen: View {
         let horizontalPad: CGFloat = metrics.isSpread ? 12 : 10
         FlowLayout(horizontalSpacing: metrics.isSpread ? 8 : 6, verticalSpacing: 8) {
             if !futureMode {
+                TimelineViewModeToggle(
+                    mode: calendarCoordinator.navigation.viewMode,
+                    minHeight: controlMinHeight,
+                    onSelect: { mode in
+                        calendarCoordinator.setViewMode(mode)
+                    }
+                )
+
                 Button(action: onOpenReport) {
                     HStack(spacing: 5) {
                         OttlineLucideIcon(kind: .clock3, size: 13.5, color: palette.primaryAccent, strokeWidth: 2.0)
