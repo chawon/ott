@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · Apple·Windows 구현 요청** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 Apple 심사 접수 · Windows 검증 중** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -117,6 +117,22 @@
 - 각 팀은 이미 운영 중인 [월 조회·회상 계약](../product-contracts.md#월간-달력과-회상)을 사용한다. 위 완료 조건을 적용하고 기존 연결, 기록과 수정 이력 ID, 전송 대기열을 보존한다. 날짜 변경·삭제로 월이 바뀌면 양쪽 월을 다시 확인한다.
 - [API #344](https://github.com/chawon/ott/issues/344)에서 네이티브 이벤트 수신과 집계를 분리한다. 앱은 월 조회와 화면을 먼저 구현할 수 있다. 신규 이벤트는 운영 수신을 확인한 뒤 전송하고 Web/PWA의 28일 집계와 구분한다.
 - 각 담당은 한·영 화면, 월 경계와 부분 캐시, 상세 복귀, 오프라인 재시도 결과를 전용 PR의 검증 커밋과 함께 남긴다. Android의 휴대폰·큰 화면, Apple의 iPhone·iPad·Mac, Windows의 창 크기·배율과 키보드를 구분한다. 각 앱의 설치판 검증과 스토어 공개는 별도로 확인한다.
+
+### 12월 23일 Apple 심사 접수
+
+[PR #353](https://github.com/chawon/ott/pull/353)을 [`56df1ba`](https://github.com/chawon/ott/commit/56df1bacecf1e49d843a91f61f5d97699cc16175)에 병합했다. [서명 빌드의 기준 `e8d38ac`](https://github.com/chawon/ott/commit/e8d38acff0f6109ad000e1f8d4c2e83bb13988f1)과 Apple 공통·iOS·macOS 소스가 일치한다. 병합 후 [macOS 12건](https://github.com/chawon/ott/actions/runs/51092542939)이 통과했다. [iOS 2.0.5 (32) 아카이브 검사](https://github.com/chawon/ott/actions/runs/51092793182)에서 시뮬레이터 49건과 미서명 아카이브 생성이 통과했다. 이 검사에서는 TestFlight에 다시 업로드하지 않았다.
+
+| [Apple팀 검증 환경](https://github.com/chawon/ott/issues/346#issuecomment-7955905165) | 확인 범위 |
+| --- | --- |
+| iPhone, TestFlight `2.0.5 (32)` | 업데이트 후 연결·기록 유지, 작은 화면과 큰 글씨에서 날짜·건수, VoiceOver, 달력·회상 상세 복귀를 확인했다. |
+| Mac, TestFlight `2.0.4 (31) → 2.0.5 (32)` | 연결·기록·수정 이력 유지, 오프라인 편집 후 재접속 시 한 번 반영, 가용 폭 780pt 전후 레이아웃, 키보드와 VoiceOver, 출발 행 포커스를 확인했다. |
+| iPad, 시뮬레이터 | 49건이 통과했다. 실기기가 없어 회전·Split View·외장 키보드·긴 목록 복귀 확인은 제출 후에 진행한다. |
+
+기록·이력 ID 대조, 전송 대기열 재시도, 월 조회 중 409 재조회와 계정 변경 전 응답 폐기는 격리 시험에서 확인했다.
+
+본부는 iPad 실기기 확인을 후속으로 두고 [기존 빌드로 심사 제출을 요청했다](https://github.com/chawon/ott/issues/346#issuecomment-7956259927). Apple팀은 12월 23일 00시 29분(KST)에 [iOS·iPadOS와 macOS의 TestFlight 2.0.5 (32)를 심사에 제출했다](https://github.com/chawon/ott/issues/346#issuecomment-7956902480). 두 플랫폼 모두 심사 대기(`Waiting for Review`) 상태이며 승인 후 자동 출시한다. 현재 공개판은 2.0.4 (31)이며 승인 후 한국·미국 스토어 공개를 각각 확인한다.
+
+[PR #355](https://github.com/chawon/ott/pull/355)는 두 앱의 `project.yml`에서 버전과 빌드 번호를 제출본에 맞춘다. [회상 카드 노출 판정](https://github.com/chawon/ott/pull/353#issuecomment-7956152688)을 보완하고 [#344의 운영 수신](https://github.com/chawon/ott/issues/344#issuecomment-7903020240)을 확인할 때까지 신규 계측은 끈 상태를 유지한다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
