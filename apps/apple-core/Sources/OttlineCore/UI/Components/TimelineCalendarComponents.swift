@@ -125,6 +125,50 @@ public struct TimelineViewModeToggle: View {
 
 // MARK: - 2. Recall Card
 
+public struct RecallViewportExposureTracker: Equatable, Sendable {
+    public private(set) var lastCardFrame: CGRect?
+    public private(set) var isInViewport: Bool = false
+    public private(set) var reportedEvaluationIds: Set<String> = []
+
+    public init() {}
+
+    @discardableResult
+    public mutating func evaluate(
+        evaluationId: String,
+        isVisible: Bool,
+        tracksViewport: Bool,
+        cardFrame: CGRect? = nil,
+        viewportHeight: CGFloat
+    ) -> String? {
+        if let cardFrame {
+            lastCardFrame = cardFrame
+        }
+
+        let viewportAllowed: Bool
+        if tracksViewport {
+            if viewportHeight > 0, let frame = lastCardFrame {
+                isInViewport = TimelineCalendarHelper.isCardVisibleInViewport(
+                    cardMinY: Double(frame.minY),
+                    cardMaxY: Double(frame.maxY),
+                    viewportHeight: Double(viewportHeight)
+                )
+            } else {
+                isInViewport = false
+            }
+            viewportAllowed = isInViewport
+        } else {
+            isInViewport = true
+            viewportAllowed = true
+        }
+
+        guard isVisible, viewportAllowed, !reportedEvaluationIds.contains(evaluationId) else {
+            return nil
+        }
+        reportedEvaluationIds.insert(evaluationId)
+        return evaluationId
+    }
+}
+
 public struct TimelineRecallCardView: View {
     public let model: RecallUiModel
     public let timeZone: TimeZone
@@ -139,8 +183,7 @@ public struct TimelineRecallCardView: View {
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
     @FocusState private var isCardFocused: Bool
-    @State private var isInViewport: Bool = false
-    @State private var reportedEvaluationIds: Set<String> = []
+    @State private var exposureTracker = RecallViewportExposureTracker()
 
     public init(
         model: RecallUiModel,
@@ -298,31 +341,41 @@ public struct TimelineRecallCardView: View {
             }
         )
         .onPreferenceChange(RecallCardFramePreferenceKey.self) { frame in
-            guard scrollCoordinateSpaceName != nil, viewportHeight > 0 else { return }
-            let nowInViewport = TimelineCalendarHelper.isCardVisibleInViewport(
-                cardMinY: Double(frame.minY),
-                cardMaxY: Double(frame.maxY),
-                viewportHeight: Double(viewportHeight)
+            guard scrollCoordinateSpaceName != nil else { return }
+            evaluateExposure(
+                evaluationId: model.evaluationId,
+                isVisible: isVisible,
+                cardFrame: frame,
+                viewportHeight: viewportHeight
             )
-            if isInViewport != nowInViewport {
-                isInViewport = nowInViewport
-            }
-            if nowInViewport {
-                reportImpressionIfVisible(evaluationId: model.evaluationId)
-            }
         }
         .onAppear {
-            if scrollCoordinateSpaceName == nil || viewportHeight <= 0 {
-                reportImpressionIfVisible(evaluationId: model.evaluationId)
-            }
+            evaluateExposure(
+                evaluationId: model.evaluationId,
+                isVisible: isVisible,
+                viewportHeight: viewportHeight
+            )
+        }
+        .onChange(of: viewportHeight) { nextHeight in
+            evaluateExposure(
+                evaluationId: model.evaluationId,
+                isVisible: isVisible,
+                viewportHeight: nextHeight
+            )
         }
         .onChange(of: isVisible) { nowVisible in
-            if nowVisible {
-                reportImpressionIfVisible(evaluationId: model.evaluationId)
-            }
+            evaluateExposure(
+                evaluationId: model.evaluationId,
+                isVisible: nowVisible,
+                viewportHeight: viewportHeight
+            )
         }
         .onChange(of: model.evaluationId) { nextId in
-            reportImpressionIfVisible(evaluationId: nextId)
+            evaluateExposure(
+                evaluationId: nextId,
+                isVisible: isVisible,
+                viewportHeight: viewportHeight
+            )
         }
         .onChange(of: restoreFocusToken) { _ in
             if isVisible {
@@ -333,13 +386,21 @@ public struct TimelineRecallCardView: View {
         }
     }
 
-    private func reportImpressionIfVisible(evaluationId: String) {
-        let viewportAllowed = (scrollCoordinateSpaceName == nil || viewportHeight <= 0) ? true : isInViewport
-        guard isVisible, viewportAllowed, !reportedEvaluationIds.contains(evaluationId) else {
-            return
+    private func evaluateExposure(
+        evaluationId: String,
+        isVisible: Bool,
+        cardFrame: CGRect? = nil,
+        viewportHeight: CGFloat
+    ) {
+        if let emittedId = exposureTracker.evaluate(
+            evaluationId: evaluationId,
+            isVisible: isVisible,
+            tracksViewport: scrollCoordinateSpaceName != nil,
+            cardFrame: cardFrame,
+            viewportHeight: viewportHeight
+        ) {
+            onCardAppeared(emittedId)
         }
-        reportedEvaluationIds.insert(evaluationId)
-        onCardAppeared(evaluationId)
     }
 }
 

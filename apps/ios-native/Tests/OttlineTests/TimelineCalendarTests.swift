@@ -1,5 +1,7 @@
 import CoreFoundation
 import Foundation
+import SwiftUI
+import UIKit
 import XCTest
 @testable import OttlineCore
 @testable import OttlineApp
@@ -878,6 +880,248 @@ final class TimelineCalendarTests: XCTestCase {
         XCTAssertFalse(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: -90, cardMaxY: 10, viewportHeight: 700)) // 10/100 = 0.10
         XCTAssertTrue(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: -80, cardMaxY: 20, viewportHeight: 700)) // 20/100 = 0.20
         XCTAssertTrue(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: 40, cardMaxY: 180, viewportHeight: 700))
+    }
+
+    // 12. #344 pre-activation: block height-0 exposure and recompute on viewportHeight resize
+    @MainActor
+    func testRecallViewportExposureHeightZeroAndResizeSequence() async throws {
+        XCTAssertFalse(TimelineCalendarCoordinator.defaultRemoteAnalyticsEnabled)
+
+        let env = makeEnv()
+        defer { env.tearDown() }
+        CalendarMockURLProtocol.setHandler { req in
+            (self.makeResponse(url: req.url!, status: 200), Data(#"{"accepted":true}"#.utf8))
+        }
+        let coord = TimelineCalendarCoordinator(
+            db: env.db,
+            prefs: env.prefs,
+            api: env.api,
+            isAccountProtected: { false },
+            upsertLogsFromServerPage: { _ in },
+            timeZoneProvider: { TimeZone(identifier: "Asia/Seoul")! },
+            nowProvider: { TimelineCalendarHelper.parseInstantDate("2026-12-23T00:00:00Z")! },
+            isOnlineProvider: { true },
+            remoteAnalyticsEnabled: true
+        )
+
+        let eval1 = "11111111-1111-4111-8111-111111111111"
+        let eval2 = "22222222-2222-4222-8222-222222222222"
+        var tracker = RecallViewportExposureTracker()
+        let fixedCard = CGRect(x: 0, y: 600, width: 320, height: 100)
+
+        // Pre-measurement height 0 edge cases must never emit exposure.
+        XCTAssertNil(tracker.evaluate(evaluationId: eval1, isVisible: true, tracksViewport: true, viewportHeight: 0))
+        XCTAssertNil(tracker.evaluate(evaluationId: eval1, isVisible: false, tracksViewport: true, cardFrame: fixedCard, viewportHeight: 0))
+        XCTAssertNil(tracker.evaluate(evaluationId: eval1, isVisible: true, tracksViewport: true, viewportHeight: 0))
+        XCTAssertNil(tracker.evaluate(evaluationId: eval2, isVisible: true, tracksViewport: true, viewportHeight: 0))
+        XCTAssertFalse(tracker.isInViewport)
+
+        // Exact HQ sequence: card 600..700pt fixed, viewport height 0 -> 610 -> 620 -> 610 -> 620pt => cumulative 0 -> 0 -> 1 -> 1 -> 1
+        var seqTracker = RecallViewportExposureTracker()
+        let heights: [CGFloat] = [0, 610, 620, 610, 620]
+        var cumulativeCounts: [Int] = []
+        var visibilityStates: [Bool] = []
+        var emittedCount = 0
+
+        for (index, height) in heights.enumerated() {
+            if let emitted = seqTracker.evaluate(
+                evaluationId: eval1,
+                isVisible: true,
+                tracksViewport: true,
+                cardFrame: index == 0 ? fixedCard : nil,
+                viewportHeight: height
+            ) {
+                emittedCount += 1
+                coord.trackRecallImpression(evaluationId: emitted)
+            }
+            cumulativeCounts.append(emittedCount)
+            visibilityStates.append(seqTracker.isInViewport)
+        }
+        XCTAssertEqual(cumulativeCounts, [0, 0, 1, 1, 1])
+        XCTAssertEqual(visibilityStates, [false, false, true, false, true])
+
+        await coord.flushCalendarEventsNow()
+        let eval1Impressions = CalendarMockURLProtocol.recordedRequests().filter { entry in
+            guard entry.request.url?.path.hasSuffix("/nalytic/events") == true,
+                  let body = entry.body,
+                  let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  (obj["eventName"] as? String) == "recall_impression",
+                  let props = obj["properties"] as? [String: Any] else {
+                return false
+            }
+            return (props["evaluationId"] as? String) == eval1
+        }
+        XCTAssertEqual(eval1Impressions.count, 1)
+
+        // Shrink back to 610pt -> new evaluationId stays blocked until height grows to 620pt.
+        XCTAssertNil(seqTracker.evaluate(evaluationId: eval1, isVisible: true, tracksViewport: true, viewportHeight: 610))
+        XCTAssertNil(seqTracker.evaluate(evaluationId: eval2, isVisible: true, tracksViewport: true, viewportHeight: 610))
+        XCTAssertEqual(seqTracker.evaluate(evaluationId: eval2, isVisible: true, tracksViewport: true, viewportHeight: 620), eval2)
+    }
+
+    // 13. #344 pre-activation: real SwiftUI TimelineRecallCardView transition in UIHostingController
+    @MainActor
+    func testTimelineRecallCardViewScreenStateTransitionExposure() async throws {
+        let env = makeEnv()
+        defer { env.tearDown() }
+        CalendarMockURLProtocol.setHandler { req in
+            (self.makeResponse(url: req.url!, status: 200), Data(#"{"accepted":true}"#.utf8))
+        }
+        let coord = TimelineCalendarCoordinator(
+            db: env.db,
+            prefs: env.prefs,
+            api: env.api,
+            isAccountProtected: { false },
+            upsertLogsFromServerPage: { _ in },
+            timeZoneProvider: { TimeZone(identifier: "Asia/Seoul")! },
+            nowProvider: { TimelineCalendarHelper.parseInstantDate("2026-12-23T00:00:00Z")! },
+            isOnlineProvider: { true },
+            remoteAnalyticsEnabled: true
+        )
+
+        let eval1 = "33333333-3333-4333-8333-333333333333"
+        let eval2 = "44444444-4444-4444-8444-444444444444"
+        let sampleLog = makeLog(id: "recall-ui-1", name: "회상 테스트 영화", watchedAt: "2025-12-23T03:00:00Z", posterUrl: nil)
+        let hostState = RecallTestHostState(
+            containerHeight: 0,
+            model: RecallUiModel(evaluationId: eval1, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
+        )
+
+        var emittedIds: [String] = []
+        let rootView = RecallViewportTestHostView(
+            state: hostState,
+            timeZone: TimeZone(identifier: "Asia/Seoul")!,
+            onCardAppeared: { emittedId in
+                emittedIds.append(emittedId)
+                coord.trackRecallImpression(evaluationId: emittedId)
+            }
+        )
+
+        let controller = UIHostingController(rootView: rootView)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 420, height: 900))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func settle() {
+            controller.view.setNeedsLayout()
+            controller.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            controller.view.layoutIfNeeded()
+        }
+
+        // Step 0: height = 0 (pre-measurement) -> must measure card frame >= 600pt and emit 0 impressions.
+        settle()
+        XCTAssertEqual(emittedIds.count, 0)
+        let initialFrame = try XCTUnwrap(hostState.measuredCardFrame)
+        XCTAssertGreaterThan(initialFrame.height, 0)
+        XCTAssertGreaterThanOrEqual(initialFrame.minY, 595)
+
+        let belowThreshold = floor(initialFrame.minY + initialFrame.height * 0.10)
+        let atThreshold = ceil(initialFrame.minY + initialFrame.height * 0.20)
+        var cumulative = [emittedIds.count] // height 0 -> 0
+        var framesByHeight: [CGRect] = []
+
+        for nextHeight in [belowThreshold, atThreshold, belowThreshold, atThreshold] {
+            hostState.containerHeight = nextHeight
+            settle()
+            cumulative.append(emittedIds.count)
+            if let f = hostState.measuredCardFrame {
+                framesByHeight.append(f)
+            }
+        }
+        XCTAssertEqual(cumulative, [0, 0, 1, 1, 1])
+        XCTAssertEqual(framesByHeight.count, 4)
+        for frame in framesByHeight {
+            XCTAssertEqual(frame.minY, framesByHeight[0].minY, accuracy: 0.5)
+            XCTAssertEqual(frame.maxY, framesByHeight[0].maxY, accuracy: 0.5)
+        }
+
+        // Shrink below threshold and replace evaluationId -> 0 until expanded back to atThreshold -> 1.
+        hostState.containerHeight = belowThreshold
+        settle()
+        hostState.model = RecallUiModel(evaluationId: eval2, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
+        settle()
+        XCTAssertEqual(emittedIds, [eval1])
+
+        hostState.containerHeight = atThreshold
+        settle()
+        XCTAssertEqual(emittedIds, [eval1, eval2])
+
+        await coord.flushCalendarEventsNow()
+        let sentEvalIds: [String] = CalendarMockURLProtocol.recordedRequests().compactMap { entry in
+            guard entry.request.url?.path.hasSuffix("/nalytic/events") == true,
+                  let body = entry.body,
+                  let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  (obj["eventName"] as? String) == "recall_impression",
+                  let props = obj["properties"] as? [String: Any] else {
+                return nil
+            }
+            return props["evaluationId"] as? String
+        }
+        XCTAssertEqual(sentEvalIds, [eval1, eval2])
+    }
+}
+
+private final class RecallTestHostState: ObservableObject {
+    @Published var containerHeight: CGFloat
+    @Published var model: RecallUiModel
+    var measuredCardFrame: CGRect?
+
+    init(containerHeight: CGFloat, model: RecallUiModel) {
+        self.containerHeight = containerHeight
+        self.model = model
+    }
+}
+
+private struct TestRecallFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
+}
+
+private struct RecallViewportTestHostView: View {
+    @ObservedObject var state: RecallTestHostState
+    let timeZone: TimeZone
+    let onCardAppeared: (String) -> Void
+
+    var body: some View {
+        GeometryReader { scrollGeo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 600)
+                    TimelineRecallCardView(
+                        model: state.model,
+                        timeZone: timeZone,
+                        isVisible: true,
+                        scrollCoordinateSpaceName: TimelineCalendarCoordinateSpace.scroll,
+                        viewportHeight: scrollGeo.size.height,
+                        onCardAppeared: onCardAppeared,
+                        onOpenDetail: { _ in },
+                        onDismiss: {}
+                    )
+                    .background(
+                        GeometryReader { cardGeo in
+                            Color.clear.preference(
+                                key: TestRecallFramePreferenceKey.self,
+                                value: cardGeo.frame(in: .named(TimelineCalendarCoordinateSpace.scroll))
+                            )
+                        }
+                    )
+                }
+            }
+            .coordinateSpace(name: TimelineCalendarCoordinateSpace.scroll)
+            .onPreferenceChange(TestRecallFramePreferenceKey.self) { frame in
+                state.measuredCardFrame = frame
+            }
+        }
+        .frame(width: 390, height: state.containerHeight, alignment: .top)
+        .environment(\.ottlinePalette, OttlinePalette.light)
+        .environment(\.appLocale, "ko")
     }
 }
 
