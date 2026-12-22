@@ -4072,13 +4072,32 @@
                         HorizontalAlignment="Stretch">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <Button Background="Transparent"
+                            <Button x:Name="TitleDetailBackButton"
+                                    Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
                                     HorizontalAlignment="Left"
-                                    Padding="0,4"
+                                    Padding="4,4"
                                     Margin="0,0,0,18"
+                                    AutomationProperties.Name="{Binding DetailBackButtonText}"
                                     Click="CloseTitleDetail_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="BackBorder"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="2"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
                                 <TextBlock Text="{Binding DetailBackButtonText}"
                                            FontSize="14"
                                            FontWeight="SemiBold"

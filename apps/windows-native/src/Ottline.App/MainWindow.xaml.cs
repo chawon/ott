@@ -48,6 +48,17 @@ public partial class MainWindow : Window
         _isHeadlessCapture = isHeadlessCapture;
         _vm = viewModel ?? new MainViewModel();
         DataContext = _vm;
+        _vm.TitleDetailOpened += () =>
+        {
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                if (TitleDetailBackButton.IsVisible)
+                {
+                    TitleDetailBackButton.Focus();
+                    Keyboard.Focus(TitleDetailBackButton);
+                }
+            });
+        };
         _vm.TitleDetailClosedFromCalendar += fromRecall => TimelineCalendarViewControl.RestoreFocusAfterDetailClose(fromRecall);
         _vm.CalendarScrollResetRequested += () =>
         {

@@ -11,6 +11,11 @@ namespace Ottline.App.Controls;
 public partial class TimelineCalendarView : System.Windows.Controls.UserControl
 {
     private string? _lastFocusedDayKey;
+    private string? _pendingFocusDayKey;
+    private string? _lastOpenedRecordId;
+    private double? _lastOpenedScrollOffset;
+    private string? _rebuildRestoreDayKey;
+    private string? _rebuildRestoreRecordId;
 
     public TimelineCalendarView()
     {
@@ -30,11 +35,78 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
         if (e.OldValue is MainViewModel oldVm)
         {
             oldVm.PropertyChanged -= OnViewModelPropertyChanged;
+            oldVm.BeforeCalendarDisplayRebuild -= OnBeforeCalendarDisplayRebuild;
+            oldVm.CalendarDisplayRebuilt -= OnCalendarDisplayRebuilt;
         }
         if (e.NewValue is MainViewModel newVm)
         {
             newVm.PropertyChanged += OnViewModelPropertyChanged;
+            newVm.BeforeCalendarDisplayRebuild += OnBeforeCalendarDisplayRebuild;
+            newVm.CalendarDisplayRebuilt += OnCalendarDisplayRebuilt;
             ApplyResponsiveLayout();
+        }
+    }
+
+    private void OnBeforeCalendarDisplayRebuild()
+    {
+        if (CalendarGridHost.IsKeyboardFocusWithin)
+        {
+            _rebuildRestoreDayKey = (Keyboard.FocusedElement as FrameworkElement)?.Tag as string
+                                    ?? _pendingFocusDayKey
+                                    ?? _lastFocusedDayKey;
+        }
+        else if (!string.IsNullOrWhiteSpace(_pendingFocusDayKey))
+        {
+            _rebuildRestoreDayKey = _pendingFocusDayKey;
+        }
+        else
+        {
+            _rebuildRestoreDayKey = null;
+        }
+
+        if (SelectedDayRecordsItemsControl.IsKeyboardFocusWithin)
+        {
+            _rebuildRestoreRecordId = ((Keyboard.FocusedElement as FrameworkElement)?.Tag as WatchLog)?.Id;
+        }
+        else
+        {
+            _rebuildRestoreRecordId = null;
+        }
+    }
+
+    private void OnCalendarDisplayRebuilt()
+    {
+        if (!string.IsNullOrWhiteSpace(_rebuildRestoreDayKey))
+        {
+            var targetDay = _rebuildRestoreDayKey;
+            _rebuildRestoreDayKey = null;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                var btn = FindDayButton(targetDay);
+                if (btn != null)
+                {
+                    btn.Focus();
+                    Keyboard.Focus(btn);
+                    if (string.Equals(_pendingFocusDayKey, targetDay, StringComparison.Ordinal))
+                    {
+                        _pendingFocusDayKey = null;
+                    }
+                }
+            });
+        }
+        else if (!string.IsNullOrWhiteSpace(_rebuildRestoreRecordId))
+        {
+            var targetRecId = _rebuildRestoreRecordId;
+            _rebuildRestoreRecordId = null;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                var btn = FindSelectedDayRecordButton(targetRecId);
+                if (btn != null)
+                {
+                    btn.Focus();
+                    Keyboard.Focus(btn);
+                }
+            });
         }
     }
 
@@ -110,40 +182,94 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
         if (string.IsNullOrWhiteSpace(dayKey))
         {
             PrevMonthButton.Focus();
+            Keyboard.Focus(PrevMonthButton);
             return;
         }
         _lastFocusedDayKey = dayKey;
+        _pendingFocusDayKey = dayKey;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
             var btn = FindDayButton(dayKey);
-            btn?.Focus();
+            if (btn != null)
+            {
+                btn.BringIntoView();
+                btn.Focus();
+                Keyboard.Focus(btn);
+                if (string.Equals(_pendingFocusDayKey, dayKey, StringComparison.Ordinal))
+                {
+                    _pendingFocusDayKey = null;
+                }
+            }
         });
     }
 
     public void RestoreFocusAfterDetailClose(bool fromRecallCard)
     {
+        var savedOffset = _lastOpenedScrollOffset;
+        var savedRecordId = _lastOpenedRecordId;
+        var targetDay = Vm?.Calendar.SelectedDay ?? _lastFocusedDayKey;
+
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
+            var sv = FindParentScrollViewer();
+            if (sv != null && savedOffset.HasValue)
+            {
+                sv.ScrollToVerticalOffset(savedOffset.Value);
+                sv.UpdateLayout();
+            }
+
             if (fromRecallCard && RecallCardContainer.Visibility == Visibility.Visible)
             {
+                RecallCardOpenButton.BringIntoView();
                 RecallCardOpenButton.Focus();
+                Keyboard.Focus(RecallCardOpenButton);
                 return;
             }
-            var targetDay = Vm?.Calendar.SelectedDay ?? _lastFocusedDayKey;
+
+            if (!string.IsNullOrWhiteSpace(savedRecordId))
+            {
+                var recordBtn = FindSelectedDayRecordButton(savedRecordId);
+                if (recordBtn != null)
+                {
+                    recordBtn.BringIntoView();
+                    recordBtn.Focus();
+                    Keyboard.Focus(recordBtn);
+                    return;
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(targetDay))
             {
                 var btn = FindDayButton(targetDay);
                 if (btn != null)
                 {
+                    btn.BringIntoView();
                     btn.Focus();
+                    Keyboard.Focus(btn);
                     return;
                 }
             }
             PrevMonthButton.Focus();
+            Keyboard.Focus(PrevMonthButton);
         });
     }
 
-    private System.Windows.Controls.Button? FindDayButton(string dayKey)
+    public System.Windows.Controls.Button? FindSelectedDayRecordButton(string logId)
+    {
+        SelectedDayRecordsItemsControl.UpdateLayout();
+        for (var i = 0; i < SelectedDayRecordsItemsControl.Items.Count; i++)
+        {
+            if (SelectedDayRecordsItemsControl.Items[i] is WatchLogDisplayItem item &&
+                string.Equals(item.Log.Id, logId, StringComparison.Ordinal))
+            {
+                var container = SelectedDayRecordsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
+                return FindVisualChild<System.Windows.Controls.Button>(container);
+            }
+        }
+        return null;
+    }
+
+    public System.Windows.Controls.Button? FindDayButton(string dayKey)
     {
         CalendarDaysItemsControl.UpdateLayout();
         for (var i = 0; i < CalendarDaysItemsControl.Items.Count; i++)
@@ -183,9 +309,27 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
         return null;
     }
 
-    private void PrevMonth_Click(object sender, RoutedEventArgs e) => Vm?.ShiftCalendarMonth(-1);
-    private void NextMonth_Click(object sender, RoutedEventArgs e) => Vm?.ShiftCalendarMonth(1);
-    private void ThisMonth_Click(object sender, RoutedEventArgs e) => Vm?.GoToCalendarThisMonth();
+    private void PrevMonth_Click(object sender, RoutedEventArgs e)
+    {
+        _lastOpenedRecordId = null;
+        _lastOpenedScrollOffset = null;
+        Vm?.ShiftCalendarMonth(-1);
+    }
+
+    private void NextMonth_Click(object sender, RoutedEventArgs e)
+    {
+        _lastOpenedRecordId = null;
+        _lastOpenedScrollOffset = null;
+        Vm?.ShiftCalendarMonth(1);
+    }
+
+    private void ThisMonth_Click(object sender, RoutedEventArgs e)
+    {
+        _lastOpenedRecordId = null;
+        _lastOpenedScrollOffset = null;
+        Vm?.GoToCalendarThisMonth();
+    }
+
     private void RetryCalendar_Click(object sender, RoutedEventArgs e) => _ = Vm?.RetryCalendarAsync();
     private void LeaveRecord_Click(object sender, RoutedEventArgs e) => Vm?.OpenQuickRecordModal();
 
@@ -194,6 +338,8 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
         if (sender is FrameworkElement fe && fe.Tag is string dayKey && !string.IsNullOrWhiteSpace(dayKey))
         {
             _lastFocusedDayKey = dayKey;
+            _lastOpenedRecordId = null;
+            _lastOpenedScrollOffset = null;
             Vm?.SelectCalendarDay(dayKey);
         }
     }
@@ -201,6 +347,8 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
     private void CloseDayPanel_Click(object sender, RoutedEventArgs e)
     {
         var dayToFocus = Vm?.Calendar.SelectedDay ?? _lastFocusedDayKey;
+        _lastOpenedRecordId = null;
+        _lastOpenedScrollOffset = null;
         Vm?.CloseCalendarDayPanel();
         FocusDay(dayToFocus);
     }
@@ -210,6 +358,13 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
         if (sender is FrameworkElement fe && fe.Tag is WatchLog log)
         {
             _lastFocusedDayKey = Vm?.Calendar.SelectedDay ?? _lastFocusedDayKey;
+            _lastOpenedRecordId = log.Id;
+            var sv = FindParentScrollViewer();
+            _lastOpenedScrollOffset = sv?.VerticalOffset;
+            if (sv != null)
+            {
+                Vm?.Calendar.UpdateSavedScrollOffset(sv.VerticalOffset);
+            }
             Vm?.OpenTitleDetailFromCalendar(log, fromRecallCard: false);
         }
     }
@@ -218,6 +373,13 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
     {
         if (Vm?.RecallCardLog is WatchLog log)
         {
+            _lastOpenedRecordId = null;
+            var sv = FindParentScrollViewer();
+            _lastOpenedScrollOffset = sv?.VerticalOffset;
+            if (sv != null)
+            {
+                Vm.Calendar.UpdateSavedScrollOffset(sv.VerticalOffset);
+            }
             Vm.OpenTitleDetailFromCalendar(log, fromRecallCard: true);
         }
     }
@@ -301,8 +463,12 @@ public partial class TimelineCalendarView : System.Windows.Controls.UserControl
     private void MoveKeyboardFocusToDay(string targetDay)
     {
         if (Vm == null || !CalendarTimeZoneHelper.IsValidDayKey(targetDay)) return;
+        _lastFocusedDayKey = targetDay;
+        _pendingFocusDayKey = targetDay;
         if (!targetDay.StartsWith($"{Vm.Calendar.ActiveMonth}-", StringComparison.Ordinal))
         {
+            _lastOpenedRecordId = null;
+            _lastOpenedScrollOffset = null;
             var prev = $"{Vm.Calendar.ActiveMonth}-01";
             var delta = targetDay.CompareTo(prev) > 0 ? 1 : -1;
             Vm.ShiftCalendarMonth(delta);

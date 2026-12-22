@@ -87,6 +87,7 @@ public sealed class TimelineCalendarCoordinator : IDisposable
 
     public event Action? StateChanged;
     public event Action? ScrollResetRequested;
+    public event Action? LogsMerged;
 
     public TimelineCalendarCoordinator(OttlineRepository repo)
     {
@@ -449,6 +450,10 @@ public sealed class TimelineCalendarCoordinator : IDisposable
 
             _repo.MergeCalendarPulledLogs(result.Items);
             if (!IsStillCurrent()) return;
+            if (result.Items.Count > 0)
+            {
+                LogsMerged?.Invoke();
+            }
 
             var newSnap = new CheckedMonthSnapshot(result.Ids, result.AsOf);
             StoreCheckedMonth(cacheKey, newSnap);
@@ -572,6 +577,7 @@ public sealed class TimelineCalendarCoordinator : IDisposable
             {
                 var remoteRec = eval.Candidate.Record;
                 _repo.MergeCalendarPulledLogs(new[] { remoteRec });
+                LogsMerged?.Invoke();
                 var local = _repo.Database.GetLog(remoteRec.Id);
                 if (local == null ||
                     local.Status != LogStatus.DONE ||

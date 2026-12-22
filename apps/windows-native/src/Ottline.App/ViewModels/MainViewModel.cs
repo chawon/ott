@@ -100,10 +100,15 @@ public sealed record WatchLogDisplayItem(
     string KdcBadge,
     bool HasNote,
     bool IsSpoilerHidden,
-    bool IsBook
+    bool IsBook,
+    string OpenRecordActionLabel = ""
 )
 {
     public string? PreferredPosterUrl => CalendarTimeZoneHelper.GetPreferredPosterUrl(Log);
+    public string OpenRecordAccessibilityName =>
+        string.IsNullOrWhiteSpace(OpenRecordActionLabel)
+            ? Log.Title.Title
+            : $"{Log.Title.Title}, {OpenRecordActionLabel}";
 }
 
 public sealed record TimelineMonthGroupItem(
@@ -263,8 +268,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // Timeline Monthly Calendar & Recall state (#347)
     private readonly TimelineCalendarCoordinator _calendar;
+    public event Action? TitleDetailOpened;
     public event Action<bool>? TitleDetailClosedFromCalendar;
     public event Action? CalendarScrollResetRequested;
+    public event Action? BeforeCalendarDisplayRebuild;
+    public event Action? CalendarDisplayRebuilt;
 
     // Quick Record Modal state
     private bool _isQuickRecordOpen;
@@ -344,6 +352,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _calendar = new TimelineCalendarCoordinator(_repo);
         _calendar.StateChanged += OnCalendarCoordinatorStateChanged;
         _calendar.ScrollResetRequested += OnCalendarScrollResetRequested;
+        _calendar.LogsMerged += OnCalendarLogsMerged;
 
         OttlineThemeManager.ApplyTheme(_settings.ThemeMode);
 
@@ -865,6 +874,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void SetTimelineViewMode(TimelineViewMode mode)
     {
         _calendar.SetViewMode(mode);
+        if (mode == TimelineViewMode.List)
+        {
+            RefreshTimelineItems();
+        }
     }
 
     public void ShiftCalendarMonth(int delta) => _calendar.ShiftMonth(delta);
@@ -884,8 +897,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _ = RunOnUiThreadAsync(() => CalendarScrollResetRequested?.Invoke());
     }
 
+    private void OnCalendarLogsMerged()
+    {
+        _ = RunOnUiThreadAsync(RefreshTimelineItems);
+    }
+
     private void RebuildCalendarDisplay()
     {
+        BeforeCalendarDisplayRebuild?.Invoke();
         var tz = _calendar.TimeZoneProvider();
         var today = CalendarTimeZoneHelper.FormatLocalToday(tz, _calendar.UtcNowProvider());
         var weeks = CalendarTimeZoneHelper.BuildCalendarWeeks(_calendar.ActiveMonth);
@@ -974,6 +993,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(HasRecallWindowLabel));
         OnPropertyChanged(nameof(RecallCardDisplayItem));
         OnPropertyChanged(nameof(RecallCardAccessibilityName));
+        CalendarDisplayRebuilt?.Invoke();
     }
 
     public bool IsTimelineFilterAll => _timelineContentFilter == ContentFilter.ALL;
@@ -2783,6 +2803,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(TimelineOccasionComboIndex));
         OnPropertyChanged(nameof(TimelineOriginComboIndex));
         RefreshTimelineItems();
+        _calendar.SetMediaFilter(ContentFilter.ALL);
+        RebuildVisibleRecommendations();
     }
 
     public void OpenTitleDetail(WatchLog log)
@@ -2798,6 +2820,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         OnPropertyChanged(nameof(DetailBackButtonText));
         IsTitleDetailOpen = true;
+        TitleDetailOpened?.Invoke();
     }
 
     public void OpenTitleDetailFromCalendar(WatchLog log, bool fromRecallCard = false)
@@ -2821,6 +2844,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             _calendar.TrackRecallDetailOpened(SelectedDetailLog.Id);
         }
+        TitleDetailOpened?.Invoke();
     }
 
     public void CloseTitleDetail()
@@ -4562,7 +4586,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             KdcBadge: kdcBadge,
             HasNote: hasNote,
             IsSpoilerHidden: log.Spoiler,
-            IsBook: isBook
+            IsBook: isBook,
+            OpenRecordActionLabel: _strings.TimelineRowOpenAction.TrimEnd(' ', '→')
         );
     }
 
@@ -4570,6 +4595,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _calendar.StateChanged -= OnCalendarCoordinatorStateChanged;
         _calendar.ScrollResetRequested -= OnCalendarScrollResetRequested;
+        _calendar.LogsMerged -= OnCalendarLogsMerged;
         _calendar.Dispose();
         _together.StateChanged -= OnTogetherCoordinatorStateChanged;
         _together.Dispose();

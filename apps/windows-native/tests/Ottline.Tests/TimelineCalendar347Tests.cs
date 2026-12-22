@@ -5,9 +5,11 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Ottline.App;
 using Ottline.App.Controls;
 using Ottline.App.ViewModels;
@@ -103,7 +105,8 @@ public sealed class TimelineCalendar347Tests
         string? posterUrl = null,
         string? seasonPosterUrl = null,
         string? note = null,
-        string? updatedAt = null) => new
+        string? updatedAt = null,
+        string place = "HOME") => new
     {
         id,
         titleId,
@@ -111,7 +114,7 @@ public sealed class TimelineCalendar347Tests
         rating = status == "DONE" ? 5.0 : (double?)null,
         note,
         ott = "Netflix",
-        place = "HOME",
+        place,
         occasion = "ALONE",
         spoiler = false,
         seasonPosterUrl,
@@ -1096,6 +1099,601 @@ public sealed class TimelineCalendar347Tests
                 vm.OpenQuickRecordModal();
                 Assert.True(vm.IsQuickRecordOpen);
                 win.Close();
+            });
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    private static void DrainDispatcher()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(
+            DispatcherPriority.ApplicationIdle,
+            new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+    }
+
+    [Fact]
+    public async Task ClearTimelineFilters_AfterCalendarBookFilter_ResetsCalendarMediaFilterAndMonthQueryToAll()
+    {
+        var dbPath = CreateTempDbPath();
+        var requestedContentTypes = new List<string>();
+
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.AbsolutePath ?? "";
+            var query = req.RequestUri?.Query ?? "";
+            if (path == "/api/logs/calendar/month")
+            {
+                var contentType = query.Contains("contentType=book", StringComparison.OrdinalIgnoreCase) ? "book"
+                    : query.Contains("contentType=video", StringComparison.OrdinalIgnoreCase) ? "video"
+                    : "all";
+                lock (requestedContentTypes) requestedContentTypes.Add(contentType);
+
+                var movie = MakeRemoteLogDto("m-1", "t-m1", "겨울 영화", "MOVIE", "DONE", "2026-12-10T09:00:00Z");
+                var book = MakeRemoteLogDto("b-1", "t-b1", "겨울 책", "BOOK", "DONE", "2026-12-10T10:00:00Z");
+                var items = contentType == "book" ? new[] { book }
+                    : contentType == "video" ? new[] { movie }
+                    : new[] { movie, book };
+
+                return Task.FromResult(JsonResponse(new
+                {
+                    items,
+                    from = "2026-11-30T15:00:00Z",
+                    to = "2026-12-31T15:00:00Z",
+                    asOf = "2026-12-22T02:00:00Z",
+                    complete = true,
+                    nextCursor = (string?)null
+                }));
+            }
+            return Task.FromResult(JsonResponse(new { evaluationId = "44444444-4444-4444-8444-444444444444", policyVersion = "v1", evaluatedAt = "2026-12-22T03:00:00Z", localDate = "2026-12-22", weekStart = "2026-12-21", eligibility = "ineligible" }));
+        });
+
+        try
+        {
+            using var repo = CreateRepo(dbPath, handler, locale: "ko");
+            MainViewModel vm = null!;
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm = new MainViewModel(repo, skipStartupNetwork: true);
+                vm.Calendar.TimeZoneProvider = () => CalendarTimeZoneHelper.FindTimeZone("Asia/Seoul");
+                vm.Calendar.UtcNowProvider = () => DateTimeOffset.Parse("2026-12-22T03:00:00Z", CultureInfo.InvariantCulture);
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+                vm.SelectCalendarDay("2026-12-10");
+            });
+            await vm.Calendar.LoadMonthAsync();
+            Assert.Equal(2, vm.Calendar.MonthRecords.Count);
+
+            // Calendar 'BOOK' -> List -> ClearTimelineFilters -> Calendar
+            await RunOnWpfDispatcherIfActiveAsync(() => vm.TimelineContentFilter = ContentFilter.BOOK);
+            await vm.Calendar.LoadMonthAsync();
+            Assert.Equal(ContentFilter.BOOK, vm.Calendar.MediaFilter);
+            Assert.Single(vm.Calendar.MonthRecords);
+
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm.SetTimelineViewMode(TimelineViewMode.List);
+                vm.ClearTimelineFilters();
+                Assert.True(vm.IsTimelineFilterAll);
+                Assert.Equal(ContentFilter.ALL, vm.Calendar.MediaFilter);
+                requestedContentTypes.Clear();
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+            });
+            await vm.Calendar.LoadMonthAsync();
+
+            Assert.Contains("all", requestedContentTypes);
+            Assert.DoesNotContain("book", requestedContentTypes);
+            Assert.Equal(2, vm.Calendar.MonthRecords.Count);
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                var day10 = vm.CalendarDayCells.Single(c => c.DayKey == "2026-12-10");
+                Assert.Equal(2, day10.RecordCount);
+            });
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task CalendarMonthDelayedMerge_RefreshesTimelineListOnSwitch_PreservingSearchAndDetailFilters()
+    {
+        var dbPath = CreateTempDbPath();
+        var delayedGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new StubHttpHandler(async (req, _, ct) =>
+        {
+            var path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/logs/calendar/month")
+            {
+                await delayedGate.Task.WaitAsync(ct);
+                return JsonResponse(new
+                {
+                    items = new[]
+                    {
+                        MakeRemoteLogDto("b-1", "t-b1", "첫 번째 책", "BOOK", "DONE", "2026-12-08T10:00:00Z", note: "coffee first", place: "CAFE"),
+                        MakeRemoteLogDto("b-2", "t-b2", "두 번째 책", "BOOK", "DONE", "2026-12-12T10:00:00Z", note: "coffee second", place: "CAFE")
+                    },
+                    from = "2026-11-30T15:00:00Z",
+                    to = "2026-12-31T15:00:00Z",
+                    asOf = "2026-12-22T02:00:00Z",
+                    complete = true,
+                    nextCursor = (string?)null
+                });
+            }
+            return JsonResponse(new { evaluationId = "44444444-4444-4444-8444-444444444444", policyVersion = "v1", evaluatedAt = "2026-12-22T03:00:00Z", localDate = "2026-12-22", weekStart = "2026-12-21", eligibility = "ineligible" });
+        });
+
+        try
+        {
+            using var repo = CreateRepo(dbPath, handler, locale: "ko");
+            // Seed local DB with 1 book + 1 movie
+            repo.Database.UpsertTitle(new TitleSummary("t-b1", "kakao", "t-b1", TitleType.book, "첫 번째 책"));
+            repo.Database.UpsertLog(new WatchLog("b-1", "t-b1", new TitleSummary("t-b1", "kakao", "t-b1", TitleType.book, "첫 번째 책"), LogStatus.DONE, Note: "coffee first", Place: "CAFE", OccurredAt: "2026-12-08T10:00:00Z", WatchedOn: "2026-12-08", CreatedAt: "2026-12-08T10:00:00Z", UpdatedAt: "2026-12-08T10:00:00Z"));
+            repo.Database.UpsertTitle(new TitleSummary("t-m1", "tmdb", "t-m1", TitleType.movie, "커피 영화"));
+            repo.Database.UpsertLog(new WatchLog("m-1", "t-m1", new TitleSummary("t-m1", "tmdb", "t-m1", TitleType.movie, "커피 영화"), LogStatus.DONE, Note: "coffee movie", Place: "CAFE", OccurredAt: "2026-12-09T10:00:00Z", WatchedOn: "2026-12-09", CreatedAt: "2026-12-09T10:00:00Z", UpdatedAt: "2026-12-09T10:00:00Z"));
+
+            MainViewModel vm = null!;
+            var placeIdxBefore = 0;
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm = new MainViewModel(repo, skipStartupNetwork: true);
+                vm.Calendar.TimeZoneProvider = () => CalendarTimeZoneHelper.FindTimeZone("Asia/Seoul");
+                vm.Calendar.UtcNowProvider = () => DateTimeOffset.Parse("2026-12-22T03:00:00Z", CultureInfo.InvariantCulture);
+                vm.TimelineSearchQuery = "coffee";
+                vm.ApplyMomentQuickFilter(place: "CAFE");
+                placeIdxBefore = vm.TimelinePlaceComboIndex;
+                vm.TimelineContentFilter = ContentFilter.BOOK;
+                Assert.Single(vm.TimelineItems);
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+            });
+
+            // Complete delayed month fetch merging second book b-2
+            var loadTask = vm.Calendar.LoadMonthAsync();
+            delayedGate.SetResult(true);
+            await loadTask;
+
+            // Immediately switch back to List without manual sync or re-clicking filters
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm.SetTimelineViewMode(TimelineViewMode.List);
+                DrainDispatcher();
+                var ids = vm.TimelineItems.Select(i => i.Log.Id).ToList();
+                Assert.Equal(2, ids.Count);
+                Assert.Single(ids, id => id == "b-1");
+                Assert.Single(ids, id => id == "b-2");
+                Assert.DoesNotContain("m-1", ids);
+                Assert.Equal("coffee", vm.TimelineSearchQuery);
+                Assert.Equal(placeIdxBefore, vm.TimelinePlaceComboIndex);
+                Assert.True(vm.IsTimelineFilterBook);
+            });
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task WpfLongDayList_DetailCloseViaBackButtonAndEsc_RestoresFocusAndScrollAt979And980Dip_AndKeepsRecallReturn()
+    {
+        var dbPath = CreateTempDbPath();
+        var manyRecords = Enumerable.Range(1, 14)
+            .Select(i => MakeRemoteLogDto(
+                $"rec-{i:D2}",
+                $"title-{i:D2}",
+                $"긴 목록 기록 {i:D2}",
+                i % 2 == 0 ? "MOVIE" : "BOOK",
+                "DONE",
+                $"2026-12-10T{i:D2}:00:00Z",
+                note: $"메모 내용 {i:D2} 입니다."))
+            .ToArray();
+        var recallDto = MakeRemoteLogDto("recall-1", "t-r1", "작년 회상 영화", "MOVIE", "DONE", "2025-12-22T10:00:00Z", note: "기억나는 장면");
+
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/logs/calendar/month")
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    items = manyRecords,
+                    from = "2026-11-30T15:00:00Z",
+                    to = "2026-12-31T15:00:00Z",
+                    asOf = "2026-12-22T02:00:00Z",
+                    complete = true,
+                    nextCursor = (string?)null
+                }));
+            }
+            if (path == "/api/logs/calendar/recall")
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    evaluationId = "44444444-4444-4444-8444-444444444444",
+                    policyVersion = "v1",
+                    evaluatedAt = "2026-12-22T03:00:00Z",
+                    localDate = "2026-12-22",
+                    weekStart = "2026-12-21",
+                    eligibility = "eligible",
+                    candidate = new { window = "year", record = recallDto }
+                }));
+            }
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        try
+        {
+            using var repo = CreateRepo(dbPath, handler, locale: "ko");
+            MainViewModel vm = null!;
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm = new MainViewModel(repo, skipStartupNetwork: true);
+                vm.Calendar.TimeZoneProvider = () => CalendarTimeZoneHelper.FindTimeZone("Asia/Seoul");
+                vm.Calendar.UtcNowProvider = () => DateTimeOffset.Parse("2026-12-22T03:00:00Z", CultureInfo.InvariantCulture);
+                vm.CurrentTab = MainTab.TIMELINE;
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+                vm.SelectCalendarDay("2026-12-10");
+            });
+            await vm.Calendar.LoadMonthAsync();
+            await vm.Calendar.EvaluateRecallAsync();
+
+            var previewMethod = typeof(MainWindow).GetMethod(
+                "Window_PreviewKeyDown",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+            foreach (var width in new[] { 979.0, 980.0 })
+            {
+                await RunOnWpfDispatcherIfActiveAsync(() =>
+                {
+                    vm.UpdateWindowWidth(width);
+                    var win = new MainWindow(new[] { "--headless-capture" }, vm)
+                    {
+                        Width = width,
+                        Height = 760,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = -30000,
+                        Top = -30000,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
+                        Opacity = 0,
+                        WindowStyle = WindowStyle.None
+                    };
+                    try
+                    {
+                        win.Show();
+                        DrainDispatcher();
+                        win.UpdateLayout();
+
+                        var calView = (TimelineCalendarView)win.FindName("TimelineCalendarViewControl");
+                        var sv = (ScrollViewer)win.FindName("TimelineScrollViewer");
+                        var backBtn = (Button)win.FindName("TitleDetailBackButton");
+                        calView.ApplyResponsiveLayout();
+                        DrainDispatcher();
+                        win.UpdateLayout();
+
+                        // Scroll down to lower record (rec-03 is near bottom because list is newest-first)
+                        var targetBtn = calView.FindSelectedDayRecordButton("rec-03");
+                        Assert.NotNull(targetBtn);
+                        targetBtn!.BringIntoView();
+                        DrainDispatcher();
+                        win.UpdateLayout();
+                        var offsetBefore = sv.VerticalOffset;
+                        Assert.True(offsetBefore > 0, $"Expected scrolled offset > 0 at {width} DIP, got {offsetBefore}");
+
+                        // Open detail from lower record & close via Back button
+                        targetBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        DrainDispatcher();
+                        Assert.True(vm.IsTitleDetailOpen);
+                        Assert.Equal("← 달력으로 돌아가기", vm.DetailBackButtonText);
+
+                        backBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        DrainDispatcher();
+                        Assert.False(vm.IsTitleDetailOpen);
+                        var focusedAfterBack = Keyboard.FocusedElement as Button;
+                        Assert.Equal("rec-03", (focusedAfterBack?.Tag as WatchLog)?.Id);
+                        Assert.True(Math.Abs(sv.VerticalOffset - offsetBefore) <= 40, $"Scroll shifted too far at {width} DIP: before={offsetBefore}, after={sv.VerticalOffset}");
+                        Assert.True(TimelineCalendarView.IsAtLeastFractionVisible(focusedAfterBack!, sv, 0.50));
+
+                        // Re-open detail from lower record & close via Escape
+                        focusedAfterBack!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        DrainDispatcher();
+                        Assert.True(vm.IsTitleDetailOpen);
+                        var escArgs = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(win)!, 0, Key.Escape)
+                        {
+                            RoutedEvent = Keyboard.PreviewKeyDownEvent
+                        };
+                        previewMethod.Invoke(win, new object[] { win, escArgs });
+                        Assert.True(escArgs.Handled);
+                        DrainDispatcher();
+                        var focusedAfterEsc = Keyboard.FocusedElement as Button;
+                        Assert.Equal("rec-03", (focusedAfterEsc?.Tag as WatchLog)?.Id);
+                        Assert.True(TimelineCalendarView.IsAtLeastFractionVisible(focusedAfterEsc!, sv, 0.50));
+
+                        // Open detail from Recall card & close -> focus returns to RecallCardOpenButton
+                        var recallOpenBtn = (Button)calView.FindName("RecallCardOpenButton");
+                        recallOpenBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        DrainDispatcher();
+                        Assert.True(vm.IsTitleDetailOpen);
+                        backBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        DrainDispatcher();
+                        Assert.Same(recallOpenBtn, Keyboard.FocusedElement);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task WpfMonthBoundaryArrowKey_ClearsPreviousSelection_AndPreservesFocusAcrossDelayedFetch()
+    {
+        var dbPath = CreateTempDbPath();
+        var decGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handler = new StubHttpHandler(async (req, _, ct) =>
+        {
+            var path = req.RequestUri?.AbsolutePath ?? "";
+            var query = req.RequestUri?.Query ?? "";
+            if (path == "/api/logs/calendar/month")
+            {
+                if (query.Contains("month=2026-12", StringComparison.Ordinal))
+                {
+                    await decGate.Task.WaitAsync(ct);
+                    return JsonResponse(new
+                    {
+                        items = new[] { MakeRemoteLogDto("d1", "t-d1", "12월 영화", "MOVIE", "DONE", "2026-12-01T10:00:00Z") },
+                        from = "2026-11-30T15:00:00Z",
+                        to = "2026-12-31T15:00:00Z",
+                        asOf = "2026-12-22T02:00:00Z",
+                        complete = true,
+                        nextCursor = (string?)null
+                    });
+                }
+                return JsonResponse(new
+                {
+                    items = new[] { MakeRemoteLogDto("n1", "t-n1", "11월 책", "BOOK", "DONE", "2026-11-30T10:00:00Z") },
+                    from = "2026-10-31T15:00:00Z",
+                    to = "2026-11-30T15:00:00Z",
+                    asOf = "2026-12-22T02:00:00Z",
+                    complete = true,
+                    nextCursor = (string?)null
+                });
+            }
+            return JsonResponse(new { evaluationId = "44444444-4444-4444-8444-444444444444", policyVersion = "v1", evaluatedAt = "2026-12-22T03:00:00Z", localDate = "2026-12-22", weekStart = "2026-12-21", eligibility = "ineligible" });
+        });
+
+        try
+        {
+            using var repo = CreateRepo(dbPath, handler, locale: "ko");
+            MainViewModel vm = null!;
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm = new MainViewModel(repo, skipStartupNetwork: true);
+                vm.Calendar.TimeZoneProvider = () => CalendarTimeZoneHelper.FindTimeZone("Asia/Seoul");
+                vm.Calendar.UtcNowProvider = () => DateTimeOffset.Parse("2026-11-30T03:00:00Z", CultureInfo.InvariantCulture);
+                vm.CurrentTab = MainTab.TIMELINE;
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+                vm.SelectCalendarDay("2026-11-30");
+            });
+            await vm.Calendar.LoadMonthAsync();
+
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                var win = new MainWindow(new[] { "--headless-capture" }, vm)
+                {
+                    Width = 1200,
+                    Height = 860,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -30000,
+                    Top = -30000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Opacity = 0,
+                    WindowStyle = WindowStyle.None
+                };
+                try
+                {
+                    win.Show();
+                    DrainDispatcher();
+                    win.UpdateLayout();
+
+                    var calView = (TimelineCalendarView)win.FindName("TimelineCalendarViewControl");
+                    var gridHost = (FrameworkElement)calView.FindName("CalendarGridHost");
+                    var nov30Btn = calView.FindDayButton("2026-11-30");
+                    Assert.NotNull(nov30Btn);
+                    nov30Btn!.Focus();
+                    Keyboard.Focus(nov30Btn);
+                    Assert.Equal("2026-11-30", vm.Calendar.SelectedDay);
+
+                    // Key.Right across month boundary -> clears previous selection & moves focus to 2026-12-01
+                    var rightArgs = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(win)!, 0, Key.Right)
+                    {
+                        RoutedEvent = Keyboard.PreviewKeyDownEvent
+                    };
+                    gridHost.RaiseEvent(rightArgs);
+                    Assert.True(rightArgs.Handled);
+                    Assert.Equal("2026-12", vm.Calendar.ActiveMonth);
+                    Assert.Null(vm.Calendar.SelectedDay);
+
+                    DrainDispatcher();
+                    Assert.Equal("2026-12-01", (Keyboard.FocusedElement as FrameworkElement)?.Tag as string);
+
+                    // Release delayed December fetch (triggers RebuildCalendarDisplay) -> focus MUST stay on 2026-12-01
+                    decGate.SetResult(true);
+                    var waitSw = System.Diagnostics.Stopwatch.StartNew();
+                    while (vm.Calendar.LoadState != CalendarLoadState.Complete && waitSw.ElapsedMilliseconds < 2000)
+                    {
+                        DrainDispatcher();
+                        Thread.Sleep(20);
+                    }
+                    DrainDispatcher();
+                    Assert.Equal("2026-12-01", (Keyboard.FocusedElement as FrameworkElement)?.Tag as string);
+                    Assert.Null(vm.Calendar.SelectedDay);
+
+                    // Key.Left back across month boundary -> 2026-11-30, selection remains null
+                    var leftArgs = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(win)!, 0, Key.Left)
+                    {
+                        RoutedEvent = Keyboard.PreviewKeyDownEvent
+                    };
+                    gridHost.RaiseEvent(leftArgs);
+                    DrainDispatcher();
+                    Assert.Equal("2026-11", vm.Calendar.ActiveMonth);
+                    Assert.Null(vm.Calendar.SelectedDay);
+                    Assert.Equal("2026-11-30", (Keyboard.FocusedElement as FrameworkElement)?.Tag as string);
+                }
+                finally
+                {
+                    win.Close();
+                }
+            });
+        }
+        finally
+        {
+            CleanupDb(dbPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("ko", "목록", "달력", "타임라인 보기", "아껴둔 이야기 포함", "날짜별 기록 닫기", "회상 카드 닫기", "← 달력으로 돌아가기", "기록 펼치기")]
+    [InlineData("en", "List", "Calendar", "Timeline view", "Include saved for later", "Close records for this day", "Dismiss memory card", "← Back to calendar", "Open record")]
+    public async Task WpfUiAutomation_NarratorNames_ForDateCountAndCloseButtons_InKoAndEn(
+        string locale,
+        string expectedList,
+        string expectedCalendar,
+        string expectedSwitcher,
+        string expectedWishlist,
+        string expectedCloseDay,
+        string expectedDismissRecall,
+        string expectedBack,
+        string expectedOpenAction)
+    {
+        var dbPath = CreateTempDbPath();
+        var records = new[]
+        {
+            MakeRemoteLogDto("u-1", "t-u1", locale == "en" ? "Winter Film" : "겨울 영화", "MOVIE", "DONE", "2026-12-10T09:00:00Z"),
+            MakeRemoteLogDto("u-2", "t-u2", locale == "en" ? "Winter Book" : "겨울 책", "BOOK", "IN_PROGRESS", "2026-12-10T10:00:00Z")
+        };
+        var recallDto = MakeRemoteLogDto("u-r1", "t-ur1", locale == "en" ? "Past Lives" : "패스트 라이브즈", "MOVIE", "DONE", "2025-12-22T10:00:00Z");
+
+        var handler = new StubHttpHandler((req, _, _) =>
+        {
+            var path = req.RequestUri?.AbsolutePath ?? "";
+            if (path == "/api/logs/calendar/month")
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    items = records,
+                    from = "2026-11-30T15:00:00Z",
+                    to = "2026-12-31T15:00:00Z",
+                    asOf = "2026-12-22T02:00:00Z",
+                    complete = true,
+                    nextCursor = (string?)null
+                }));
+            }
+            if (path == "/api/logs/calendar/recall")
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    evaluationId = "44444444-4444-4444-8444-444444444444",
+                    policyVersion = "v1",
+                    evaluatedAt = "2026-12-22T03:00:00Z",
+                    localDate = "2026-12-22",
+                    weekStart = "2026-12-21",
+                    eligibility = "eligible",
+                    candidate = new { window = "year", record = recallDto }
+                }));
+            }
+            return Task.FromResult(JsonResponse(new { ok = true }));
+        });
+
+        try
+        {
+            using var repo = CreateRepo(dbPath, handler, locale: locale);
+            MainViewModel vm = null!;
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                vm = new MainViewModel(repo, skipStartupNetwork: true);
+                vm.Calendar.TimeZoneProvider = () => CalendarTimeZoneHelper.FindTimeZone("Asia/Seoul");
+                vm.Calendar.UtcNowProvider = () => DateTimeOffset.Parse("2026-12-22T03:00:00Z", CultureInfo.InvariantCulture);
+                vm.CurrentTab = MainTab.TIMELINE;
+                vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+                vm.SelectCalendarDay("2026-12-10");
+            });
+            await vm.Calendar.LoadMonthAsync();
+            await vm.Calendar.EvaluateRecallAsync();
+
+            await RunOnWpfDispatcherIfActiveAsync(() =>
+            {
+                var win = new MainWindow(new[] { "--headless-capture" }, vm)
+                {
+                    Width = 1280,
+                    Height = 900,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -30000,
+                    Top = -30000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Opacity = 0,
+                    WindowStyle = WindowStyle.None
+                };
+                try
+                {
+                    win.Show();
+                    DrainDispatcher();
+                    win.UpdateLayout();
+
+                    string PeerName(UIElement el)
+                    {
+                        var peer = UIElementAutomationPeer.CreatePeerForElement(el);
+                        Assert.NotNull(peer);
+                        return peer!.GetName();
+                    }
+
+                    Assert.Equal(expectedSwitcher, AutomationProperties.GetName((DependencyObject)win.FindName("TimelineViewSwitcher")));
+                    Assert.Equal(expectedList, PeerName((UIElement)win.FindName("TimelineListModeButton")));
+                    Assert.Equal(expectedCalendar, PeerName((UIElement)win.FindName("TimelineCalendarModeButton")));
+
+                    var calView = (TimelineCalendarView)win.FindName("TimelineCalendarViewControl");
+                    Assert.Equal(expectedWishlist, PeerName((UIElement)calView.FindName("IncludeWishlistCheckBox")));
+                    Assert.Equal(expectedCloseDay, PeerName((UIElement)calView.FindName("CloseDayPanelButton")));
+                    Assert.Equal(expectedDismissRecall, PeerName((UIElement)calView.FindName("RecallDismissButton")));
+
+                    var strings = OttlineStrings.ForLocale(locale);
+                    var day10Btn = calView.FindDayButton("2026-12-10")!;
+                    var day11Btn = calView.FindDayButton("2026-12-11")!;
+                    Assert.Equal(strings.FormatCalendarDayCount(CalendarTimeZoneHelper.FormatFullDayAccessibilityLabel("2026-12-10", locale), 2), PeerName(day10Btn));
+                    Assert.Equal(strings.FormatCalendarDayCount(CalendarTimeZoneHelper.FormatFullDayAccessibilityLabel("2026-12-11", locale), 0), PeerName(day11Btn));
+                    Assert.True(UIElementAutomationPeer.CreatePeerForElement(day10Btn)!.IsKeyboardFocusable());
+
+                    var recBtn = calView.FindSelectedDayRecordButton("u-1")!;
+                    var recPeer = UIElementAutomationPeer.CreatePeerForElement(recBtn)!;
+                    Assert.Contains(locale == "en" ? "Winter Film" : "겨울 영화", recPeer.GetName());
+                    Assert.Contains(expectedOpenAction, recPeer.GetName());
+                    Assert.Equal(AutomationControlType.Button, recPeer.GetAutomationControlType());
+
+                    var recallBtn = (Button)calView.FindName("RecallCardOpenButton");
+                    Assert.Contains(locale == "en" ? "Past Lives" : "패스트 라이브즈", PeerName(recallBtn));
+
+                    recBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    DrainDispatcher();
+                    var backBtn = (Button)win.FindName("TitleDetailBackButton");
+                    Assert.Equal(expectedBack, PeerName(backBtn));
+                }
+                finally
+                {
+                    win.Close();
+                }
             });
         }
         finally

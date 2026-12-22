@@ -552,7 +552,8 @@
                                Visibility="{Binding ShowCalendarUnknownDay, Converter={StaticResource BoolToVis}}" />
 
                     <!-- Selected day records list -->
-                    <ItemsControl ItemsSource="{Binding SelectedCalendarDayItems}">
+                    <ItemsControl x:Name="SelectedDayRecordsItemsControl"
+                                  ItemsSource="{Binding SelectedCalendarDayItems}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border BorderBrush="{DynamicResource BorderBrush}"
@@ -619,9 +620,27 @@
                                                     BorderThickness="0"
                                                     HorizontalAlignment="Left"
                                                     Cursor="Hand"
-                                                    Padding="0,6,8,2"
+                                                    Padding="2,5,8,2"
                                                     Tag="{Binding Log}"
+                                                    AutomationProperties.Name="{Binding OpenRecordAccessibilityName}"
                                                     Click="OpenCalendarRecordDetail_Click">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="RowActionBorder"
+                                                                Background="Transparent"
+                                                                BorderBrush="Transparent"
+                                                                BorderThickness="2"
+                                                                CornerRadius="4"
+                                                                Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                <Setter TargetName="RowActionBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
                                                 <TextBlock Text="{Binding DataContext.Strings.TimelineRowOpenAction, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            FontSize="12.5"
                                                            FontWeight="SemiBold"
