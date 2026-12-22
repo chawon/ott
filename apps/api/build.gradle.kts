@@ -2,7 +2,7 @@ import org.springframework.boot.gradle.tasks.bundling.BootJar
 
 plugins {
 	java
-	id("org.springframework.boot") version "4.2.0"
+	id("org.springframework.boot") version "4.2.1"
 	id("io.spring.dependency-management") version "1.1.7"
 	id("org.hibernate.orm") version "7.4.15.Final"
 	id("org.graalvm.buildtools.native") version "1.1.21"
@@ -44,7 +44,7 @@ dependencies {
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
 	// Google Auth (GA4 service account)
-	implementation("com.google.auth:google-auth-library-oauth2-http:1.60.0")
+	implementation("com.google.auth:google-auth-library-oauth2-http:1.61.0")
 }
 
 hibernate {
