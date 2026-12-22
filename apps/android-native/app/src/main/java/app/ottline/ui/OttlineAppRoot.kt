@@ -178,6 +178,7 @@ fun OttlineAppRoot(
     val timelineFilter by mainViewModel.timelineFilter.collectAsState()
     val togetherFilter by mainViewModel.togetherFilter.collectAsState()
     val homeSelectedMonth by mainViewModel.homeSelectedMonth.collectAsState()
+    val titleDetailNavContext by mainViewModel.titleDetailNavContext.collectAsState()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -713,6 +714,9 @@ fun OttlineAppRoot(
                                             onSelectMonth = { mainViewModel.setHomeSelectedMonth(it) },
                                             onOpenQuickRecord = { req -> mainViewModel.openQuickRecord(req) },
                                             onOpenTitleDetail = { id ->
+                                                mainViewModel.setTitleDetailNavContext(
+                                                    TitleDetailNavContext(titleId = id, fromCalendar = false)
+                                                )
                                                 navController.navigate("title/${Uri.encode(id)}")
                                             },
                                             onOpenDiscussion = { discId ->
@@ -748,10 +752,32 @@ fun OttlineAppRoot(
                                             onUpdateFilter = { mainViewModel.updateTimelineFilter(it) },
                                             onOpenQuickRecord = { req -> mainViewModel.openQuickRecord(req) },
                                             onOpenTitleDetail = { id ->
+                                                mainViewModel.setTitleDetailNavContext(
+                                                    TitleDetailNavContext(titleId = id, fromCalendar = false)
+                                                )
                                                 navController.navigate("title/${Uri.encode(id)}")
                                             },
+                                            onOpenCalendarTitleDetail = { id ->
+                                                mainViewModel.setTitleDetailNavContext(
+                                                    TitleDetailNavContext(titleId = id, fromCalendar = true)
+                                                )
+                                                navController.navigate("title/${Uri.encode(id)}")
+                                            },
+                                            onOpenRecallTitleDetail = { recall, fromCalendar ->
+                                                mainViewModel.setTitleDetailNavContext(
+                                                    TitleDetailNavContext(
+                                                        titleId = recall.record.title.id,
+                                                        fromCalendar = fromCalendar,
+                                                        recallLogId = recall.record.id,
+                                                        recallEvaluationId = recall.evaluationId,
+                                                        recallUserId = prefsSnapshot.userId
+                                                    )
+                                                )
+                                                navController.navigate("title/${Uri.encode(recall.record.title.id)}")
+                                            },
                                             onOpenReport = { navController.navigate("report") },
-                                            onOpenBookshelf = { navController.navigate("bookshelf") }
+                                            onOpenBookshelf = { navController.navigate("bookshelf") },
+                                            localLogsLoaded = localLogsLoaded
                                         )
                                     }
 
@@ -792,20 +818,34 @@ fun OttlineAppRoot(
                                         route = "title/{titleId}",
                                         arguments = listOf(navArgument("titleId") { type = NavType.StringType })
                                     ) { entry ->
-                                        val rawId = entry.arguments?.getString("titleId").orEmpty()
+                                        val decodedTitleId = Uri.decode(entry.arguments?.getString("titleId").orEmpty())
+                                        val activeContext = titleDetailNavContext?.takeIf { it.titleId == decodedTitleId }
                                         TitleDetailScreen(
-                                            titleId = Uri.decode(rawId),
+                                            titleId = decodedTitleId,
                                             allLogs = allLogs,
                                             prefsSnapshot = prefsSnapshot,
                                             repository = repository,
                                             onBack = { navController.popBackStack() },
                                             onOpenQuickRecord = { req -> mainViewModel.openQuickRecord(req) },
                                             onNavigateToTitle = { nextId ->
+                                                mainViewModel.setTitleDetailNavContext(
+                                                    TitleDetailNavContext(titleId = nextId, fromCalendar = false)
+                                                )
                                                 navController.navigate("title/${Uri.encode(nextId)}")
                                             },
                                             onReportContent = { reportText ->
                                                 pendingFeedbackReportBody = reportText
                                                 navController.navigate("feedback")
+                                            },
+                                            returnToCalendar = activeContext?.fromCalendar == true,
+                                            onLoadedActiveLogId = { loadedLogId ->
+                                                mainViewModel.consumeRecallDetailContext(
+                                                    titleId = decodedTitleId,
+                                                    loadedLogId = loadedLogId,
+                                                    currentUserId = prefsSnapshot.userId
+                                                )?.let { evalId ->
+                                                    repository.calendar.trackRecallDetailOpened(evalId)
+                                                }
                                             }
                                         )
                                     }
