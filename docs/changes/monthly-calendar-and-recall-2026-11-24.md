@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 공개 · 네이티브 앱 구현 요청** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · Apple·Windows 구현 요청** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -118,12 +118,21 @@
 - [API #344](https://github.com/chawon/ott/issues/344)에서 네이티브 이벤트 수신과 집계를 분리한다. 앱은 월 조회와 화면을 먼저 구현할 수 있다. 신규 이벤트는 운영 수신을 확인한 뒤 전송하고 Web/PWA의 28일 집계와 구분한다.
 - 각 담당은 한·영 화면, 월 경계와 부분 캐시, 상세 복귀, 오프라인 재시도 결과를 전용 PR의 검증 커밋과 함께 남긴다. Android의 휴대폰·큰 화면, Apple의 iPhone·iPad·Mac, Windows의 창 크기·배율과 키보드를 구분한다. 각 앱의 설치판 검증과 스토어 공개는 별도로 확인한다.
 
-### 12월 22일 Android 출시 후보
+### 12월 22일 Android 공개와 설치판 검증
 
-[Android #345](https://github.com/chawon/ott/issues/345)의 [PR #350](https://github.com/chawon/ott/pull/350)을 `2965779`에 병합했다. [병합 후 CI](https://github.com/chawon/ott/actions/runs/50967825979)와 [2.0.12 (36) 서명 빌드](https://github.com/chawon/ott/actions/runs/50967891720)가 통과했다. 기존 Play 2.0.11 (35) 제출본과 업로드 인증서가 일치했다. 본부는 Play 업로드를 생략하고(`track=none`) [Android팀에 정식 제출을 요청했다](https://github.com/chawon/ott/issues/345#issuecomment-7936592616). 기존 월 조회와 회상 API를 사용하며, [#344](https://github.com/chawon/ott/issues/344)의 신규 이벤트 전송은 꺼 둔 상태다.
+[Android #345](https://github.com/chawon/ott/issues/345)의 [PR #350](https://github.com/chawon/ott/pull/350)을 `2965779`에 병합했다. [병합 후 CI](https://github.com/chawon/ott/actions/runs/50967825979)와 [2.0.12 (36) 서명 빌드](https://github.com/chawon/ott/actions/runs/50967891720)가 통과했다. 기존 Play 2.0.11 (35) 제출본과 업로드 인증서가 일치했다. 본부는 Play 업로드를 생략하고(`track=none`) [Android팀에 정식 제출을 요청했다](https://github.com/chawon/ott/issues/345#issuecomment-7936592616). 월 조회와 회상에는 기존 운영 API를 사용한다.
 
-- [Android 17 별도 디버그 앱](https://github.com/chawon/ott/issues/345#issuecomment-7905951457)에서 세로 한 단과 가로 두 단, 회전과 상세 복귀, 한·영 접근성 이름을 확인했다. [최종 보완](https://github.com/chawon/ott/issues/345#issuecomment-7936143079)에서는 가로 목록 맨 위 복귀와 월 전환, 조회 중 빈 달 안내가 나타나지 않는지 자동 검사했다.
-- 한국·미국 Play 공개와 기존 설치판 업데이트는 별도로 확인한다. 기기 연결과 기록·수정 이력 ID, 미전송 편집을 보존하고 재접속 후 한 번만 반영되는지 점검한다. 실제 TalkBack 음성과 포커스, 폴더블·태블릿과 멀티윈도우 확인도 남았다.
+[Android 17 별도 디버그 앱](https://github.com/chawon/ott/issues/345#issuecomment-7905951457)에서 세로 한 단과 가로 두 단, 회전과 상세 복귀, 한·영 접근성 이름을 확인했다. [최종 보완](https://github.com/chawon/ott/issues/345#issuecomment-7936143079)에서는 가로 목록 맨 위 복귀와 월 전환, 조회 중 빈 달 안내가 나타나지 않는지 자동 검사했다.
+
+Android팀이 12월 22일 15시 38분(KST)에 [`main` `65781d7`에서 정식 트랙에 제출했다](https://github.com/chawon/ott/actions/runs/50991878523). [제출 보고](https://github.com/chawon/ott/issues/345#issuecomment-7940094788)와 [스토어 공개 보고](https://github.com/chawon/ott/issues/345#issuecomment-7942360698)를 대조했다. 16시 57분에 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 **2.0.12 (36)** 공개를 확인했다. 본부는 18시 02분에 두 스토어의 버전과 정식 트랙 상태(`completed`)를 다시 확인했다. Play에 등록된 AAB와 서명 후보의 SHA-256이 일치했다.
+
+| [Android팀 검증 환경](https://github.com/chawon/ott/issues/345#issuecomment-7944391178) | 확인한 결과 |
+| --- | --- |
+| Android 17 휴대폰, Play 정식 앱 `2.0.11 (35) → 2.0.12 (36)` | 기존 기기 연결과 기록, 알림 채널과 예약이 유지됐다. 달력에서 월과 날짜를 선택하고 상세에서 돌아왔을 때 이전 상태가 유지됐다. 회상 카드, 가로 두 단과 멀티윈도우도 확인했다. |
+| 정식 앱의 TalkBack | 한·영 음성 합성과 날짜 간 포커스 이동을 확인했다. 실제 안내 문구를 듣고 상세에서 돌아온 뒤 포커스가 복원되는지 확인하는 일이 남았다. |
+| 별도 앱 `app.ottline.dev`, 합성 계정 | 오프라인 편집 후 앱을 업데이트해도 연결 정보와 기록·이력 ID, 미전송 편집이 유지됐다. 서버 오류 두 차례와 추가 편집 후 재연결했을 때 서버가 변경을 한 번 수락했고 대기열이 비었다. 정식 앱에서는 내부 DB와 미전송 편집을 직접 대조하지 않았다. |
+
+[Android #345](https://github.com/chawon/ott/issues/345)에서 TalkBack 확인과 폴더블 접기·펼치기, 태블릿의 600dp·700dp 화면 전환을 이어간다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인할 때까지 신규 달력·회상 이벤트 전송은 꺼 둔다.
 
 ## 선행 기술 검토 연결 (`#179` · `#180`)
 

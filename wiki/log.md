@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-22 Android 월간 달력과 회상 카드
+
+[Android 2.0.12 (36)](https://github.com/chawon/ott/actions/runs/50991878523)을 [한국과 미국 Google Play에 공개했다](https://github.com/chawon/ott/issues/345#issuecomment-7942360698). [타임라인](pages/features/timeline.md)에서 날짜별 기록과 지난 감상을 다시 열 수 있다. [정식 설치판과 별도 앱의 검증 범위](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-22일-android-공개와-설치판-검증)
+
 ## 2026-12-21 월간 달력과 회상 카드
 
 [공통 API](https://github.com/chawon/ott/actions/runs/50731762101)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/50732048179)에 `b93b5b7`을 배포했다. [타임라인](pages/features/timeline.md)에서 날짜별 기록과 지난 감상을 다시 열 수 있다. [운영 조회와 남은 설치판 확인](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-21일-운영-확인)
