@@ -32,8 +32,19 @@ public enum TimelineCalendarLayoutMode: Equatable, Sendable {
 
 private enum CalendarFocusTarget: Hashable {
     case day(String)
+    case record(day: String, logId: String)
     case recallCard
     case closeDay
+}
+
+private struct RecallCardFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
 }
 
 // MARK: - 1. List / Calendar View Toggle
@@ -119,6 +130,8 @@ public struct TimelineRecallCardView: View {
     public let timeZone: TimeZone
     public let isVisible: Bool
     public let restoreFocusToken: Int
+    public let scrollCoordinateSpaceName: String?
+    public let viewportHeight: CGFloat
     public let onCardAppeared: (String) -> Void
     public let onOpenDetail: (RecallUiModel) -> Void
     public let onDismiss: () -> Void
@@ -126,12 +139,16 @@ public struct TimelineRecallCardView: View {
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
     @FocusState private var isCardFocused: Bool
+    @State private var isInViewport: Bool = false
+    @State private var reportedEvaluationIds: Set<String> = []
 
     public init(
         model: RecallUiModel,
         timeZone: TimeZone,
         isVisible: Bool,
         restoreFocusToken: Int = 0,
+        scrollCoordinateSpaceName: String? = nil,
+        viewportHeight: CGFloat = 0,
         onCardAppeared: @escaping (String) -> Void,
         onOpenDetail: @escaping (RecallUiModel) -> Void,
         onDismiss: @escaping () -> Void
@@ -140,6 +157,8 @@ public struct TimelineRecallCardView: View {
         self.timeZone = timeZone
         self.isVisible = isVisible
         self.restoreFocusToken = restoreFocusToken
+        self.scrollCoordinateSpaceName = scrollCoordinateSpaceName
+        self.viewportHeight = viewportHeight
         self.onCardAppeared = onCardAppeared
         self.onOpenDetail = onOpenDetail
         self.onDismiss = onDismiss
@@ -270,20 +289,40 @@ public struct TimelineRecallCardView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isCardFocused ? palette.primaryAccent : palette.border, lineWidth: isCardFocused ? 1.5 : 1)
         )
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: RecallCardFramePreferenceKey.self,
+                    value: scrollCoordinateSpaceName.map { geo.frame(in: .named($0)) } ?? .zero
+                )
+            }
+        )
+        .onPreferenceChange(RecallCardFramePreferenceKey.self) { frame in
+            guard scrollCoordinateSpaceName != nil, viewportHeight > 0 else { return }
+            let nowInViewport = TimelineCalendarHelper.isCardVisibleInViewport(
+                cardMinY: Double(frame.minY),
+                cardMaxY: Double(frame.maxY),
+                viewportHeight: Double(viewportHeight)
+            )
+            if isInViewport != nowInViewport {
+                isInViewport = nowInViewport
+            }
+            if nowInViewport {
+                reportImpressionIfVisible(evaluationId: model.evaluationId)
+            }
+        }
         .onAppear {
-            if isVisible {
-                onCardAppeared(model.evaluationId)
+            if scrollCoordinateSpaceName == nil || viewportHeight <= 0 {
+                reportImpressionIfVisible(evaluationId: model.evaluationId)
             }
         }
         .onChange(of: isVisible) { nowVisible in
             if nowVisible {
-                onCardAppeared(model.evaluationId)
+                reportImpressionIfVisible(evaluationId: model.evaluationId)
             }
         }
         .onChange(of: model.evaluationId) { nextId in
-            if isVisible {
-                onCardAppeared(nextId)
-            }
+            reportImpressionIfVisible(evaluationId: nextId)
         }
         .onChange(of: restoreFocusToken) { _ in
             if isVisible {
@@ -292,6 +331,15 @@ public struct TimelineRecallCardView: View {
                 }
             }
         }
+    }
+
+    private func reportImpressionIfVisible(evaluationId: String) {
+        let viewportAllowed = (scrollCoordinateSpaceName == nil || viewportHeight <= 0) ? true : isInViewport
+        guard isVisible, viewportAllowed, !reportedEvaluationIds.contains(evaluationId) else {
+            return
+        }
+        reportedEvaluationIds.insert(evaluationId)
+        onCardAppeared(evaluationId)
     }
 }
 
@@ -410,7 +458,8 @@ public struct TimelineCalendarSectionView: View {
             month: nav.month,
             timeZone: timeZone
         )
-        let selectedDayRecords: [WatchLog] = nav.selectedDay.flatMap { grouped[$0] } ?? []
+        let effectiveSelectedDay = nav.selectedDay.flatMap { $0.hasPrefix("\(nav.month)-") ? $0 : nil }
+        let selectedDayRecords: [WatchLog] = effectiveSelectedDay.flatMap { grouped[$0] } ?? []
 
         VStack(alignment: .leading, spacing: 14) {
             calendarControlsBar(nav: nav)
@@ -419,31 +468,31 @@ public struct TimelineCalendarSectionView: View {
 
             if layoutMode.isTwoColumn {
                 HStack(alignment: .top, spacing: 20) {
-                    calendarGridCard(month: nav.month, today: today, selectedDay: nav.selectedDay, grouped: grouped)
+                    calendarGridCard(month: nav.month, today: today, selectedDay: effectiveSelectedDay, grouped: grouped)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
 
                     selectedDayPanel(
-                        selectedDay: nav.selectedDay,
+                        selectedDay: effectiveSelectedDay,
                         records: selectedDayRecords,
                         loadState: coordinator.monthResult.state,
                         timeZone: timeZone
                     )
                     .frame(width: layoutMode.sidePanelWidth(), alignment: .topLeading)
-                    .id("calendar-day-panel")
+                    .id(TimelineCalendarHelper.dayPanelAnchorId)
                 }
             } else {
-                calendarGridCard(month: nav.month, today: today, selectedDay: nav.selectedDay, grouped: grouped)
+                calendarGridCard(month: nav.month, today: today, selectedDay: effectiveSelectedDay, grouped: grouped)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                if nav.selectedDay != nil || !coordinator.monthResult.records.isEmpty {
+                if effectiveSelectedDay != nil || !coordinator.monthResult.records.isEmpty {
                     selectedDayPanel(
-                        selectedDay: nav.selectedDay,
+                        selectedDay: effectiveSelectedDay,
                         records: selectedDayRecords,
                         loadState: coordinator.monthResult.state,
                         timeZone: timeZone
                     )
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .id("calendar-day-panel")
+                    .id(TimelineCalendarHelper.dayPanelAnchorId)
                 }
             }
         }
@@ -453,6 +502,12 @@ public struct TimelineCalendarSectionView: View {
                 switch target {
                 case .day(let day):
                     gridFocus = .day(day)
+                case .record(let day, let logId):
+                    if selectedDayRecords.contains(where: { $0.id == logId }) {
+                        gridFocus = .record(day: day, logId: logId)
+                    } else {
+                        gridFocus = .day(day)
+                    }
                 case .recallCard:
                     gridFocus = .recallCard
                 case .viewToggle:
@@ -859,6 +914,7 @@ public struct TimelineCalendarSectionView: View {
             .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
+        .id("calendar-day-\(day)")
         .focused($gridFocus, equals: .day(day))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(TimelineCalendarHelper.dayAccessibilityLabel(day: day, count: dayLogs.count, locale: locale))
@@ -869,12 +925,22 @@ public struct TimelineCalendarSectionView: View {
                 DispatchQueue.main.async {
                     gridFocus = .day(nextDay)
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    if coordinator.navigation.focusedDay == nextDay {
+                        gridFocus = .day(nextDay)
+                    }
+                }
             },
             onShiftMonth: { offset in
                 coordinator.shiftMonth(by: offset)
                 let nextDay = coordinator.navigation.focusedDay ?? TimelineCalendarHelper.firstDayOfMonth(coordinator.navigation.month)
                 DispatchQueue.main.async {
                     gridFocus = .day(nextDay)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    if coordinator.navigation.focusedDay == nextDay {
+                        gridFocus = .day(nextDay)
+                    }
                 }
             },
             onBoundary: { start in
@@ -887,11 +953,11 @@ public struct TimelineCalendarSectionView: View {
                 coordinator.selectDay(day)
             },
             onEscape: {
-                if coordinator.navigation.selectedDay != nil {
-                    let prev = coordinator.navigation.selectedDay ?? day
+                if let prev = coordinator.navigation.selectedDay {
                     coordinator.clearSelectedDay()
+                    let target = coordinator.navigation.focusedDay ?? prev
                     DispatchQueue.main.async {
-                        gridFocus = .day(prev)
+                        gridFocus = .day(target)
                     }
                 }
             }
@@ -950,8 +1016,9 @@ public struct TimelineCalendarSectionView: View {
 
                     Button {
                         coordinator.clearSelectedDay()
+                        let target = coordinator.navigation.focusedDay ?? day
                         DispatchQueue.main.async {
-                            gridFocus = .day(day)
+                            gridFocus = .day(target)
                         }
                     } label: {
                         OttlineLucideIcon(kind: .x, size: 15, color: palette.mutedInk, strokeWidth: 2.0)
@@ -1031,8 +1098,9 @@ public struct TimelineCalendarSectionView: View {
         .modifier(DayPanelEscapeModifier(enabled: selectedDay != nil) {
             guard let day = selectedDay else { return }
             coordinator.clearSelectedDay()
+            let target = coordinator.navigation.focusedDay ?? day
             DispatchQueue.main.async {
-                gridFocus = .day(day)
+                gridFocus = .day(target)
             }
         })
     }
@@ -1057,8 +1125,9 @@ public struct TimelineCalendarSectionView: View {
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }()
 
+        let isRowFocused = (gridFocus == .record(day: day, logId: log.id))
         return Button {
-            coordinator.navigation.lastReturnFocusTarget = .day(day)
+            coordinator.prepareReturnToRecord(day: day, logId: log.id)
             onOpenRecordDetail(log)
         } label: {
             HStack(alignment: .top, spacing: 10) {
@@ -1121,10 +1190,15 @@ public struct TimelineCalendarSectionView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.paperStrong.opacity(0.6))
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isRowFocused ? palette.primaryAccent : palette.border, lineWidth: isRowFocused ? 1.5 : 1)
+            )
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .id(TimelineCalendarHelper.recordRowAnchorId(logId: log.id))
+        .focused($gridFocus, equals: .record(day: day, logId: log.id))
     }
 }
 

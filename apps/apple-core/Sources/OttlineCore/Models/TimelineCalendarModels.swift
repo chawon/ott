@@ -218,8 +218,60 @@ public enum CalendarEventSendOutcome: Equatable, Sendable {
 
 public enum CalendarFocusRestoreTarget: Equatable, Hashable, Sendable {
     case day(String)
+    case record(day: String, logId: String)
     case recallCard
     case viewToggle
+}
+
+public enum TimelineCalendarCoordinateSpace {
+    public static let scroll = "ottline.timeline.scroll"
+}
+
+public struct TimelineListQuery: Equatable, Hashable, Sendable {
+    public var contentType: String?
+    public var status: LogStatus?
+    public var origin: LogOrigin?
+    public var ott: String?
+    public var place: Place?
+    public var occasion: Occasion?
+    public var query: String?
+    public var userId: String?
+
+    public init(
+        typeFilter: String = "all",
+        status: LogStatus? = nil,
+        origin: LogOrigin? = nil,
+        platformFilter: String = "",
+        place: Place? = nil,
+        occasion: Occasion? = nil,
+        searchQuery: String = "",
+        userId: String? = nil
+    ) {
+        let trimmedType = typeFilter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.contentType = (trimmedType.isEmpty || trimmedType == "all") ? nil : trimmedType
+        self.status = status
+        self.origin = origin
+        let trimmedOtt = platformFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.ott = trimmedOtt.isEmpty ? nil : trimmedOtt
+        self.place = place
+        self.occasion = occasion
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.query = trimmedQuery.isEmpty ? nil : trimmedQuery
+        let trimmedUserId = userId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.userId = trimmedUserId.isEmpty ? nil : trimmedUserId
+    }
+}
+
+public struct TimelineListLoadTrigger: Equatable, Hashable, Sendable {
+    public var isCalendarMode: Bool
+    public var futureMode: Bool
+    public var query: TimelineListQuery
+
+    public init(isCalendarMode: Bool, futureMode: Bool, query: TimelineListQuery) {
+        self.isCalendarMode = isCalendarMode
+        self.futureMode = futureMode
+        self.query = query
+    }
 }
 
 public struct TimelineCalendarNavigationState: Equatable, Sendable {

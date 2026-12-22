@@ -377,4 +377,39 @@ public enum TimelineCalendarHelper {
         let nextMonth = String(nextDay.prefix(7))
         return (month: isValidMonthKey(nextMonth) ? nextMonth : month, day: nextDay)
     }
+
+    public static let dayPanelAnchorId = "calendar-day-panel"
+    private static let recordRowAnchorPrefix = "calendar-record-"
+
+    public static func recordRowAnchorId(logId: String) -> String {
+        "\(recordRowAnchorPrefix)\(logId)"
+    }
+
+    public static func resolveReturnScrollAnchor(
+        savedAnchorId: String?,
+        selectedDay: String?,
+        selectedDayRecords: [WatchLog]
+    ) -> String? {
+        guard let selectedDay, !selectedDay.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        if let savedAnchorId, savedAnchorId.hasPrefix(recordRowAnchorPrefix) {
+            let logId = String(savedAnchorId.dropFirst(recordRowAnchorPrefix.count))
+            if !logId.isEmpty && selectedDayRecords.contains(where: { $0.id == logId }) {
+                return savedAnchorId
+            }
+        }
+        return dayPanelAnchorId
+    }
+
+    public static func isCardVisibleInViewport(
+        cardMinY: Double,
+        cardMaxY: Double,
+        viewportHeight: Double,
+        minVisibleRatio: Double = 0.2
+    ) -> Bool {
+        guard cardMaxY > cardMinY, viewportHeight > 0 else { return false }
+        let visibleHeight = max(0, min(viewportHeight, cardMaxY) - max(0, cardMinY))
+        return (visibleHeight / (cardMaxY - cardMinY)) >= minVisibleRatio
+    }
 }

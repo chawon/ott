@@ -326,8 +326,11 @@ public final class TimelineCalendarCoordinator: ObservableObject, @unchecked Sen
         navigation.month = next
         if let sel = navigation.selectedDay, !sel.hasPrefix("\(next)-") {
             navigation.selectedDay = nil
+            navigation.calendarScrollAnchorId = nil
         }
-        navigation.focusedDay = TimelineCalendarHelper.firstDayOfMonth(next)
+        let nextFocus = TimelineCalendarHelper.firstDayOfMonth(next)
+        navigation.focusedDay = nextFocus
+        navigation.lastReturnFocusTarget = .day(nextFocus)
         trackMonthChange()
         if navigation.viewMode == .calendar {
             refreshActiveMonth()
@@ -372,9 +375,14 @@ public final class TimelineCalendarCoordinator: ObservableObject, @unchecked Sen
     public func clearSelectedDay() {
         let prev = navigation.selectedDay
         navigation.selectedDay = nil
-        if let prev {
+        navigation.calendarScrollAnchorId = nil
+        if let prev, prev.hasPrefix("\(navigation.month)-") {
             navigation.focusedDay = prev
             navigation.lastReturnFocusTarget = .day(prev)
+        } else {
+            let fallback = navigation.focusedDay ?? TimelineCalendarHelper.firstDayOfMonth(navigation.month)
+            navigation.focusedDay = fallback
+            navigation.lastReturnFocusTarget = .day(fallback)
         }
     }
 
@@ -389,12 +397,44 @@ public final class TimelineCalendarCoordinator: ObservableObject, @unchecked Sen
         navigation.month = result.month
         navigation.focusedDay = result.day
         if monthChanged {
+            if let sel = navigation.selectedDay, !sel.hasPrefix("\(result.month)-") {
+                navigation.selectedDay = nil
+                navigation.calendarScrollAnchorId = nil
+            }
+            navigation.lastReturnFocusTarget = .day(result.day)
             trackMonthChange()
             if navigation.viewMode == .calendar {
                 refreshActiveMonth()
             }
         }
         return result.day
+    }
+
+    @MainActor
+    public func prepareReturnToRecord(day: String, logId: String) {
+        if TimelineCalendarHelper.isValidCalendarDay(day) {
+            navigation.selectedDay = day
+            navigation.focusedDay = day
+        }
+        navigation.lastReturnFocusTarget = .record(day: day, logId: logId)
+        navigation.calendarScrollAnchorId = TimelineCalendarHelper.recordRowAnchorId(logId: logId)
+    }
+
+    public func resolveActiveReturnScrollAnchor() -> String? {
+        guard let selectedDay = navigation.selectedDay,
+              selectedDay.hasPrefix("\(navigation.month)-") else {
+            return nil
+        }
+        let grouped = TimelineCalendarHelper.groupRecordsByLocalDay(
+            monthResult.records,
+            month: navigation.month,
+            timeZone: currentTimeZone()
+        )
+        return TimelineCalendarHelper.resolveReturnScrollAnchor(
+            savedAnchorId: navigation.calendarScrollAnchorId,
+            selectedDay: selectedDay,
+            selectedDayRecords: grouped[selectedDay] ?? []
+        )
     }
 
     @MainActor
@@ -1281,5 +1321,113 @@ public final class TimelineCalendarCoordinator: ObservableObject, @unchecked Sen
             return nil
         }
         return trimmed
+    }
+}
+
+/// Shared cursor pagination controller for Timeline List view so switching between List and Calendar
+/// resets stale cursors, fetches page 1 cleanly on return, and discards out-of-order responses.
+@MainActor
+public final class TimelineListPaginationController: ObservableObject {
+    @Published public private(set) var nextCursor: String?
+    @Published public private(set) var hasMorePages: Bool = false
+    @Published public private(set) var loadingMore: Bool = false
+
+    private var activeQuery: TimelineListQuery?
+    private var requestGeneration: UInt64 = 0
+
+    public init() {}
+
+    public func invalidateForFilterOrModeChange(nextQuery: TimelineListQuery? = nil) {
+        requestGeneration &+= 1
+        activeQuery = nextQuery
+        nextCursor = nil
+        hasMorePages = false
+        loadingMore = false
+    }
+
+    public func loadFirstPage(
+        query: TimelineListQuery,
+        api: OttlineApiClient,
+        currentUserId: @escaping () -> String?,
+        upsert: @escaping ([WatchLog]) -> Void
+    ) async {
+        requestGeneration &+= 1
+        let gen = requestGeneration
+        activeQuery = query
+        nextCursor = nil
+        hasMorePages = false
+        loadingMore = false
+
+        guard let userId = query.userId, !userId.isEmpty,
+              currentUserId() == userId else {
+            return
+        }
+
+        if let page = try? await api.getLogsPage(
+            limit: 50,
+            cursor: nil,
+            contentType: query.contentType,
+            status: query.status,
+            origin: query.origin,
+            ott: query.ott,
+            place: query.place,
+            occasion: query.occasion,
+            query: query.query
+        ) {
+            guard !Task.isCancelled,
+                  requestGeneration == gen,
+                  activeQuery == query,
+                  currentUserId() == userId else {
+                return
+            }
+            upsert(page.items)
+            nextCursor = page.nextCursor
+            hasMorePages = page.hasMore
+        }
+    }
+
+    public func loadNextPage(
+        query: TimelineListQuery,
+        api: OttlineApiClient,
+        currentUserId: @escaping () -> String?,
+        upsert: @escaping ([WatchLog]) -> Void
+    ) async {
+        guard hasMorePages,
+              !loadingMore,
+              let cursor = nextCursor,
+              activeQuery == query,
+              let userId = query.userId, !userId.isEmpty,
+              currentUserId() == userId else {
+            return
+        }
+        let gen = requestGeneration
+        loadingMore = true
+        defer {
+            if self.requestGeneration == gen {
+                self.loadingMore = false
+            }
+        }
+
+        if let page = try? await api.getLogsPage(
+            limit: 50,
+            cursor: cursor,
+            contentType: query.contentType,
+            status: query.status,
+            origin: query.origin,
+            ott: query.ott,
+            place: query.place,
+            occasion: query.occasion,
+            query: query.query
+        ) {
+            guard !Task.isCancelled,
+                  requestGeneration == gen,
+                  activeQuery == query,
+                  currentUserId() == userId else {
+                return
+            }
+            upsert(page.items)
+            nextCursor = page.nextCursor
+            hasMorePages = page.hasMore
+        }
     }
 }

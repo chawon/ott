@@ -21,9 +21,7 @@ public struct MacTimelineSpreadView: View {
     @State private var searchQuery: String = ""
     @State private var filterExpanded: Bool = false
 
-    @State private var nextCursor: String?
-    @State private var hasMorePages: Bool = false
-    @State private var loadingMore: Bool = false
+    @StateObject private var listPagination = TimelineListPaginationController()
 
     @State private var futureMode: Bool = false
     @StateObject private var recCoordinator: FutureTimelineCoordinator
@@ -77,7 +75,21 @@ public struct MacTimelineSpreadView: View {
             || typeFilter != "all"
         let isCalendarMode = !futureMode && calendarCoordinator.navigation.viewMode == .calendar
         let useStickyFooter = futureMode || isCalendarMode || totalFilteredCount <= 4
-        let filterTriggerKey = "\(typeFilter)-\(statusFilter?.rawValue ?? "")-\(platformFilter)-\(placeFilter?.rawValue ?? "")-\(occasionFilter?.rawValue ?? "")-\(originFilter?.rawValue ?? "")-\(searchQuery)"
+        let listQuery = TimelineListQuery(
+            typeFilter: typeFilter,
+            status: statusFilter,
+            origin: originFilter,
+            platformFilter: platformFilter,
+            place: placeFilter,
+            occasion: occasionFilter,
+            searchQuery: searchQuery,
+            userId: snap.userId
+        )
+        let listLoadTrigger = TimelineListLoadTrigger(
+            isCalendarMode: isCalendarMode,
+            futureMode: futureMode,
+            query: listQuery
+        )
         let recallTriggerKey = "\(isVisible)-\(futureMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
         let calendarTriggerKey = "\(isVisible)-\(isCalendarMode)-\(calendarCoordinator.recordRevision)-\(snap.userId ?? "")"
 
@@ -85,6 +97,7 @@ public struct MacTimelineSpreadView: View {
             if useStickyFooter {
                 GeometryReader { scrollGeo in
                     let calendarContentWidth = max(320, min(1280, scrollGeo.size.width) - 64)
+                    let macIsTwoColumn = calendarContentWidth >= TimelineCalendarLayoutMode.macTwoColumnMinWidth
                     ScrollViewReader { scrollProxy in
                         ScrollView {
                             OttlineStickyFooterLayout(
@@ -105,6 +118,8 @@ public struct MacTimelineSpreadView: View {
                                                 timeZone: calendarCoordinator.currentTimeZone(),
                                                 isVisible: isVisible,
                                                 restoreFocusToken: recallFocusReturnToken,
+                                                scrollCoordinateSpaceName: TimelineCalendarCoordinateSpace.scroll,
+                                                viewportHeight: scrollGeo.size.height,
                                                 onCardAppeared: { evalId in
                                                     calendarCoordinator.trackRecallImpression(evaluationId: evalId)
                                                 },
@@ -168,7 +183,7 @@ public struct MacTimelineSpreadView: View {
                                                         }
                                                     }
                                                 }
-                                                if hasMorePages { desktopLoadMoreButton }
+                                                if listPagination.hasMorePages { desktopLoadMoreButton }
                                             }
                                         }
                                     }
@@ -180,29 +195,43 @@ public struct MacTimelineSpreadView: View {
                             .padding(.horizontal, 32)
                             .frame(maxWidth: .infinity)
                         }
+                        .coordinateSpace(name: TimelineCalendarCoordinateSpace.scroll)
+                        .onChange(of: calendarCoordinator.navigation.selectedDay) { _, nextDay in
+                            if isCalendarMode, nextDay != nil, !macIsTwoColumn {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    scrollProxy.scrollTo(TimelineCalendarHelper.dayPanelAnchorId, anchor: .top)
+                                }
+                            }
+                        }
                         .onChange(of: isVisible) { _, nowVisible in
                             if nowVisible && isCalendarMode,
-                               calendarCoordinator.navigation.lastReturnFocusTarget != .recallCard,
-                               let anchor = calendarCoordinator.navigation.calendarScrollAnchorId {
-                                DispatchQueue.main.async {
-                                    scrollProxy.scrollTo(anchor, anchor: .center)
-                                }
+                               calendarCoordinator.navigation.lastReturnFocusTarget != .recallCard {
+                                restoreCalendarScroll(using: scrollProxy, isCalendarMode: isCalendarMode)
+                            }
+                        }
+                        .onChange(of: macIsTwoColumn) { _, _ in
+                            if isVisible && isCalendarMode,
+                               calendarCoordinator.navigation.lastReturnFocusTarget != .recallCard {
+                                restoreCalendarScroll(using: scrollProxy, isCalendarMode: isCalendarMode)
                             }
                         }
                     }
                 }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 20) {
-                            desktopHeaderBar(snap: snap, nickname: nickname, personaTitle: personaTitle)
-                            if let recall = calendarCoordinator.recallModel {
-                                TimelineRecallCardView(
-                                    model: recall,
-                                    timeZone: calendarCoordinator.currentTimeZone(),
-                                    isVisible: isVisible,
-                                    restoreFocusToken: recallFocusReturnToken,
-                                    onCardAppeared: { evalId in
+                GeometryReader { scrollGeo in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: .leading, spacing: 20) {
+                                desktopHeaderBar(snap: snap, nickname: nickname, personaTitle: personaTitle)
+                                if let recall = calendarCoordinator.recallModel {
+                                    TimelineRecallCardView(
+                                        model: recall,
+                                        timeZone: calendarCoordinator.currentTimeZone(),
+                                        isVisible: isVisible,
+                                        restoreFocusToken: recallFocusReturnToken,
+                                        scrollCoordinateSpaceName: TimelineCalendarCoordinateSpace.scroll,
+                                        viewportHeight: scrollGeo.size.height,
+                                        onCardAppeared: { evalId in
                                         calendarCoordinator.trackRecallImpression(evaluationId: evalId)
                                     },
                                     onOpenDetail: { model in
@@ -240,7 +269,7 @@ public struct MacTimelineSpreadView: View {
                             }
                         }
 
-                        if hasMorePages {
+                        if listPagination.hasMorePages {
                             desktopLoadMoreButton
                                 .padding(.top, 20)
                         }
@@ -252,6 +281,8 @@ public struct MacTimelineSpreadView: View {
                     .padding(.horizontal, 32)
                     .padding(.top, 24)
                     .frame(maxWidth: .infinity)
+                }
+                .coordinateSpace(name: TimelineCalendarCoordinateSpace.scroll)
                 }
             }
         }
@@ -295,9 +326,23 @@ public struct MacTimelineSpreadView: View {
                 calendarCoordinator.refreshActiveMonth()
             }
         }
-        .task(id: filterTriggerKey) {
-            guard !isCalendarMode else { return }
-            await loadFirstServerPage()
+        .task(id: listLoadTrigger) {
+            if isCalendarMode || futureMode {
+                listPagination.invalidateForFilterOrModeChange(nextQuery: listQuery)
+                return
+            }
+            listPagination.invalidateForFilterOrModeChange(nextQuery: listQuery)
+            if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            if !Task.isCancelled {
+                await listPagination.loadFirstPage(
+                    query: listQuery,
+                    api: repository.api,
+                    currentUserId: { repository.prefs.snapshot.userId },
+                    upsert: { repository.upsertLogsFromServerPage($0) }
+                )
+            }
         }
         .onChange(of: locale) { _, nextLocale in
             if futureMode {
@@ -528,7 +573,7 @@ public struct MacTimelineSpreadView: View {
             Task { await loadNextPage() }
         } label: {
             HStack(spacing: 6) {
-                if loadingMore { ProgressView() }
+                if listPagination.loadingMore { ProgressView() }
                 Text(OttlineStrings.tr("이전 기록 더 보기", "Load earlier records", locale: locale))
                     .font(OttlineFont.semiBold(14))
                     .foregroundStyle(palette.primaryAccent)
@@ -539,7 +584,7 @@ public struct MacTimelineSpreadView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .disabled(loadingMore)
+        .disabled(listPagination.loadingMore)
     }
 
     private func clearAllFilters() {
@@ -1191,48 +1236,45 @@ public struct MacTimelineSpreadView: View {
         .frame(minWidth: 460, minHeight: 400)
     }
 
-    private func loadFirstServerPage() async {
-        guard !(repository.prefs.snapshot.userId ?? "").isEmpty else { return }
-        let ct = typeFilter == "all" ? nil : typeFilter
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let page = try? await repository.api.getLogsPage(
-            limit: 50,
-            cursor: nil,
-            contentType: ct,
-            status: statusFilter,
-            origin: originFilter,
-            ott: platformFilter.isEmpty ? nil : platformFilter,
-            place: placeFilter,
-            occasion: occasionFilter,
-            query: q.isEmpty ? nil : q
-        ) {
-            repository.upsertLogsFromServerPage(page.items)
-            nextCursor = page.nextCursor
-            hasMorePages = page.hasMore
+    private func restoreCalendarScroll(using scrollProxy: ScrollViewProxy, isCalendarMode: Bool) {
+        guard let anchor = calendarCoordinator.resolveActiveReturnScrollAnchor() else { return }
+        let unitPoint: UnitPoint = anchor.hasPrefix("calendar-record-") ? .center : .top
+        DispatchQueue.main.async {
+            guard isVisible, isCalendarMode,
+                  calendarCoordinator.resolveActiveReturnScrollAnchor() == anchor else {
+                return
+            }
+            scrollProxy.scrollTo(anchor, anchor: unitPoint)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            guard isVisible, isCalendarMode,
+                  calendarCoordinator.resolveActiveReturnScrollAnchor() == anchor else {
+                return
+            }
+            scrollProxy.scrollTo(anchor, anchor: unitPoint)
         }
     }
 
-    private func loadNextPage() async {
-        guard hasMorePages, !loadingMore, let cursor = nextCursor else { return }
-        loadingMore = true
-        let ct = typeFilter == "all" ? nil : typeFilter
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let page = try? await repository.api.getLogsPage(
-            limit: 50,
-            cursor: cursor,
-            contentType: ct,
+    private func currentListQuery() -> TimelineListQuery {
+        TimelineListQuery(
+            typeFilter: typeFilter,
             status: statusFilter,
             origin: originFilter,
-            ott: platformFilter.isEmpty ? nil : platformFilter,
+            platformFilter: platformFilter,
             place: placeFilter,
             occasion: occasionFilter,
-            query: q.isEmpty ? nil : q
-        ) {
-            repository.upsertLogsFromServerPage(page.items)
-            nextCursor = page.nextCursor
-            hasMorePages = page.hasMore
-        }
-        loadingMore = false
+            searchQuery: searchQuery,
+            userId: repository.prefs.snapshot.userId
+        )
+    }
+
+    private func loadNextPage() async {
+        await listPagination.loadNextPage(
+            query: currentListQuery(),
+            api: repository.api,
+            currentUserId: { repository.prefs.snapshot.userId },
+            upsert: { repository.upsertLogsFromServerPage($0) }
+        )
     }
 
     private func loadRecommendationState() async {

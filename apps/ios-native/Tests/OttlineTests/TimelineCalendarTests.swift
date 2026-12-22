@@ -637,6 +637,248 @@ final class TimelineCalendarTests: XCTestCase {
         XCTAssertFalse(PadLayoutMetrics.resolve(isRegularHorizontalClass: true, viewportWidth: 699).isSpread)
         XCTAssertFalse(PadLayoutMetrics.resolve(isRegularHorizontalClass: false, viewportWidth: 760).isSpread)
     }
+
+    // 9. Regression #1: Cross-month keyboard rollover clears old selectedDay and restores Escape focus
+    @MainActor
+    func testKeyboardMonthRolloverClearsSelectedDayAndEscapeFocus() {
+        let env = makeEnv()
+        defer { env.tearDown() }
+        let seoul = TimeZone(identifier: "Asia/Seoul")!
+        let coord = TimelineCalendarCoordinator(
+            db: env.db,
+            prefs: env.prefs,
+            api: env.api,
+            isAccountProtected: { false },
+            upsertLogsFromServerPage: { _ in },
+            timeZoneProvider: { seoul },
+            nowProvider: { TimelineCalendarHelper.parseInstantDate("2026-12-31T03:00:00Z")! },
+            isOnlineProvider: { false }
+        )
+
+        coord.navigation.viewMode = .calendar
+        coord.navigation.month = "2026-12"
+        coord.selectDay("2026-12-31")
+        XCTAssertEqual(coord.navigation.selectedDay, "2026-12-31")
+
+        // Same-month move preserves selectedDay
+        let sameMonthDay = coord.moveFocusDay(by: -1)
+        XCTAssertEqual(coord.navigation.month, "2026-12")
+        XCTAssertEqual(sameMonthDay, "2026-12-30")
+        XCTAssertEqual(coord.navigation.selectedDay, "2026-12-31")
+
+        // Restore focus to Dec 31, then right arrow -> Jan 1 clears Dec 31 selection and anchor
+        coord.navigation.focusedDay = "2026-12-31"
+        let nextYearDay = coord.moveFocusDay(by: 1)
+        XCTAssertEqual(coord.navigation.month, "2027-01")
+        XCTAssertEqual(nextYearDay, "2027-01-01")
+        XCTAssertNil(coord.navigation.selectedDay)
+        XCTAssertNil(coord.navigation.calendarScrollAnchorId)
+        XCTAssertEqual(coord.navigation.lastReturnFocusTarget, .day("2027-01-01"))
+
+        // Select Jan 1, then left arrow -> Dec 31 clears Jan 1
+        coord.selectDay("2027-01-01")
+        let backToDec = coord.moveFocusDay(by: -1)
+        XCTAssertEqual(coord.navigation.month, "2026-12")
+        XCTAssertEqual(backToDec, "2026-12-31")
+        XCTAssertNil(coord.navigation.selectedDay)
+
+        // Dec 1 -> -1 -> Nov 30
+        coord.selectDay("2026-12-01")
+        let prevMonthDay = coord.moveFocusDay(by: -1)
+        XCTAssertEqual(coord.navigation.month, "2026-11")
+        XCTAssertEqual(prevMonthDay, "2026-11-30")
+        XCTAssertNil(coord.navigation.selectedDay)
+
+        // Dec 28 -> +7 -> Jan 4
+        coord.navigation.month = "2026-12"
+        coord.selectDay("2026-12-28")
+        let plusWeekDay = coord.moveFocusDay(by: 7)
+        XCTAssertEqual(coord.navigation.month, "2027-01")
+        XCTAssertEqual(plusWeekDay, "2027-01-04")
+        XCTAssertNil(coord.navigation.selectedDay)
+
+        // Dec 3 -> -7 -> Nov 26
+        coord.navigation.month = "2026-12"
+        coord.selectDay("2026-12-03")
+        let minusWeekDay = coord.moveFocusDay(by: -7)
+        XCTAssertEqual(coord.navigation.month, "2026-11")
+        XCTAssertEqual(minusWeekDay, "2026-11-26")
+        XCTAssertNil(coord.navigation.selectedDay)
+
+        // Escape clears selectedDay and restores focusedDay to that day within current month
+        coord.selectDay("2026-11-26")
+        coord.clearSelectedDay()
+        XCTAssertNil(coord.navigation.selectedDay)
+        XCTAssertNil(coord.navigation.calendarScrollAnchorId)
+        XCTAssertEqual(coord.navigation.focusedDay, "2026-11-26")
+        XCTAssertEqual(coord.navigation.lastReturnFocusTarget, .day("2026-11-26"))
+    }
+
+    // 10. Regression #2: Calendar filter change + return to list resets cursor, fetches page 1, and blocks stale responses
+    @MainActor
+    func testListPaginationFilterChangeViaCalendarAndStaleResponseGuard() async throws {
+        let env = makeEnv()
+        defer { env.tearDown() }
+
+        // Seed 2 local books
+        for idx in 1...2 {
+            let localBook = makeLog(
+                id: "local-book-\(idx)",
+                titleId: "t-local-book-\(idx)",
+                name: "로컬 책 \(idx)",
+                type: .book,
+                watchedAt: "2026-12-0\(idx)T12:00:00Z",
+                updatedAt: "2026-12-0\(idx)T12:00:00Z"
+            )
+            env.db.upsertWatchLog(localBook, updatedAt: localBook.updatedAt, syncStatus: "SYNCED")
+        }
+        env.repository.reloadFromLocalDb(notifyCalendar: false)
+
+        let olderBook = makeLog(
+            id: "srv-book-old",
+            titleId: "t-srv-book-old",
+            name: "과거 월 책",
+            type: .book,
+            watchedAt: "2026-08-15T12:00:00Z",
+            updatedAt: "2026-08-15T12:00:00Z"
+        )
+        let staleAllLog = makeLog(
+            id: "srv-all-1",
+            titleId: "t-srv-all-1",
+            name: "전체 영화",
+            type: .movie,
+            watchedAt: "2026-12-12T12:00:00Z",
+            updatedAt: "2026-12-12T12:00:00Z"
+        )
+
+        CalendarMockURLProtocol.setHandler { req in
+            let comps = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
+            let ct = comps.queryItems?.first(where: { $0.name == "contentType" })?.value
+            if ct == "book" {
+                let page = WatchLogPageResponse(items: [olderBook], nextCursor: "cur_book_1")
+                return (self.makeResponse(url: req.url!, status: 200), try JSONEncoder().encode(page))
+            }
+            let page = WatchLogPageResponse(items: [staleAllLog], nextCursor: "cur_all_1")
+            return (self.makeResponse(url: req.url!, status: 200), try JSONEncoder().encode(page))
+        }
+
+        let pagination = TimelineListPaginationController()
+        let allQuery = TimelineListQuery(typeFilter: "all", userId: "u-cal-1")
+        let bookQuery = TimelineListQuery(typeFilter: "book", userId: "u-cal-1")
+
+        // Step 1: List ("all") loads page 1 -> cur_all_1
+        await pagination.loadFirstPage(
+            query: allQuery,
+            api: env.api,
+            currentUserId: { env.prefs.snapshot.userId },
+            upsert: { env.repository.upsertLogsFromServerPage($0) }
+        )
+        XCTAssertEqual(pagination.nextCursor, "cur_all_1")
+        XCTAssertTrue(pagination.hasMorePages)
+
+        // Step 2: Enter Calendar -> switch filter to "book" -> invalidate immediately clears stale cursor
+        pagination.invalidateForFilterOrModeChange(nextQuery: bookQuery)
+        XCTAssertNil(pagination.nextCursor)
+        XCTAssertFalse(pagination.hasMorePages)
+
+        // Step 3: Return to List with "book" -> fresh page 1 with cursor == nil & contentType == "book"
+        await pagination.loadFirstPage(
+            query: bookQuery,
+            api: env.api,
+            currentUserId: { env.prefs.snapshot.userId },
+            upsert: { env.repository.upsertLogsFromServerPage($0) }
+        )
+        XCTAssertEqual(pagination.nextCursor, "cur_book_1")
+        XCTAssertTrue(pagination.hasMorePages)
+        XCTAssertNotNil(env.db.getWatchLogById("srv-book-old"))
+
+        let bookReq = CalendarMockURLProtocol.recordedRequests().last?.request
+        let bookComps = try XCTUnwrap(bookReq.flatMap { URLComponents(url: $0.url!, resolvingAgainstBaseURL: false) })
+        XCTAssertEqual(bookComps.queryItems?.first(where: { $0.name == "contentType" })?.value, "book")
+        XCTAssertNil(bookComps.queryItems?.first(where: { $0.name == "cursor" })?.value)
+
+        // Step 4: Delayed stale "all" response must never overwrite newer "book" cursor
+        // Use URLProtocol's non-blocking deferral so "book" genuinely completes BEFORE "all" responds.
+        let deferredProto = DeferredAllURLProtocol.self
+        deferredProto.configure(allLog: staleAllLog, bookLog: olderBook)
+        let defConfig = URLSessionConfiguration.ephemeral
+        defConfig.protocolClasses = [deferredProto]
+        let defApi = OttlineApiClient(prefs: env.prefs, session: URLSession(configuration: defConfig))
+        deferredProto.enableDelayOnNextAll()
+        let staleTask = Task {
+            await pagination.loadFirstPage(
+                query: allQuery,
+                api: defApi,
+                currentUserId: { env.prefs.snapshot.userId },
+                upsert: { env.repository.upsertLogsFromServerPage($0) }
+            )
+        }
+        let waitStarted = await deferredProto.waitForDelayedAllStart()
+        XCTAssertTrue(waitStarted)
+        await pagination.loadFirstPage(
+            query: bookQuery,
+            api: defApi,
+            currentUserId: { env.prefs.snapshot.userId },
+            upsert: { env.repository.upsertLogsFromServerPage($0) }
+        )
+        XCTAssertEqual(pagination.nextCursor, "cur_book_1")
+        XCTAssertTrue(deferredProto.releaseDelayedAll())
+        await staleTask.value
+
+        XCTAssertEqual(pagination.nextCursor, "cur_book_1")
+        XCTAssertTrue(pagination.hasMorePages)
+    }
+
+    // 11. Regression #3 + Bonus #4: 30-record day row-level anchor return & recall viewport visibility
+    @MainActor
+    func testLongDayListRowAnchorReturnAndViewportRecallVisibility() {
+        let env = makeEnv()
+        defer { env.tearDown() }
+        let seoul = TimeZone(identifier: "Asia/Seoul")!
+        let coord = TimelineCalendarCoordinator(
+            db: env.db,
+            prefs: env.prefs,
+            api: env.api,
+            isAccountProtected: { false },
+            upsertLogsFromServerPage: { _ in },
+            timeZoneProvider: { seoul },
+            nowProvider: { TimelineCalendarHelper.parseInstantDate("2026-12-15T03:00:00Z")! },
+            isOnlineProvider: { false }
+        )
+
+        let records: [WatchLog] = (1...30).map { idx in
+            let id = String(format: "log-%02d", idx)
+            return makeLog(id: id, titleId: "t-\(id)", name: "기록 \(idx)", watchedAt: "2026-12-15T12:00:00Z")
+        }
+        coord.navigation.month = "2026-12"
+        coord.monthResult = CalendarMonthResult(state: .complete, records: records, asOf: "2026-12-15T03:00:00Z")
+
+        // Open last record (log-30) -> returns to log-30 anchor
+        coord.prepareReturnToRecord(day: "2026-12-15", logId: "log-30")
+        XCTAssertEqual(coord.navigation.lastReturnFocusTarget, .record(day: "2026-12-15", logId: "log-30"))
+        XCTAssertEqual(coord.resolveActiveReturnScrollAnchor(), "calendar-record-log-30")
+
+        // Scroll to top, open first record (log-01) -> returns to log-01 anchor
+        coord.prepareReturnToRecord(day: "2026-12-15", logId: "log-01")
+        XCTAssertEqual(coord.navigation.lastReturnFocusTarget, .record(day: "2026-12-15", logId: "log-01"))
+        XCTAssertEqual(coord.resolveActiveReturnScrollAnchor(), "calendar-record-log-01")
+
+        // If record disappears after refresh -> gracefully falls back to day panel anchor
+        coord.monthResult = CalendarMonthResult(state: .complete, records: Array(records.dropFirst()), asOf: "2026-12-15T03:05:00Z")
+        XCTAssertEqual(coord.resolveActiveReturnScrollAnchor(), TimelineCalendarHelper.dayPanelAnchorId)
+
+        // Switching month clears row anchor and returns nil
+        coord.navigation.focusedDay = "2026-12-31"
+        _ = coord.moveFocusDay(by: 1)
+        XCTAssertNil(coord.resolveActiveReturnScrollAnchor())
+
+        // Recall viewport visibility boundaries (minVisibleRatio = 0.2)
+        XCTAssertFalse(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: -200, cardMaxY: -10, viewportHeight: 700))
+        XCTAssertFalse(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: 710, cardMaxY: 850, viewportHeight: 700))
+        XCTAssertFalse(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: -90, cardMaxY: 10, viewportHeight: 700)) // 10/100 = 0.10
+        XCTAssertTrue(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: -80, cardMaxY: 20, viewportHeight: 700)) // 20/100 = 0.20
+        XCTAssertTrue(TimelineCalendarHelper.isCardVisibleInViewport(cardMinY: 40, cardMaxY: 180, viewportHeight: 700))
+    }
 }
 
 private final class LockedBool: @unchecked Sendable {
@@ -652,4 +894,95 @@ private final class LockedDate: @unchecked Sendable {
     private var value: Date
     init(_ value: Date) { self.value = value }
     func get() -> Date { lock.withLock { value } }
+}
+
+private final class DeferredAllURLProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var allPageData = Data()
+    private static var bookPageData = Data()
+    private static var delayNextAll = false
+    private static var didStart = false
+    private static var deferredDeliver: (() -> Void)?
+
+    static func configure(allLog: WatchLog, bookLog: WatchLog) {
+        let enc = JSONEncoder()
+        let allData = (try? enc.encode(WatchLogPageResponse(items: [allLog], nextCursor: "cur_all_1"))) ?? Data()
+        let bookData = (try? enc.encode(WatchLogPageResponse(items: [bookLog], nextCursor: "cur_book_1"))) ?? Data()
+        lock.withLock {
+            allPageData = allData
+            bookPageData = bookData
+            delayNextAll = false
+            didStart = false
+            deferredDeliver = nil
+        }
+    }
+
+    static func enableDelayOnNextAll() {
+        lock.withLock {
+            delayNextAll = true
+            didStart = false
+            deferredDeliver = nil
+        }
+    }
+
+    static func waitForDelayedAllStart() async -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if lock.withLock({ didStart }) {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return lock.withLock { didStart }
+    }
+
+    static func releaseDelayedAll() -> Bool {
+        let fn: (() -> Void)? = lock.withLock {
+            let f = deferredDeliver
+            deferredDeliver = nil
+            return f
+        }
+        guard let fn else { return false }
+        DispatchQueue.global().async(execute: fn)
+        return true
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let ct = comps?.queryItems?.first(where: { $0.name == "contentType" })?.value
+        let (data, shouldDelay): (Data, Bool) = Self.lock.withLock {
+            if ct == "book" {
+                return (Self.bookPageData, false)
+            }
+            let delay = Self.delayNextAll
+            Self.delayNextAll = false
+            return (Self.allPageData, delay)
+        }
+        let resp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        let deliver: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: data)
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        if shouldDelay {
+            Self.lock.withLock {
+                Self.deferredDeliver = deliver
+                Self.didStart = true
+            }
+        } else {
+            deliver()
+        }
+    }
+
+    override func stopLoading() {}
 }
