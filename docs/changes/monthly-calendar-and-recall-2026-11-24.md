@@ -118,6 +118,13 @@
 - [API #344](https://github.com/chawon/ott/issues/344)에서 네이티브 이벤트 수신과 집계를 분리한다. 앱은 월 조회와 화면을 먼저 구현할 수 있다. 신규 이벤트는 운영 수신을 확인한 뒤 전송하고 Web/PWA의 28일 집계와 구분한다.
 - 각 담당은 한·영 화면, 월 경계와 부분 캐시, 상세 복귀, 오프라인 재시도 결과를 전용 PR의 검증 커밋과 함께 남긴다. Android의 휴대폰·큰 화면, Apple의 iPhone·iPad·Mac, Windows의 창 크기·배율과 키보드를 구분한다. 각 앱의 설치판 검증과 스토어 공개는 별도로 확인한다.
 
+### 12월 22일 Android 출시 후보
+
+[Android #345](https://github.com/chawon/ott/issues/345)의 [PR #350](https://github.com/chawon/ott/pull/350)을 `2965779`에 병합했다. [병합 후 CI](https://github.com/chawon/ott/actions/runs/50967825979)와 [2.0.12 (36) 서명 빌드](https://github.com/chawon/ott/actions/runs/50967891720)가 통과했다. 기존 Play 2.0.11 (35) 제출본과 업로드 인증서가 일치했다. 본부는 Play 업로드를 생략하고(`track=none`) [Android팀에 정식 제출을 요청했다](https://github.com/chawon/ott/issues/345#issuecomment-7936592616). 기존 월 조회와 회상 API를 사용하며, [#344](https://github.com/chawon/ott/issues/344)의 신규 이벤트 전송은 꺼 둔 상태다.
+
+- [Android 17 별도 디버그 앱](https://github.com/chawon/ott/issues/345#issuecomment-7905951457)에서 세로 한 단과 가로 두 단, 회전과 상세 복귀, 한·영 접근성 이름을 확인했다. [최종 보완](https://github.com/chawon/ott/issues/345#issuecomment-7936143079)에서는 가로 목록 맨 위 복귀와 월 전환, 조회 중 빈 달 안내가 나타나지 않는지 자동 검사했다.
+- 한국·미국 Play 공개와 기존 설치판 업데이트는 별도로 확인한다. 기기 연결과 기록·수정 이력 ID, 미전송 편집을 보존하고 재접속 후 한 번만 반영되는지 점검한다. 실제 TalkBack 음성과 포커스, 폴더블·태블릿과 멀티윈도우 확인도 남았다.
+
 ## 선행 기술 검토 연결 (`#179` · `#180`)
 
 - **[API 검토 #179](https://github.com/chawon/ott/issues/179)** *(11월 25일 기술 검토 완료)*: 50건 초과·1년 전 과거 월의 누락 없는 조회 방법과 비용, 시간대별 월 경계(`[시작, 다음 달 시작)`)와 빈 달 판정 조건, 1단계 계측(`#169` 대조).
