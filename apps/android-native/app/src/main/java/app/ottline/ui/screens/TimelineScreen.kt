@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -127,13 +128,15 @@ fun TimelineScreen(
         onOpenTitleDetail(recall.record.title.id)
     },
     onOpenReport: () -> Unit,
-    onOpenBookshelf: () -> Unit
+    onOpenBookshelf: () -> Unit,
+    localLogsLoaded: Boolean = true
 ) {
     val context = LocalContext.current
     val locale = LocalAppLocale.current
     val palette = LocalOttlinePalette.current
     val metrics = LocalAdaptiveLayoutMetrics.current
     val scope = rememberCoroutineScope()
+    val latestFilterState by rememberUpdatedState(filterState)
 
     val contentTypeTab = filterState.typeFilter
     val searchQuery = filterState.query
@@ -201,7 +204,7 @@ fun TimelineScreen(
         snapshotFlow { listScrollState.firstVisibleItemIndex to listScrollState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (idx, offset) ->
-                if (filterState.listScrollIndex != idx || filterState.listScrollOffset != offset) {
+                if (latestFilterState.listScrollIndex != idx || latestFilterState.listScrollOffset != offset) {
                     onUpdateFilter { it.copy(listScrollIndex = idx, listScrollOffset = offset) }
                 }
             }
@@ -210,7 +213,7 @@ fun TimelineScreen(
         snapshotFlow { calendarScrollState.firstVisibleItemIndex to calendarScrollState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (idx, offset) ->
-                if (filterState.calendarScrollIndex != idx || filterState.calendarScrollOffset != offset) {
+                if (latestFilterState.calendarScrollIndex != idx || latestFilterState.calendarScrollOffset != offset) {
                     onUpdateFilter { it.copy(calendarScrollIndex = idx, calendarScrollOffset = offset) }
                 }
             }
@@ -219,7 +222,7 @@ fun TimelineScreen(
         snapshotFlow { dayPanelScrollState.firstVisibleItemIndex to dayPanelScrollState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (idx, offset) ->
-                if (filterState.dayPanelScrollIndex != idx || filterState.dayPanelScrollOffset != offset) {
+                if (latestFilterState.dayPanelScrollIndex != idx || latestFilterState.dayPanelScrollOffset != offset) {
                     onUpdateFilter { it.copy(dayPanelScrollIndex = idx, dayPanelScrollOffset = offset) }
                 }
             }
@@ -287,18 +290,20 @@ fun TimelineScreen(
         prefsSnapshot.deviceId,
         prefsSnapshot.authRevokedReconnectPending,
         calendarRecordRevision,
-        calendarRefreshNonce
+        calendarRefreshNonce,
+        localLogsLoaded
     ) {
         if (futureMode || !isCalendarMode) return@LaunchedEffect
         val outboxIds = runCatching {
             repository.db.outboxDao().getAll().mapTo(HashSet()) { it.targetLogId }
         }.getOrDefault(emptySet())
-        val (localPreview, cachedAsOf) = repository.calendar.readLocalMonthSnapshot(
+        val preview = repository.calendar.readLocalMonthSnapshot(
             month = effectiveMonth,
             media = calendarMedia,
             includeWishlist = includeWishlist,
             allLocalLogs = allLogs,
-            outboxLogIds = outboxIds
+            outboxLogIds = outboxIds,
+            localLogsLoaded = localLogsLoaded
         )
         if (repository.isNetworkOnline() &&
             !prefsSnapshot.userId.isNullOrBlank() &&
@@ -306,16 +311,16 @@ fun TimelineScreen(
             !prefsSnapshot.authRevokedReconnectPending
         ) {
             calendarResult = CalendarMonthResult(
-                state = if (cachedAsOf != null) CalendarLoadState.COMPLETE else CalendarLoadState.LOADING,
-                records = localPreview,
-                asOf = cachedAsOf
+                state = if (preview.canTrustAsComplete) CalendarLoadState.COMPLETE else CalendarLoadState.LOADING,
+                records = preview.records,
+                asOf = preview.asOf
             )
         }
         calendarResult = repository.calendar.loadMonth(
             month = effectiveMonth,
             media = calendarMedia,
             includeWishlist = includeWishlist,
-            allLocalLogs = allLogs,
+            allLocalLogs = if (localLogsLoaded) allLogs else null,
             outboxLogIds = outboxIds
         )
     }
@@ -830,6 +835,20 @@ fun TimelineScreen(
                     initial = filterState.compactLandscapeScrollOffset
                 )
                 var compactScrollUserInteracted by remember { mutableStateOf(false) }
+                var compactScrollObservedPositive by remember { mutableStateOf(false) }
+                var previousCompactMonth by remember { mutableStateOf(effectiveMonth) }
+
+                LaunchedEffect(effectiveMonth) {
+                    if (previousCompactMonth != effectiveMonth) {
+                        previousCompactMonth = effectiveMonth
+                        compactScrollUserInteracted = false
+                        compactScrollObservedPositive = false
+                        compactLandscapeScrollState.scrollTo(0)
+                        if (latestFilterState.compactLandscapeScrollOffset != 0) {
+                            onUpdateFilter { it.copy(compactLandscapeScrollOffset = 0) }
+                        }
+                    }
+                }
 
                 LaunchedEffect(compactLandscapeScrollState) {
                     snapshotFlow {
@@ -844,8 +863,11 @@ fun TimelineScreen(
                             if (inProgress) {
                                 compactScrollUserInteracted = true
                             }
-                            if ((compactScrollUserInteracted || (maxVal > 0 && value > 0)) &&
-                                filterState.compactLandscapeScrollOffset != value
+                            if (maxVal > 0 && value > 0) {
+                                compactScrollObservedPositive = true
+                            }
+                            if ((compactScrollUserInteracted || compactScrollObservedPositive) &&
+                                latestFilterState.compactLandscapeScrollOffset != value
                             ) {
                                 onUpdateFilter { it.copy(compactLandscapeScrollOffset = value) }
                             }
@@ -853,8 +875,9 @@ fun TimelineScreen(
                 }
 
                 LaunchedEffect(compactLandscapeScrollState.maxValue, selectedDayRecords.size) {
-                    val target = filterState.compactLandscapeScrollOffset
+                    val target = latestFilterState.compactLandscapeScrollOffset
                     if (!compactScrollUserInteracted &&
+                        !compactScrollObservedPositive &&
                         target > 0 &&
                         compactLandscapeScrollState.value < target &&
                         compactLandscapeScrollState.maxValue >= target

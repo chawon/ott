@@ -16,11 +16,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -35,6 +37,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
@@ -1541,5 +1546,294 @@ class TimelineCalendar345Test {
                     TimelineCalendarCoordinator.EVENT_CALENDAR_ENTRY_IMPRESSION
             }
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-xxhdpi")
+    fun shortLandscapeScrollTopRoundTripAndMonthChangeReset() {
+        val logsNov = (1..8).map { i ->
+            makeLog(
+                id = "log-top-$i",
+                titleId = "title-top-$i",
+                titleName = "Top Roundtrip Film $i",
+                type = TitleType.MOVIE,
+                status = LogStatus.DONE,
+                watchedAt = "2026-11-14T12:0${i}:00+09:00",
+                posterUrl = null,
+                note = "Memo line $i for top roundtrip verification."
+            )
+        }
+        runBlocking { seedLocalLogs(*logsNov.toTypedArray()) }
+
+        monthHandler = { req ->
+            val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
+            val (fromMs, toMs) = TimelineCalendarHelper.calendarMonthBoundsMillis(month, ZoneId.of("Asia/Seoul"))
+            MockResponse().setResponseCode(200).setBody(
+                json.encodeToString(
+                    CalendarMonthPageResponse(
+                        items = if (month == "2026-11") logsNov else emptyList(),
+                        from = Instant.ofEpochMilli(fromMs).toString(),
+                        to = Instant.ofEpochMilli(toMs).toString(),
+                        asOf = "2026-12-21T07:00:00Z",
+                        complete = true,
+                        nextCursor = null
+                    )
+                )
+            )
+        }
+
+        val vm = OttlineMainViewModel(SavedStateHandle())
+        vm.updateTimelineFilter {
+            it.copy(
+                viewMode = "CALENDAR",
+                calendarMonth = "2026-11",
+                selectedCalendarDay = "2026-11-14",
+                includeWishlist = false
+            )
+        }
+        var viewportWidthDp by mutableIntStateOf(891)
+
+        composeRule.setContent {
+            val filter by vm.timelineFilter.collectAsState()
+            CompositionLocalProvider(
+                LocalAppLocale provides "ko",
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(viewportWidthDp)
+            ) {
+                OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                    Box(modifier = Modifier.width(viewportWidthDp.dp).fillMaxHeight()) {
+                        TimelineScreen(
+                            allLogs = logsNov,
+                            classifications = emptyList(),
+                            prefsSnapshot = prefs.current,
+                            repository = repository,
+                            filterState = filter,
+                            onUpdateFilter = { vm.updateTimelineFilter(it) },
+                            onOpenQuickRecord = {},
+                            onOpenTitleDetail = {},
+                            onOpenReport = {},
+                            onOpenBookshelf = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        // Start at top (0) -> scroll down (> 0) -> scroll back up to top (0)
+        composeRule.waitForIdle()
+        assertEquals(0, vm.timelineFilter.value.compactLandscapeScrollOffset)
+        composeRule.onNodeWithText("남겨둔 이야기").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("calendar_record_log-top-1").performScrollTo()
+        composeRule.waitForIdle()
+        assertTrue("Expected scroll offset > 0 at bottom", vm.timelineFilter.value.compactLandscapeScrollOffset > 0)
+
+        composeRule.onNodeWithTag("calendar_two_pane").performTouchInput {
+            swipeDown(startY = centerY, endY = bottom * 4f)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_two_pane").performTouchInput {
+            swipeDown(startY = centerY, endY = bottom * 4f)
+        }
+        composeRule.waitForIdle()
+        assertEquals("Expected scroll offset to reset back to 0 when scrolled to top", 0, vm.timelineFilter.value.compactLandscapeScrollOffset)
+        composeRule.onNodeWithText("남겨둔 이야기").assertIsDisplayed()
+
+        // Rotate Landscape (891) -> Portrait (411) -> Landscape (891): must remain at top (0)
+        composeRule.runOnIdle { viewportWidthDp = 411 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_single_pane").assertExists()
+        composeRule.runOnIdle { viewportWidthDp = 891 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_two_pane").assertExists()
+        assertEquals(0, vm.timelineFilter.value.compactLandscapeScrollOffset)
+        composeRule.onNodeWithText("남겨둔 이야기").assertIsDisplayed()
+
+        // Scroll down again (> 0), then change month while scrolled down -> both stored offset and visible scroll reset to 0
+        composeRule.onNodeWithTag("calendar_record_log-top-1").performScrollTo()
+        composeRule.waitForIdle()
+        assertTrue(vm.timelineFilter.value.compactLandscapeScrollOffset > 0)
+
+        composeRule.onNodeWithTag("calendar_next_month").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("2026-12", vm.timelineFilter.value.calendarMonth)
+        assertEquals(0, vm.timelineFilter.value.compactLandscapeScrollOffset)
+        composeRule.onNodeWithText("남겨둔 이야기").assertIsDisplayed()
+    }
+
+    @Test
+    fun recreatedCalendarWithDelayedLocalLogsAndApiPreservesPopulatedMonthAndRespects300msLoading() {
+        val novLogs = listOf(
+            makeLog(
+                id = "log-delay-1",
+                titleId = "title-delay-1",
+                titleName = "Delayed Film 1",
+                type = TitleType.MOVIE,
+                status = LogStatus.DONE,
+                watchedAt = "2026-11-14T12:00:00+09:00"
+            ),
+            makeLog(
+                id = "log-delay-2",
+                titleId = "title-delay-2",
+                titleName = "Delayed Film 2",
+                type = TitleType.BOOK,
+                status = LogStatus.DONE,
+                watchedAt = "2026-11-14T18:00:00+09:00"
+            )
+        )
+        runBlocking { seedLocalLogs(*novLogs.toTypedArray()) }
+
+        val recreateApiLatch = CountDownLatch(1)
+        val octStartedLatch = CountDownLatch(1)
+        val slowOctLatch = CountDownLatch(1)
+        var blockNov = false
+        var failOct = true
+        val octRequests = AtomicInteger(0)
+
+        monthHandler = { req ->
+            val month = req.requestUrl?.queryParameter("month") ?: "2026-11"
+            val (fromMs, toMs) = TimelineCalendarHelper.calendarMonthBoundsMillis(month, ZoneId.of("Asia/Seoul"))
+            when (month) {
+                "2026-11" -> {
+                    if (blockNov) recreateApiLatch.await(5, TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(200).setBody(
+                        json.encodeToString(
+                            CalendarMonthPageResponse(
+                                items = novLogs,
+                                from = Instant.ofEpochMilli(fromMs).toString(),
+                                to = Instant.ofEpochMilli(toMs).toString(),
+                                asOf = "2026-12-21T07:00:00Z",
+                                complete = true,
+                                nextCursor = null
+                            )
+                        )
+                    )
+                }
+                "2026-10" -> {
+                    octRequests.incrementAndGet()
+                    octStartedLatch.countDown()
+                    slowOctLatch.await(5, TimeUnit.SECONDS)
+                    if (failOct) {
+                        MockResponse().setResponseCode(500).setBody("""{"error":"server_error"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(
+                            json.encodeToString(
+                                CalendarMonthPageResponse(
+                                    items = emptyList(),
+                                    from = Instant.ofEpochMilli(fromMs).toString(),
+                                    to = Instant.ofEpochMilli(toMs).toString(),
+                                    asOf = "2026-12-21T07:01:00Z",
+                                    complete = true,
+                                    nextCursor = null
+                                )
+                            )
+                        )
+                    }
+                }
+                else -> MockResponse().setResponseCode(200).setBody(
+                    json.encodeToString(
+                        CalendarMonthPageResponse(
+                            items = emptyList(),
+                            from = Instant.ofEpochMilli(fromMs).toString(),
+                            to = Instant.ofEpochMilli(toMs).toString(),
+                            asOf = "2026-12-21T07:02:00Z",
+                            complete = true,
+                            nextCursor = null
+                        )
+                    )
+                )
+            }
+        }
+
+        val vm = OttlineMainViewModel(SavedStateHandle())
+        vm.updateTimelineFilter {
+            it.copy(viewMode = "CALENDAR", calendarMonth = "2026-11")
+        }
+        var recreateKey by mutableIntStateOf(0)
+        var displayedLogs by mutableStateOf(novLogs)
+        var localLogsLoaded by mutableStateOf(true)
+
+        composeRule.setContent {
+            val filter by vm.timelineFilter.collectAsState()
+            CompositionLocalProvider(
+                LocalAppLocale provides "ko",
+                LocalAdaptiveLayoutMetrics provides AdaptiveLayoutMetrics.resolve(412)
+            ) {
+                OttlineTheme(themeMode = ThemeMode.LIGHT) {
+                    key(recreateKey) {
+                        TimelineScreen(
+                            allLogs = displayedLogs,
+                            classifications = emptyList(),
+                            prefsSnapshot = prefs.current,
+                            repository = repository,
+                            filterState = filter,
+                            onUpdateFilter = { vm.updateTimelineFilter(it) },
+                            onOpenQuickRecord = {},
+                            onOpenTitleDetail = {},
+                            onOpenReport = {},
+                            onOpenBookshelf = {},
+                            localLogsLoaded = localLogsLoaded
+                        )
+                    }
+                }
+            }
+        }
+
+        // Initial load populates 2026-11 cache (2 records)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+
+        // Part A: Recreate screen while local logs are not yet loaded AND API is delayed
+        // -> must keep intact 2 records and NEVER flash false empty-month notice!
+        blockNov = true
+        composeRule.runOnIdle {
+            localLogsLoaded = false
+            displayedLogs = emptyList()
+            recreateKey++
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+
+        recreateApiLatch.countDown()
+        composeRule.runOnIdle {
+            localLogsLoaded = true
+            displayedLogs = novLogs
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+        composeRule.onNodeWithContentDescription("2026년 11월 14일 토요일, 기록 2건").assertExists()
+
+        // Part B: Uncached month (2026-10) delayed > 300ms:
+        //  < 300ms: no spinner, no loading banner, no empty notice
+        //  >= 300ms: inline spinner shown with loading a11y label, still no empty notice
+        //  500 error: unconfirmed ERROR notice shown (NOT emptyMonth)
+        //  retry with complete=true items=[]: confirmed emptyMonth notice shown
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle {
+            vm.updateTimelineFilter { it.copy(calendarMonth = "2026-10") }
+        }
+        composeRule.mainClock.advanceTimeBy(100L)
+        assertEquals(0, composeRule.onAllNodesWithText("이달 기록을 불러오고 있어요.").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
+
+        composeRule.mainClock.advanceTimeBy(250L)
+        composeRule.onNodeWithTag("calendar_loading_indicator").assertExists()
+        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+
+        composeRule.mainClock.autoAdvance = true
+        assertTrue("Expected 2026-10 request to start", octStartedLatch.await(5, TimeUnit.SECONDS))
+        slowOctLatch.countDown()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("이달 기록을 불러오지 못했어요. 이 기기에 저장된 기록을 보여드려요.").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("calendar_loading_indicator").assertDoesNotExist()
+        assertEquals(0, composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().size)
+
+        failOct = false
+        composeRule.onNodeWithTag("calendar_retry_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("이달에 남겨둔 기록이 아직 없어요.").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

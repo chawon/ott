@@ -776,7 +776,8 @@ fun OttlineAppRoot(
                                                 navController.navigate("title/${Uri.encode(recall.record.title.id)}")
                                             },
                                             onOpenReport = { navController.navigate("report") },
-                                            onOpenBookshelf = { navController.navigate("bookshelf") }
+                                            onOpenBookshelf = { navController.navigate("bookshelf") },
+                                            localLogsLoaded = localLogsLoaded
                                         )
                                     }
 

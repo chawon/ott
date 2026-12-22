@@ -48,6 +48,12 @@ data class CalendarMonthResult(
     val asOf: String?
 )
 
+data class LocalMonthPreview(
+    val records: List<WatchLog>,
+    val asOf: String?,
+    val canTrustAsComplete: Boolean
+)
+
 data class RecallUiModel(
     val evaluationId: String,
     val policyVersion: String,
@@ -75,7 +81,8 @@ private data class RecallDismissalRecord(
 
 private data class CheckedMonthSnapshot(
     val ids: Set<String>,
-    val asOf: String
+    val asOf: String,
+    val records: List<WatchLog>
 )
 
 private data class CachedRecallResult(
@@ -169,8 +176,9 @@ class TimelineCalendarCoordinator(
         media: CalendarMedia,
         includeWishlist: Boolean,
         allLocalLogs: List<WatchLog>,
-        outboxLogIds: Set<String>
-    ): Pair<List<WatchLog>, String?> {
+        outboxLogIds: Set<String>,
+        localLogsLoaded: Boolean = true
+    ): LocalMonthPreview {
         val zone = zoneProvider()
         val snap = prefs.current
         val cacheKey = monthCacheKey(
@@ -182,6 +190,21 @@ class TimelineCalendarCoordinator(
             includeWishlist = includeWishlist
         )
         val checked = synchronized(stateLock) { checkedMonths[cacheKey] }
+        if (!localLogsLoaded) {
+            return if (checked != null && checked.records.isNotEmpty()) {
+                LocalMonthPreview(
+                    records = checked.records,
+                    asOf = checked.asOf,
+                    canTrustAsComplete = true
+                )
+            } else {
+                LocalMonthPreview(
+                    records = emptyList(),
+                    asOf = checked?.asOf,
+                    canTrustAsComplete = false
+                )
+            }
+        }
         val filtered = filterLocalMonthRecords(
             logs = allLocalLogs,
             outboxLogIds = outboxLogIds,
@@ -191,7 +214,21 @@ class TimelineCalendarCoordinator(
             zone = zone,
             checked = checked
         )
-        return filtered to checked?.asOf
+        if (checked == null) {
+            return LocalMonthPreview(records = filtered, asOf = null, canTrustAsComplete = false)
+        }
+        if (filtered.isEmpty() && checked.ids.isNotEmpty()) {
+            return LocalMonthPreview(
+                records = checked.records,
+                asOf = checked.asOf,
+                canTrustAsComplete = false
+            )
+        }
+        return LocalMonthPreview(
+            records = filtered,
+            asOf = checked.asOf,
+            canTrustAsComplete = true
+        )
     }
 
     suspend fun loadMonth(
@@ -277,16 +314,11 @@ class TimelineCalendarCoordinator(
             }
 
             upsertLogsFromServerPage(complete.items)
-            val snapshot = CheckedMonthSnapshot(ids = complete.ids, asOf = complete.asOf)
-            synchronized(stateLock) {
-                checkedMonths.remove(cacheKey)
-                checkedMonths[cacheKey] = snapshot
-                if (checkedMonths.size > MAX_CHECKED_MONTHS) {
-                    val oldestKey = checkedMonths.keys.firstOrNull()
-                    if (oldestKey != null) checkedMonths.remove(oldestKey)
-                }
-            }
-
+            val tempSnapshot = CheckedMonthSnapshot(
+                ids = complete.ids,
+                asOf = complete.asOf,
+                records = complete.items
+            )
             val freshLogs = readAllActiveLocalLogs()
             val freshOutbox = readOutboxTargetLogIds()
             val merged = filterLocalMonthRecords(
@@ -296,8 +328,22 @@ class TimelineCalendarCoordinator(
                 media = media,
                 includeWishlist = includeWishlist,
                 zone = zone,
-                checked = snapshot
+                checked = tempSnapshot
             )
+            val snapshot = CheckedMonthSnapshot(
+                ids = complete.ids,
+                asOf = complete.asOf,
+                records = merged
+            )
+            synchronized(stateLock) {
+                checkedMonths.remove(cacheKey)
+                checkedMonths[cacheKey] = snapshot
+                if (checkedMonths.size > MAX_CHECKED_MONTHS) {
+                    val oldestKey = checkedMonths.keys.firstOrNull()
+                    if (oldestKey != null) checkedMonths.remove(oldestKey)
+                }
+            }
+
             CalendarMonthResult(
                 state = if (isNetworkOnline()) CalendarLoadState.COMPLETE else CalendarLoadState.OFFLINE,
                 records = merged,
