@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private Stopwatch? _introStopwatch;
     private bool _isIntroDismissing;
     private bool _allowExplicitExit;
+    private bool _isRestoringCalendarScroll;
 
     public MainWindow(string[] startupArgs, MainViewModel? viewModel = null)
     {
@@ -47,6 +48,11 @@ public partial class MainWindow : Window
         _isHeadlessCapture = isHeadlessCapture;
         _vm = viewModel ?? new MainViewModel();
         DataContext = _vm;
+        _vm.TitleDetailClosedFromCalendar += fromRecall => TimelineCalendarViewControl.RestoreFocusAfterDetailClose(fromRecall);
+        _vm.CalendarScrollResetRequested += () =>
+        {
+            TimelineScrollViewer?.ScrollToVerticalOffset(0);
+        };
 
         _shouldShowIntroSplash = !isHeadlessCapture && startupArgs.Length == 0;
         BuildSplashTagline();
@@ -439,10 +445,18 @@ public partial class MainWindow : Window
         {
             if (_vm.IsShareSheetOpen) { _vm.IsShareSheetOpen = false; e.Handled = true; return; }
             if (_vm.IsQuickRecordOpen) { _vm.IsQuickRecordOpen = false; e.Handled = true; return; }
-            if (_vm.IsTitleDetailOpen) { _vm.IsTitleDetailOpen = false; e.Handled = true; return; }
+            if (_vm.IsTitleDetailOpen) { _vm.CloseTitleDetail(); e.Handled = true; return; }
             if (_vm.IsWriteDiscussionOpen) { _vm.IsWriteDiscussionOpen = false; e.Handled = true; return; }
             if (_vm.IsInfoTab) { _vm.CloseInfoPage(); e.Handled = true; return; }
             if (_vm.IsTogetherTab && _vm.ShowTogetherBackButton) { _vm.CloseNarrowTogetherDetail(); e.Handled = true; return; }
+            if (_vm.IsTimelineTab && _vm.IsTimelineCalendarView && _vm.HasSelectedCalendarDay)
+            {
+                var prev = _vm.Calendar.SelectedDay;
+                _vm.CloseCalendarDayPanel();
+                TimelineCalendarViewControl.FocusDay(prev);
+                e.Handled = true;
+                return;
+            }
         }
 
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control &&
@@ -667,6 +681,72 @@ public partial class MainWindow : Window
     private void OpenFeedbackShortcut_Click(object sender, RoutedEventArgs e) => _vm.OpenFeedbackInbox();
 
     // ==================== TIMELINE EVENTS ====================
+    private void SwitchTimelineListView_Click(object sender, RoutedEventArgs e) => _vm.SetTimelineViewMode(TimelineViewMode.List);
+    private void SwitchTimelineCalendarView_Click(object sender, RoutedEventArgs e) => _vm.SetTimelineViewMode(TimelineViewMode.Calendar);
+
+    private void EvaluateTimelineViewportImpressions(System.Windows.Controls.ScrollViewer sv)
+    {
+        if (!_vm.IsTimelineTab || !sv.IsVisible) return;
+        if (TimelineViewSwitcher != null &&
+            Ottline.App.Controls.TimelineCalendarView.IsAtLeastFractionVisible(TimelineViewSwitcher, sv, 0.20))
+        {
+            _vm.Calendar.NotifyCalendarEntryVisible();
+        }
+        if (_vm.IsTimelineCalendarView)
+        {
+            TimelineCalendarViewControl?.EvaluateVisibilityImpressions(sv);
+        }
+    }
+
+    private void TimelineScrollViewer_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ScrollViewer sv) return;
+        if (sv.IsVisible && _vm.IsTimelineTab)
+        {
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Loaded,
+                () => EvaluateTimelineViewportImpressions(sv));
+        }
+    }
+
+    private void TimelineScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ScrollViewer sv) return;
+        if (!_vm.IsTimelineTab) return;
+
+        EvaluateTimelineViewportImpressions(sv);
+        if (_vm.IsTimelineCalendarView &&
+            !_isRestoringCalendarScroll &&
+            Math.Abs(e.VerticalChange) > 0 &&
+            Math.Abs(e.ViewportWidthChange) < 0.01 &&
+            Math.Abs(e.ExtentHeightChange) < 0.01)
+        {
+            _vm.Calendar.UpdateSavedScrollOffset(sv.VerticalOffset);
+        }
+    }
+
+    private void TimelineScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ScrollViewer sv) return;
+        if (_vm.IsTimelineTab && _vm.IsTimelineCalendarView)
+        {
+            var saved = _vm.Calendar.SavedScrollOffset;
+            Dispatcher.BeginInvoke(() =>
+            {
+                _isRestoringCalendarScroll = true;
+                try
+                {
+                    sv.ScrollToVerticalOffset(saved);
+                }
+                finally
+                {
+                    _isRestoringCalendarScroll = false;
+                }
+                EvaluateTimelineViewportImpressions(sv);
+            });
+        }
+    }
+
     private void FilterTimelineAll_Click(object sender, RoutedEventArgs e) => _vm.TimelineContentFilter = ContentFilter.ALL;
     private void FilterTimelineVideo_Click(object sender, RoutedEventArgs e) => _vm.TimelineContentFilter = ContentFilter.VIDEO;
     private void FilterTimelineBook_Click(object sender, RoutedEventArgs e) => _vm.TimelineContentFilter = ContentFilter.BOOK;
@@ -720,7 +800,7 @@ public partial class MainWindow : Window
     }
 
     // ==================== TITLE DETAIL OVERLAY EVENTS ====================
-    private void CloseTitleDetail_Click(object sender, RoutedEventArgs e) => _vm.IsTitleDetailOpen = false;
+    private void CloseTitleDetail_Click(object sender, RoutedEventArgs e) => _vm.CloseTitleDetail();
     private void ToggleDetailSpoiler_Click(object sender, RoutedEventArgs e) => _vm.ToggleDetailSpoiler();
 
     private void PolishFromDetail_Click(object sender, RoutedEventArgs e)

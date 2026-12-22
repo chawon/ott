@@ -1852,6 +1852,302 @@ public sealed class OttlineApiClient : IDisposable
         }
     }
 
+    public async Task<CalendarMonthPageResponse> FetchCalendarMonthPageAsync(
+        string month,
+        string timeZoneIana,
+        ContentFilter media,
+        bool includeWishlist,
+        int limit = 50,
+        string? cursor = null,
+        CancellationToken ct = default)
+    {
+        var contentType = media switch
+        {
+            ContentFilter.VIDEO => "video",
+            ContentFilter.BOOK => "book",
+            _ => "all"
+        };
+        var query = new StringBuilder();
+        query.Append($"/api/logs/calendar/month?month={Uri.EscapeDataString(month)}");
+        query.Append($"&timeZone={Uri.EscapeDataString(timeZoneIana)}");
+        query.Append($"&contentType={contentType}");
+        query.Append($"&includeWishlist={(includeWishlist ? "true" : "false")}");
+        query.Append($"&limit={Math.Clamp(limit, 1, 100)}");
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            query.Append($"&cursor={Uri.EscapeDataString(cursor)}");
+        }
+
+        using var req = CreateRequest(HttpMethod.Get, query.ToString());
+        using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+        var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (res.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new OttlineUnauthorizedException("/api/logs/calendar/month");
+        }
+        if (res.StatusCode == HttpStatusCode.Conflict && body.Contains("cursor_stale", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CalendarCursorStaleException("cursor_stale");
+        }
+        if (res.StatusCode == HttpStatusCode.BadRequest && body.Contains("cursor_scope_mismatch", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CalendarCursorScopeMismatchException("cursor_scope_mismatch");
+        }
+        res.EnsureSuccessStatusCode();
+
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array ||
+            !root.TryGetProperty("complete", out var completeEl) ||
+            (completeEl.ValueKind != JsonValueKind.True && completeEl.ValueKind != JsonValueKind.False))
+        {
+            throw new IncompleteCalendarReadException("Invalid calendar page envelope.");
+        }
+
+        var items = new List<WatchLog>();
+        foreach (var el in itemsEl.EnumerateArray())
+        {
+            var parsed = ParseWatchLogElement(el);
+            if (parsed == null || string.IsNullOrWhiteSpace(parsed.Id))
+            {
+                throw new IncompleteCalendarReadException("Calendar page contains an invalid log record.");
+            }
+            items.Add(parsed);
+        }
+
+        var nextCursor = GetNullableString(root, "nextCursor");
+        return new CalendarMonthPageResponse(
+            Items: items,
+            From: GetStringOrDefault(root, "from", string.Empty),
+            To: GetStringOrDefault(root, "to", string.Empty),
+            AsOf: GetStringOrDefault(root, "asOf", string.Empty),
+            Complete: completeEl.GetBoolean(),
+            NextCursor: string.IsNullOrWhiteSpace(nextCursor) ? null : nextCursor
+        );
+    }
+
+    public async Task<CalendarMonthReadResult> ReadCompleteCalendarMonthAsync(
+        string month,
+        TimeZoneInfo timeZone,
+        ContentFilter media,
+        bool includeWishlist,
+        CancellationToken ct = default)
+    {
+        var ianaTz = CalendarTimeZoneHelper.ResolveIanaTimeZoneId(timeZone);
+        var (expectedFrom, expectedTo) = CalendarTimeZoneHelper.GetMonthBoundsUtc(month, timeZone);
+        var items = new List<WatchLog>();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+        string? firstAsOfStr = null;
+        DateTimeOffset? firstAsOfDto = null;
+        var restarted = false;
+
+        while (true)
+        {
+            CalendarMonthPageResponse page;
+            try
+            {
+                page = await FetchCalendarMonthPageAsync(
+                    month, ianaTz, media, includeWishlist, limit: 50, cursor: cursor, ct: ct).ConfigureAwait(false);
+            }
+            catch (CalendarCursorStaleException) when (!string.IsNullOrWhiteSpace(cursor) && !restarted)
+            {
+                restarted = true;
+                cursor = null;
+                firstAsOfStr = null;
+                firstAsOfDto = null;
+                items.Clear();
+                ids.Clear();
+                cursors.Clear();
+                continue;
+            }
+            catch (OttlineUnauthorizedException)
+            {
+                throw;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (!string.IsNullOrWhiteSpace(cursor))
+            {
+                throw new IncompleteCalendarReadException("Calendar pages are incomplete.", ex);
+            }
+
+            if (!CalendarTimeZoneHelper.IsCompleteMonthResponse(page, expectedFrom, expectedTo, firstAsOfDto))
+            {
+                throw new IncompleteCalendarReadException("Invalid calendar page bounds or asOf.");
+            }
+            if (!firstAsOfDto.HasValue && DateTimeOffset.TryParse(page.AsOf, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var parsedAsOf))
+            {
+                firstAsOfDto = parsedAsOf.ToUniversalTime();
+                firstAsOfStr = page.AsOf;
+            }
+
+            foreach (var item in page.Items)
+            {
+                if (string.IsNullOrWhiteSpace(item.Id) ||
+                    !ids.Add(item.Id) ||
+                    !CalendarTimeZoneHelper.MatchesCalendarFilter(item, media, includeWishlist) ||
+                    !CalendarTimeZoneHelper.ToLocalCalendarDate(item, timeZone).StartsWith($"{month}-", StringComparison.Ordinal))
+                {
+                    throw new IncompleteCalendarReadException("Calendar page contains an unexpected record.");
+                }
+                items.Add(item);
+            }
+
+            if (page.Complete && page.NextCursor == null)
+            {
+                return new CalendarMonthReadResult(items, ids, firstAsOfStr ?? page.AsOf);
+            }
+            if (page.Complete || string.IsNullOrWhiteSpace(page.NextCursor) || !cursors.Add(page.NextCursor))
+            {
+                throw new IncompleteCalendarReadException("Calendar page is missing a new cursor.");
+            }
+            cursor = page.NextCursor;
+        }
+    }
+
+    public async Task<RecallEvaluationResponse?> FetchCalendarRecallAsync(
+        string timeZoneIana,
+        string expectedLocalDate,
+        CancellationToken ct = default)
+    {
+        var path = $"/api/logs/calendar/recall?timeZone={Uri.EscapeDataString(timeZoneIana)}";
+        using var req = CreateRequest(HttpMethod.Get, path);
+        using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+        if (res.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new OttlineUnauthorizedException("/api/logs/calendar/recall");
+        }
+        res.EnsureSuccessStatusCode();
+
+        var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+
+        var evalId = GetNullableString(root, "evaluationId");
+        var policyVersion = GetNullableString(root, "policyVersion");
+        var evaluatedAt = GetNullableString(root, "evaluatedAt");
+        var localDate = GetNullableString(root, "localDate");
+        var weekStart = GetNullableString(root, "weekStart");
+        var eligibilityWire = GetNullableString(root, "eligibility");
+
+        if (string.IsNullOrWhiteSpace(evalId) ||
+            !Guid.TryParse(evalId, out _) ||
+            !string.Equals(policyVersion, "v1", StringComparison.Ordinal) ||
+            !string.Equals(localDate, expectedLocalDate, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(weekStart) ||
+            string.IsNullOrWhiteSpace(evaluatedAt) ||
+            !DateTimeOffset.TryParse(evaluatedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out _))
+        {
+            return null;
+        }
+
+        var hasCandidateObj = root.TryGetProperty("candidate", out var candEl) && candEl.ValueKind == JsonValueKind.Object;
+        if (string.Equals(eligibilityWire, "ineligible", StringComparison.OrdinalIgnoreCase))
+        {
+            if (hasCandidateObj) return null;
+            return new RecallEvaluationResponse(
+                RecallEligibilityKind.Ineligible, evalId.ToLowerInvariant(), "v1", evaluatedAt, localDate!, weekStart, null);
+        }
+
+        if (string.Equals(eligibilityWire, "eligible", StringComparison.OrdinalIgnoreCase) && hasCandidateObj)
+        {
+            if (!candEl.TryGetProperty("record", out var recEl) || recEl.ValueKind != JsonValueKind.Object) return null;
+            var record = ParseWatchLogElement(recEl);
+            if (record == null ||
+                string.IsNullOrWhiteSpace(record.Id) ||
+                string.IsNullOrWhiteSpace(record.Title?.Id) ||
+                record.Status != LogStatus.DONE ||
+                !string.IsNullOrWhiteSpace(record.DeletedAt) ||
+                string.IsNullOrWhiteSpace(record.OccurredAt))
+            {
+                return null;
+            }
+            var window = RecallWindowKindExtensions.FromWire(GetNullableString(candEl, "window"));
+            return new RecallEvaluationResponse(
+                RecallEligibilityKind.Eligible,
+                evalId.ToLowerInvariant(),
+                "v1",
+                evaluatedAt,
+                localDate!,
+                weekStart,
+                new RecallCandidate(window, record));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Posts a #344 native calendar/recall event with platform="windows_native" and exact allow-listed properties.
+    /// Preserves original eventId, occurredAt, sessionId, clientId, and ownerUserId across retries.
+    /// </summary>
+    public async Task<CalendarAnalyticsPostOutcome> PostCalendarAnalyticsEventAsync(
+        CalendarAnalyticsEventRecord evt,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            using var propsDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(evt.PropertiesJson) ? "{}" : evt.PropertiesJson);
+            var payload = new
+            {
+                eventId = evt.EventId,
+                eventName = evt.EventName,
+                platform = "windows_native",
+                sessionId = evt.SessionId,
+                occurredAt = evt.OccurredAt,
+                properties = propsDoc.RootElement
+            };
+
+            var url = $"{_baseUrl}/api/nalytic/events";
+            using var req = new HttpRequestMessage(HttpMethod.Post, url);
+            req.Headers.TryAddWithoutValidation("X-Client-Platform", "windows_native");
+            req.Headers.TryAddWithoutValidation("Accept-Language", _locale);
+            if (!string.IsNullOrWhiteSpace(evt.ClientId))
+            {
+                req.Headers.TryAddWithoutValidation("X-Client-Id", evt.ClientId);
+            }
+            if (!string.IsNullOrWhiteSpace(evt.OwnerUserId) && Guid.TryParse(evt.OwnerUserId, out _))
+            {
+                req.Headers.TryAddWithoutValidation("X-User-Id", evt.OwnerUserId);
+            }
+            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+            using var res = await SendWithTimeoutAsync(req, DefaultRequestTimeout, ct).ConfigureAwait(false);
+            if (res.StatusCode == HttpStatusCode.BadRequest)
+            {
+                return CalendarAnalyticsPostOutcome.BadRequest400;
+            }
+            if (!res.IsSuccessStatusCode)
+            {
+                return CalendarAnalyticsPostOutcome.TransientFailure;
+            }
+
+            var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("accepted", out var accEl) && accEl.ValueKind == JsonValueKind.False)
+                {
+                    return CalendarAnalyticsPostOutcome.DuplicateAcceptedFalse;
+                }
+            }
+            return CalendarAnalyticsPostOutcome.Accepted;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return CalendarAnalyticsPostOutcome.TransientFailure;
+        }
+    }
+
     public static TitleSummary? ParseTitleElement(JsonElement el)
     {
         if (el.ValueKind != JsonValueKind.Object) return null;
@@ -1932,10 +2228,24 @@ public sealed class OttlineApiClient : IDisposable
         }
         if (title == null) return null;
 
-        var seasonPoster = GetNullableString(el, "seasonPosterUrl") ?? GetNullableString(el, "posterUrl");
-        if (string.IsNullOrWhiteSpace(title.PosterUrl) && !string.IsNullOrWhiteSpace(seasonPoster))
+        var seasonPosterRaw = GetNullableString(el, "seasonPosterUrl");
+        string? normalizedSeasonPoster = null;
+        if (!string.IsNullOrWhiteSpace(seasonPosterRaw))
         {
-            title = title with { PosterUrl = seasonPoster };
+            normalizedSeasonPoster = seasonPosterRaw.Trim();
+            if (normalizedSeasonPoster.StartsWith("/t/p/", StringComparison.OrdinalIgnoreCase))
+            {
+                normalizedSeasonPoster = $"https://image.tmdb.org{normalizedSeasonPoster}";
+            }
+            else if (normalizedSeasonPoster.StartsWith("//", StringComparison.Ordinal))
+            {
+                normalizedSeasonPoster = $"https:{normalizedSeasonPoster}";
+            }
+        }
+        var fallbackPoster = normalizedSeasonPoster ?? GetNullableString(el, "posterUrl");
+        if (string.IsNullOrWhiteSpace(title.PosterUrl) && !string.IsNullOrWhiteSpace(fallbackPoster))
+        {
+            title = title with { PosterUrl = fallbackPoster };
         }
 
         var id = GetStringOrDefault(el, "id", $"remote-log:{Guid.NewGuid():N}");
@@ -1979,7 +2289,8 @@ public sealed class OttlineApiClient : IDisposable
             UpdatedAt: GetStringOrDefault(el, "updatedAt", occurredAt),
             Revision: GetNullableInt(el, "revision") ?? 1,
             Origin: LogOriginExtensions.FromWire(GetNullableString(el, "origin")),
-            SyncState: "synced"
+            SyncState: "synced",
+            SeasonPosterUrl: normalizedSeasonPoster
         );
     }
 
