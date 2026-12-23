@@ -149,6 +149,17 @@ public sealed class OttlineDatabase : IDisposable
                     value TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS calendar_analytics_queue (
+                    event_id TEXT PRIMARY KEY,
+                    event_name TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    owner_user_id TEXT,
+                    client_id TEXT NOT NULL,
+                    properties_json TEXT NOT NULL,
+                    retry_count INTEGER NOT NULL DEFAULT 0
+                );
+
                 DELETE FROM log_history WHERE log_id LIKE 'seed-log-%';
                 DELETE FROM logs WHERE id LIKE 'seed-log-%';
                 DELETE FROM titles WHERE id NOT IN (SELECT DISTINCT title_id FROM logs);
@@ -156,6 +167,32 @@ public sealed class OttlineDatabase : IDisposable
             cmd.ExecuteNonQuery();
 
             EnsureLogsDeletedAtColumnInternal(conn);
+            EnsureLogsSeasonPosterColumnInternal(conn);
+        }
+    }
+
+    private static void EnsureLogsSeasonPosterColumnInternal(SqliteConnection conn)
+    {
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA table_info(logs);";
+        var hasCol = false;
+        using (var reader = pragma.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "season_poster_url", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasCol = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasCol)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE logs ADD COLUMN season_poster_url TEXT;";
+            alter.ExecuteNonQuery();
         }
     }
 
@@ -649,11 +686,11 @@ public sealed class OttlineDatabase : IDisposable
                 INSERT INTO logs (
                     id, title_id, status, rating, reaction, ott, place, occasion,
                     season_number, episode_number, note, spoiler, occurred_at, watched_on,
-                    created_at, updated_at, revision, origin, sync_state, deleted_at
+                    created_at, updated_at, revision, origin, sync_state, deleted_at, season_poster_url
                 ) VALUES (
                     $id, $title_id, $status, $rating, $reaction, $ott, $place, $occasion,
                     $season_number, $episode_number, $note, $spoiler, $occurred_at, $watched_on,
-                    $created_at, $updated_at, $revision, $origin, $sync_state, $deleted_at
+                    $created_at, $updated_at, $revision, $origin, $sync_state, $deleted_at, $season_poster_url
                 )
                 ON CONFLICT(id) DO UPDATE SET
                     title_id = excluded.title_id,
@@ -673,7 +710,8 @@ public sealed class OttlineDatabase : IDisposable
                     revision = excluded.revision,
                     origin = excluded.origin,
                     sync_state = excluded.sync_state,
-                    deleted_at = excluded.deleted_at;
+                    deleted_at = excluded.deleted_at,
+                    season_poster_url = COALESCE(excluded.season_poster_url, logs.season_poster_url);
             ";
             cmd.Parameters.AddWithValue("$id", saved.Id);
             cmd.Parameters.AddWithValue("$title_id", saved.TitleId);
@@ -695,6 +733,7 @@ public sealed class OttlineDatabase : IDisposable
             cmd.Parameters.AddWithValue("$origin", saved.Origin.ToWire());
             cmd.Parameters.AddWithValue("$sync_state", saved.SyncState);
             cmd.Parameters.AddWithValue("$deleted_at", (object?)saved.DeletedAt ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$season_poster_url", (object?)saved.SeasonPosterUrl ?? DBNull.Value);
             cmd.ExecuteNonQuery();
         }
 
@@ -1982,10 +2021,239 @@ public sealed class OttlineDatabase : IDisposable
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = preserveSettings
-                ? "DELETE FROM outbox; DELETE FROM log_history; DELETE FROM logs; DELETE FROM titles;"
-                : "DELETE FROM outbox; DELETE FROM log_history; DELETE FROM logs; DELETE FROM titles; DELETE FROM app_settings;";
+                ? "DELETE FROM outbox; DELETE FROM log_history; DELETE FROM logs; DELETE FROM titles; DELETE FROM calendar_analytics_queue;"
+                : "DELETE FROM outbox; DELETE FROM log_history; DELETE FROM logs; DELETE FROM titles; DELETE FROM app_settings; DELETE FROM calendar_analytics_queue;";
             cmd.ExecuteNonQuery();
             tx.Commit();
+        }
+    }
+
+    public IReadOnlySet<string> GetActiveLogOutboxIds()
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT DISTINCT entity_id FROM outbox
+                WHERE type IN ('UPSERT_LOG', 'UPDATE_LOG', 'DELETE_LOG')
+                  AND (last_error IS NULL OR last_error <> $stale);
+            ";
+            cmd.Parameters.AddWithValue("$stale", StalePendingPullMarker);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetString(0));
+            }
+            return ids;
+        }
+    }
+
+    public void MergeCalendarPulledLogs(IReadOnlyList<WatchLog> logs)
+    {
+        if (logs.Count == 0) return;
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+            foreach (var incoming in logs)
+            {
+                if (string.IsNullOrWhiteSpace(incoming.Id) || string.IsNullOrWhiteSpace(incoming.Title?.Id))
+                {
+                    continue;
+                }
+                if (HasPendingLogOutboxInternal(conn, tx, incoming.Id))
+                {
+                    continue;
+                }
+                var existing = GetLogInternal(conn, tx, incoming.Id, includeDeleted: true);
+                if (existing != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(existing.DeletedAt))
+                    {
+                        continue;
+                    }
+                    if (DateTimeOffset.TryParse(existing.UpdatedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var localDt) &&
+                        DateTimeOffset.TryParse(incoming.UpdatedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var remoteDt) &&
+                        localDt > remoteDt)
+                    {
+                        continue;
+                    }
+                    if (!SyncIdNormalizer.HasMeaningfulLogDifference(existing, incoming) &&
+                        string.Equals(existing.SeasonPosterUrl, incoming.SeasonPosterUrl, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                }
+                UpsertLogInternal(conn, tx, incoming with { SyncState = "synced", DeletedAt = null }, recordHistory: false);
+            }
+            tx.Commit();
+        }
+    }
+
+    private static bool HasPendingLogOutboxInternal(SqliteConnection conn, SqliteTransaction tx, string logId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = @"
+            SELECT 1 FROM outbox
+            WHERE type IN ('UPSERT_LOG', 'UPDATE_LOG', 'DELETE_LOG')
+              AND entity_id = $id
+              AND (last_error IS NULL OR last_error <> $stale)
+            LIMIT 1;
+        ";
+        cmd.Parameters.AddWithValue("$id", logId);
+        cmd.Parameters.AddWithValue("$stale", StalePendingPullMarker);
+        return cmd.ExecuteScalar() != null;
+    }
+
+    public IReadOnlyList<string> GetDismissedRecallIds(string userId, string weekStart)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(weekStart))
+        {
+            return Array.Empty<string>();
+        }
+        var raw = GetAppSetting($"calendar_recall_dismissed:{userId.Trim().ToLowerInvariant()}");
+        if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("weekStart", out var ws) &&
+                string.Equals(ws.GetString(), weekStart, StringComparison.Ordinal) &&
+                doc.RootElement.TryGetProperty("ids", out var idsEl) &&
+                idsEl.ValueKind == JsonValueKind.Array)
+            {
+                return idsEl.EnumerateArray()
+                    .Where(e => e.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(e.GetString()))
+                    .Select(e => e.GetString()!)
+                    .ToList();
+            }
+        }
+        catch
+        {
+            // Ignore malformed dismissal entry.
+        }
+        return Array.Empty<string>();
+    }
+
+    public void AddDismissedRecallId(string userId, string weekStart, string logId)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(weekStart) || string.IsNullOrWhiteSpace(logId))
+        {
+            return;
+        }
+        var ids = new HashSet<string>(GetDismissedRecallIds(userId, weekStart), StringComparer.OrdinalIgnoreCase) { logId };
+        var json = JsonSerializer.Serialize(new { weekStart, ids = ids.ToArray() });
+        SetAppSetting($"calendar_recall_dismissed:{userId.Trim().ToLowerInvariant()}", json);
+    }
+
+    public void EnqueueCalendarAnalyticsEvent(CalendarAnalyticsEventRecord evt)
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                INSERT OR IGNORE INTO calendar_analytics_queue (
+                    event_id, event_name, occurred_at, session_id, owner_user_id, client_id, properties_json, retry_count
+                ) VALUES (
+                    $event_id, $event_name, $occurred_at, $session_id, $owner_user_id, $client_id, $properties_json, $retry_count
+                );
+            ";
+            cmd.Parameters.AddWithValue("$event_id", evt.EventId);
+            cmd.Parameters.AddWithValue("$event_name", evt.EventName);
+            cmd.Parameters.AddWithValue("$occurred_at", evt.OccurredAt);
+            cmd.Parameters.AddWithValue("$session_id", evt.SessionId);
+            cmd.Parameters.AddWithValue("$owner_user_id", (object?)evt.OwnerUserId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$client_id", evt.ClientId);
+            cmd.Parameters.AddWithValue("$properties_json", evt.PropertiesJson);
+            cmd.Parameters.AddWithValue("$retry_count", evt.RetryCount);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public IReadOnlyList<CalendarAnalyticsEventRecord> GetPendingCalendarAnalyticsEvents()
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT event_id, event_name, occurred_at, session_id, owner_user_id, client_id, properties_json, retry_count
+                FROM calendar_analytics_queue
+                ORDER BY occurred_at ASC;
+            ";
+            var list = new List<CalendarAnalyticsEventRecord>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                list.Add(new CalendarAnalyticsEventRecord(
+                    EventId: reader.GetString(0),
+                    EventName: reader.GetString(1),
+                    OccurredAt: reader.GetString(2),
+                    SessionId: reader.GetString(3),
+                    OwnerUserId: reader.IsDBNull(4) ? null : reader.GetString(4),
+                    ClientId: reader.GetString(5),
+                    PropertiesJson: reader.GetString(6),
+                    RetryCount: reader.GetInt32(7)
+                ));
+            }
+            return list;
+        }
+    }
+
+    public void DeleteCalendarAnalyticsEvent(string eventId)
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM calendar_analytics_queue WHERE event_id = $id;";
+            cmd.Parameters.AddWithValue("$id", eventId);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public void IncrementCalendarAnalyticsRetry(string eventId)
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE calendar_analytics_queue SET retry_count = retry_count + 1 WHERE event_id = $id;";
+            cmd.Parameters.AddWithValue("$id", eventId);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public void PruneOldCalendarAnalyticsEvents(DateTimeOffset cutoffUtc)
+    {
+        lock (_syncRoot)
+        {
+            using var conn = OpenConnection();
+            var toDelete = new List<string>();
+            using (var readCmd = conn.CreateCommand())
+            {
+                readCmd.CommandText = "SELECT event_id, occurred_at FROM calendar_analytics_queue;";
+                using var reader = readCmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!DateTimeOffset.TryParse(reader.GetString(1), CultureInfo.InvariantCulture,
+                            DateTimeStyles.AssumeUniversal | DateTimeStyles.RoundtripKind, out var dto) ||
+                        dto.ToUniversalTime() < cutoffUtc.ToUniversalTime())
+                    {
+                        toDelete.Add(reader.GetString(0));
+                    }
+                }
+            }
+            foreach (var id in toDelete)
+            {
+                using var del = conn.CreateCommand();
+                del.CommandText = "DELETE FROM calendar_analytics_queue WHERE event_id = $id;";
+                del.Parameters.AddWithValue("$id", id);
+                del.ExecuteNonQuery();
+            }
         }
     }
 
@@ -1997,7 +2265,7 @@ public sealed class OttlineDatabase : IDisposable
             l.note AS l_note, l.spoiler AS l_spoiler, l.occurred_at AS l_occurred_at,
             l.watched_on AS l_watched_on, l.created_at AS l_created_at, l.updated_at AS l_updated_at,
             l.revision AS l_revision, l.origin AS l_origin, l.sync_state AS l_sync_state,
-            l.deleted_at AS l_deleted_at,
+            l.deleted_at AS l_deleted_at, l.season_poster_url AS l_season_poster_url,
             t.id AS t_id, t.provider AS t_provider, t.provider_id AS t_provider_id, t.type AS t_type,
             t.title AS t_title, t.original_title AS t_original_title, t.year AS t_year,
             t.poster_url AS t_poster_url, t.overview AS t_overview, t.genres_json AS t_genres_json,
@@ -2056,7 +2324,8 @@ public sealed class OttlineDatabase : IDisposable
             Revision: reader.GetInt32(reader.GetOrdinal("l_revision")),
             Origin: LogOriginExtensions.FromWire(reader.GetString(reader.GetOrdinal("l_origin"))),
             SyncState: reader.GetString(reader.GetOrdinal("l_sync_state")),
-            DeletedAt: GetNullableString(reader, "l_deleted_at")
+            DeletedAt: GetNullableString(reader, "l_deleted_at"),
+            SeasonPosterUrl: GetNullableString(reader, "l_season_poster_url")
         );
     }
 

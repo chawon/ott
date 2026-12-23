@@ -573,7 +573,8 @@ public sealed record WatchLog(
     int Revision = 1,
     LogOrigin Origin = LogOrigin.LOG,
     string SyncState = "synced",
-    string? DeletedAt = null
+    string? DeletedAt = null,
+    string? SeasonPosterUrl = null
 );
 
 public sealed record WatchLogHistoryEntry(
@@ -982,3 +983,115 @@ public sealed record SyncLogFeelingIntent(SyncFeelingIntentKind Kind, double? Ra
 }
 
 public sealed record SyncPushLogChange(WatchLog Log, SyncLogFeelingIntent FeelingIntent);
+
+public enum TimelineViewMode
+{
+    List,
+    Calendar
+}
+
+public enum CalendarLoadState
+{
+    Loading,
+    Complete,
+    Offline,
+    Partial,
+    Error,
+    Unconnected
+}
+
+public enum RecallEligibilityKind
+{
+    Eligible,
+    Ineligible,
+    Unknown
+}
+
+public enum RecallWindowKind
+{
+    Year,
+    SixMonths,
+    Month
+}
+
+public static class RecallWindowKindExtensions
+{
+    public static RecallWindowKind? FromWire(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "year" => RecallWindowKind.Year,
+        "six_months" => RecallWindowKind.SixMonths,
+        "month" => RecallWindowKind.Month,
+        _ => null
+    };
+
+    public static string ToWire(this RecallWindowKind kind) => kind switch
+    {
+        RecallWindowKind.Year => "year",
+        RecallWindowKind.SixMonths => "six_months",
+        _ => "month"
+    };
+}
+
+public sealed record CalendarMonthPageResponse(
+    IReadOnlyList<WatchLog> Items,
+    string From,
+    string To,
+    string AsOf,
+    bool Complete,
+    string? NextCursor
+);
+
+public sealed record CalendarMonthReadResult(
+    IReadOnlyList<WatchLog> Items,
+    IReadOnlySet<string> Ids,
+    string AsOf
+);
+
+public sealed record RecallCandidate(
+    RecallWindowKind? Window,
+    WatchLog Record
+);
+
+public sealed record RecallEvaluationResponse(
+    RecallEligibilityKind Eligibility,
+    string EvaluationId,
+    string PolicyVersion,
+    string EvaluatedAt,
+    string LocalDate,
+    string WeekStart,
+    RecallCandidate? Candidate
+);
+
+public sealed record CalendarAnalyticsEventRecord(
+    string EventId,
+    string EventName,
+    string OccurredAt,
+    string SessionId,
+    string? OwnerUserId,
+    string ClientId,
+    string PropertiesJson,
+    int RetryCount = 0
+);
+
+public enum CalendarAnalyticsPostOutcome
+{
+    Accepted,
+    DuplicateAcceptedFalse,
+    BadRequest400,
+    TransientFailure
+}
+
+public sealed class IncompleteCalendarReadException : Exception
+{
+    public IncompleteCalendarReadException(string message, Exception? inner = null) : base(message, inner) { }
+}
+
+public sealed class CalendarCursorStaleException : Exception
+{
+    public CalendarCursorStaleException(string message) : base(message) { }
+}
+
+public sealed class CalendarCursorScopeMismatchException : Exception
+{
+    public CalendarCursorScopeMismatchException(string message) : base(message) { }
+}

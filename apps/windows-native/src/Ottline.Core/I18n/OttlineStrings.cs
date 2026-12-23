@@ -270,6 +270,67 @@ public sealed record OttlineStrings(
         : "남겨둔 기록이 아직 없어요. 방금 본 작품 하나부터 차근차근 쌓아보세요.";
     public string TimelineEmptyAction => IsEn ? "Leave a new record →" : "새로운 기록 남기기 →";
 
+    // Timeline Monthly Calendar & Recall Card (#347, #158 KO/EN Reference Table)
+    public string CalendarViewGroupLabel => IsEn ? "Timeline view" : "타임라인 보기";
+    public string CalendarViewList => IsEn ? "List" : "목록";
+    public string CalendarViewCalendar => IsEn ? "Calendar" : "달력";
+    public string CalendarIncludeWishlist => IsEn ? "Include saved for later" : "아껴둔 이야기 포함";
+    public string CalendarPreviousMonth => IsEn ? "Previous month" : "이전 달";
+    public string CalendarThisMonth => IsEn ? "This month" : "이달";
+    public string CalendarGoToThisMonth => IsEn ? "Go to this month" : "이달로 이동";
+    public string CalendarNextMonth => IsEn ? "Next month" : "다음 달";
+    public string CalendarLoading => IsEn ? "Loading records for this month." : "이달 기록을 불러오고 있어요.";
+    public string CalendarOffline => IsEn
+        ? "You’re offline. Showing records kept on this device."
+        : "오프라인이에요. 이 기기에 저장된 기록을 보여드려요.";
+    public string CalendarPartial => IsEn
+        ? "We could only check part of this month. Please try again."
+        : "이달 기록을 일부만 확인했어요. 다시 확인해 주세요.";
+    public string CalendarError => IsEn
+        ? "Couldn’t load this month. Showing records kept on this device."
+        : "이달 기록을 불러오지 못했어요. 이 기기에 저장된 기록을 보여드려요.";
+    public string CalendarUnconnected => IsEn
+        ? "You can browse the records kept on this device."
+        : "이 기기에 남겨둔 기록을 볼 수 있어요.";
+    public string FormatCalendarLastChecked(string date) => IsEn
+        ? $"Last checked {date}"
+        : $"마지막 확인 {date}";
+    public string CalendarEmptyMonth => IsEn
+        ? "You haven’t kept any records this month yet."
+        : "이달에 남겨둔 기록이 아직 없어요.";
+    public string CalendarLeaveRecord => IsEn ? "Leave a record" : "기록 남기기";
+    public string CalendarRetry => IsEn ? "Try again" : "다시 확인하기";
+    public string FormatCalendarDayCount(string dateLabel, int count) => IsEn
+        ? (count == 1 ? $"{dateLabel}, 1 record" : $"{dateLabel}, {count} records")
+        : $"{dateLabel}, 기록 {count}건";
+    public string CalendarSelectDay => IsEn
+        ? "Choose a day to see the records you kept."
+        : "날짜를 고르면 그날 남긴 기록을 펼칠 수 있어요.";
+    public string CalendarCloseDay => IsEn ? "Close records for this day" : "날짜별 기록 닫기";
+    public string CalendarEmptyDay => IsEn
+        ? "You haven’t kept any records for this day yet."
+        : "이날에 남겨둔 기록이 아직 없어요.";
+    public string CalendarUnknownDay => IsEn
+        ? "We haven’t checked all the records for this day yet."
+        : "이 날짜의 기록을 아직 모두 확인하지 못했어요.";
+    public string RecallCardHeading => IsEn ? "A memory from your timeline" : "다시 꺼내 보는 기억";
+    public string FormatRecallWindow(RecallWindowKind? window) => window switch
+    {
+        RecallWindowKind.Year => IsEn ? "Around a year ago" : "1년 전 이맘때",
+        RecallWindowKind.SixMonths => IsEn ? "Around six months ago" : "반년 전 이맘때",
+        RecallWindowKind.Month => IsEn ? "Around a month ago" : "한 달 전 이맘때",
+        _ => string.Empty
+    };
+    public string RecallDismissAccessibility => IsEn ? "Dismiss memory card" : "회상 카드 닫기";
+    public string DetailBackToCalendar => IsEn ? "← Back to calendar" : "← 달력으로 돌아가기";
+    public string CalendarWeekdaySun => IsEn ? "Sun" : "일";
+    public string CalendarWeekdayMon => IsEn ? "Mon" : "월";
+    public string CalendarWeekdayTue => IsEn ? "Tue" : "화";
+    public string CalendarWeekdayWed => IsEn ? "Wed" : "수";
+    public string CalendarWeekdayThu => IsEn ? "Thu" : "목";
+    public string CalendarWeekdayFri => IsEn ? "Fri" : "금";
+    public string CalendarWeekdaySat => IsEn ? "Sat" : "토";
+
     // Together View (app/[locale]/public/page.tsx + PublicDiscussionsClient.tsx)
     public string TogetherEyebrow => IsEn ? "STORIES, SHARED" : "함께 나누는 이야기";
     public string TogetherHeadingTitle => IsEn ? "Same story, different feelings" : "같은 이야기, 다른 마음";
