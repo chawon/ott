@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 Apple 심사 접수 · Windows 검증 중** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 iPhone·iPad 공개 · Mac 심사 제출 · Windows 검증 중** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -120,19 +120,29 @@
 
 ### 12월 23일 Apple 심사 접수
 
-[PR #353](https://github.com/chawon/ott/pull/353)을 [`56df1ba`](https://github.com/chawon/ott/commit/56df1bacecf1e49d843a91f61f5d97699cc16175)에 병합했다. [서명 빌드의 기준 `e8d38ac`](https://github.com/chawon/ott/commit/e8d38acff0f6109ad000e1f8d4c2e83bb13988f1)과 Apple 공통·iOS·macOS 소스가 일치한다. 병합 후 [macOS 12건](https://github.com/chawon/ott/actions/runs/51092542939)이 통과했다. [iOS 2.0.5 (32) 아카이브 검사](https://github.com/chawon/ott/actions/runs/51092793182)에서 시뮬레이터 49건과 미서명 아카이브 생성이 통과했다. 이 검사에서는 TestFlight에 다시 업로드하지 않았다.
+[PR #353](https://github.com/chawon/ott/pull/353)을 [`56df1ba`](https://github.com/chawon/ott/commit/56df1bacecf1e49d843a91f61f5d97699cc16175)에 병합했다. [서명 빌드의 기준 `e8d38ac`](https://github.com/chawon/ott/commit/e8d38acff0f6109ad000e1f8d4c2e83bb13988f1)과 Apple 공통·iOS·macOS 소스가 일치한다. 병합 후 [iOS 49건](https://github.com/chawon/ott/actions/runs/51092542993)과 [macOS 12건](https://github.com/chawon/ott/actions/runs/51092542939)이 통과했다. [iOS 2.0.5 (32) 아카이브 검사](https://github.com/chawon/ott/actions/runs/51092793182)에서 시뮬레이터 49건과 미서명 아카이브 생성이 통과했다. 이 검사에서는 TestFlight에 다시 업로드하지 않았다.
 
 | [Apple팀 검증 환경](https://github.com/chawon/ott/issues/346#issuecomment-7955905165) | 확인 범위 |
 | --- | --- |
 | iPhone, TestFlight `2.0.5 (32)` | 업데이트 후 연결·기록 유지, 작은 화면과 큰 글씨에서 날짜·건수, VoiceOver, 달력·회상 상세 복귀를 확인했다. |
 | Mac, TestFlight `2.0.4 (31) → 2.0.5 (32)` | 연결·기록·수정 이력 유지, 오프라인 편집 후 재접속 시 한 번 반영, 가용 폭 780pt 전후 레이아웃, 키보드와 VoiceOver, 출발 행 포커스를 확인했다. |
-| iPad, 시뮬레이터 | 49건이 통과했다. 실기기가 없어 회전·Split View·외장 키보드·긴 목록 복귀 확인은 제출 후에 진행한다. |
+| iPad, 시뮬레이터 | 49건이 통과했다. 한·영 회전과 창 너비 700pt 전후 전환, 상세 복귀를 시뮬레이터에서 확인했다. 영어 화면을 좁혔을 때 긴 목록의 위치가 바뀌었다. 외장 키보드와 실기기 확인이 남았다. |
 
 기록·이력 ID 대조, 전송 대기열 재시도, 월 조회 중 409 재조회와 계정 변경 전 응답 폐기는 격리 시험에서 확인했다.
 
-본부는 iPad 실기기 확인을 후속으로 두고 [기존 빌드로 심사 제출을 요청했다](https://github.com/chawon/ott/issues/346#issuecomment-7956259927). Apple팀은 12월 23일 00시 29분(KST)에 [iOS·iPadOS와 macOS의 TestFlight 2.0.5 (32)를 심사에 제출했다](https://github.com/chawon/ott/issues/346#issuecomment-7956902480). 두 플랫폼 모두 심사 대기(`Waiting for Review`) 상태이며 승인 후 자동 출시한다. 현재 공개판은 2.0.4 (31)이며 승인 후 한국·미국 스토어 공개를 각각 확인한다.
+본부는 iPad 실기기 확인을 후속으로 두고 [기존 빌드로 심사 제출을 요청했다](https://github.com/chawon/ott/issues/346#issuecomment-7956259927). Apple팀은 12월 23일 00시 29분(KST)에 [iOS·iPadOS와 macOS의 TestFlight 2.0.5 (32)를 심사에 제출했다](https://github.com/chawon/ott/issues/346#issuecomment-7956902480). 두 플랫폼 모두 승인 후 자동 출시하도록 설정했다.
 
-[PR #355](https://github.com/chawon/ott/pull/355)는 두 앱의 `project.yml`에서 버전과 빌드 번호를 제출본에 맞춘다. [회상 카드 노출 판정](https://github.com/chawon/ott/pull/353#issuecomment-7956152688)을 보완하고 [#344의 운영 수신](https://github.com/chawon/ott/issues/344#issuecomment-7903020240)을 확인할 때까지 신규 계측은 끈 상태를 유지한다.
+[PR #355](https://github.com/chawon/ott/pull/355)는 두 앱의 `project.yml`에서 버전과 빌드 번호만 제출본에 맞췄다. 병합본 `576d9fe`의 [iOS](https://github.com/chawon/ott/actions/runs/51098978056)와 [macOS](https://github.com/chawon/ott/actions/runs/51098977732) 검사도 통과했다. [회상 카드 노출 판정](https://github.com/chawon/ott/pull/353#issuecomment-7956152688)을 보완하고 [#344의 운영 수신](https://github.com/chawon/ott/issues/344#issuecomment-7903020240)을 확인할 때까지 신규 계측은 끈 상태를 유지한다.
+
+### 12월 23일 Apple 공개와 후속 확인
+
+[한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)에서 2.0.5 공개를 확인했다. [한국](https://itunes.apple.com/lookup?id=6780318110&country=kr&entity=software)과 [미국](https://itunes.apple.com/lookup?id=6780318110&country=us&entity=software) 버전 정보의 출시 시각은 06:38:03(KST)이다. 정오에 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)은 2.0.4였다. Mac은 기존 제출을 유지한다.
+
+[Apple팀의 iPad 시뮬레이터 검증](https://github.com/chawon/ott/issues/346#issuecomment-7958270259)에서 같은 날 기록 30건을 열면 두 단 달력의 월 밖 빈칸이 늘어나는 현상을 확인했다. [2.0.6에서 우선 수정](https://github.com/chawon/ott/issues/346#issuecomment-7977230472)한다. [달력 높이 #356](https://github.com/chawon/ott/pull/356#issuecomment-7977228856)과 [회상 카드 노출 #357](https://github.com/chawon/ott/pull/357#issuecomment-7977229573)은 iOS 검사를 통과했다. macOS에서는 두 화면 검사 모두 Metal 오류로 중단돼 재검증이 필요하다.
+
+### 12월 23일 Windows 검증
+
+[PR #354 `60ebcb0`](https://github.com/chawon/ott/pull/354#issuecomment-7957177227)에서 조건 초기화, 월 조회 후 목록 갱신, 상세를 열었던 행 복귀를 확인했다. [CI 162건과 x64·ARM64 패키지 검사](https://github.com/chawon/ott/actions/runs/51093626549)가 통과했다. [내레이터 음성과 서명 설치판 업데이트](https://github.com/chawon/ott/issues/347#issuecomment-7957178738)는 확인 전이다. Microsoft Store에는 아직 제출하지 않았다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
