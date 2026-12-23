@@ -1,5 +1,9 @@
 # Wiki Log
 
+## 2026-12-23 Windows 2.0.7.0 제출 상태
+
+[월간 달력과 회상 카드](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-23일-windows-검증)를 포함한 [Windows 2.0.7.0](https://github.com/chawon/ott/actions/runs/51241823189)의 Microsoft Store 제출이 `InvalidState`로 실패했다. [Windows팀에 기존 제출 확인과 재처리를 요청했다](https://github.com/chawon/ott/issues/347#issuecomment-7978874791). 한국·미국 공개판은 2.0.6.0이다. [ARM64 업데이트 확인과 제출 이력](pages/platforms/ms-store.md)
+
 ## 2026-12-22 Android 월간 달력과 회상 카드
 
 [Android 2.0.12 (36)](https://github.com/chawon/ott/actions/runs/50991878523)을 [한국과 미국 Google Play에 공개했다](https://github.com/chawon/ott/issues/345#issuecomment-7942360698). [타임라인](pages/features/timeline.md)에서 날짜별 기록과 지난 감상을 다시 열 수 있다. [정식 설치판과 별도 앱의 검증 범위](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-22일-android-공개와-설치판-검증)

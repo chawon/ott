@@ -144,7 +144,11 @@
 
 [PR #354 `60ebcb0`](https://github.com/chawon/ott/pull/354#issuecomment-7957177227)에서 조건 초기화, 월 조회 후 목록 갱신, 상세를 열었던 행 복귀를 확인했다. [CI 162건과 x64·ARM64 패키지 검사](https://github.com/chawon/ott/actions/runs/51093626549)가 통과했다. Windows팀은 격리된 시연 창에서 [한·영 내레이터 음성](https://github.com/chawon/ott/issues/347#issuecomment-7977591862)을 직접 확인했다. 날짜와 건수(0건·14건, 아껴둔 이야기 포함 전후 2건→3건), 회상 카드 닫기, 상세에서 뒤로 가기나 Esc로 복귀한 행의 제목과 동작이 읽혔다.
 
-[공개판 2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)에서 [차기 서명판으로 업데이트](https://github.com/chawon/ott/issues/347#issuecomment-7977715859)한 뒤 기기 연결·기록과 이력 ID·미전송 대기열 보존, 오프라인 편집과 재실행, 재시도 후 다른 기기에 한 번만 반영되는지 확인한다. 달력 후보는 Microsoft Store에 아직 제출하지 않았다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
+[PR #354](https://github.com/chawon/ott/pull/354) 병합본 [`cd7b2f0`](https://github.com/chawon/ott/commit/cd7b2f087f81df37a6d676309e7a6206e9a881a4)의 [Windows CI](https://github.com/chawon/ott/actions/runs/51241778546)와 [2.0.7.0 제출용 빌드](https://github.com/chawon/ott/actions/runs/51241823189)에서 각각 162건을 통과했다. [번들](https://github.com/chawon/ott/actions/runs/51241823189/artifacts/17623414120) 안의 x64·ARM64 패키지와 개별 파일이 일치했다. 번들 SHA-256은 `c5920cf6f7a27338c5a0e53705986797292bf71664cf54ade9a3a159ee39d9cc`다.
+
+12월 23일 13시 05분(KST)에 본부가 Microsoft Store 인증을 요청했다. 13시 08분에 제출 번호 `1152921505702806564`가 `CommitStarted`에서 `CommitFailed`로 바뀌었다. 오류는 기존 리소스와의 충돌을 뜻하는 `InvalidState` 한 건이었다. 충돌 대상은 확인되지 않았다. [Windows팀에 현재 제출 확인과 재처리를 요청했다](https://github.com/chawon/ott/issues/347#issuecomment-7978874791). 한국·미국 공개판은 2.0.6.0이다.
+
+Windows팀은 한국·미국 공개 후 ARM64에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트한다. 기기 연결, 기록·이력 ID와 미전송 대기열 보존을 확인한다. 오프라인 편집 후 종료·재실행하고 재연결 뒤 응답 유실로 재시도해도 다른 기기에 한 번만 반영되는지 확인한다. x64 실기기는 미확인이다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
