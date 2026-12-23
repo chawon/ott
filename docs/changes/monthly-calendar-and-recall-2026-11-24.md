@@ -142,7 +142,9 @@
 
 ### 12월 23일 Windows 검증
 
-[PR #354 `60ebcb0`](https://github.com/chawon/ott/pull/354#issuecomment-7957177227)에서 조건 초기화, 월 조회 후 목록 갱신, 상세를 열었던 행 복귀를 확인했다. [CI 162건과 x64·ARM64 패키지 검사](https://github.com/chawon/ott/actions/runs/51093626549)가 통과했다. [내레이터 음성과 서명 설치판 업데이트](https://github.com/chawon/ott/issues/347#issuecomment-7957178738)는 확인 전이다. Microsoft Store에는 아직 제출하지 않았다.
+[PR #354 `60ebcb0`](https://github.com/chawon/ott/pull/354#issuecomment-7957177227)에서 조건 초기화, 월 조회 후 목록 갱신, 상세를 열었던 행 복귀를 확인했다. [CI 162건과 x64·ARM64 패키지 검사](https://github.com/chawon/ott/actions/runs/51093626549)가 통과했다. Windows팀은 격리된 시연 창에서 [한·영 내레이터 음성](https://github.com/chawon/ott/issues/347#issuecomment-7977591862)을 직접 확인했다. 날짜와 건수(0건·14건, 아껴둔 이야기 포함 전후 2건→3건), 회상 카드 닫기, 상세에서 뒤로 가기나 Esc로 복귀한 행의 제목과 동작이 읽혔다.
+
+[공개판 2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)에서 [차기 서명판으로 업데이트](https://github.com/chawon/ott/issues/347#issuecomment-7977715859)한 뒤 기기 연결·기록과 이력 ID·미전송 대기열 보존, 오프라인 편집과 재실행, 재시도 후 다른 기기에 한 번만 반영되는지 확인한다. 달력 후보는 Microsoft Store에 아직 제출하지 않았다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
