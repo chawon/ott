@@ -2,9 +2,9 @@
 
 기능을 바꿀 때는 [플랫폼 현황](platforms.md)에서 적용 대상을 찾고, [변경안 양식](changes/README.md)으로 공통 동작과 플랫폼별 검증을 정한다. 요청·응답, 저장과 동기화는 [공통 API와 데이터 계약](product-contracts.md)에서 시작한다.
 
-최신 Web·API 운영 반영은 [2026-11-22 통합 배포](web-api-rollout-2026-11-22.md)다. `c693fd8`의 병합·최종 CI·API → 실제 API 확인 → 동일 SHA Web, 데이터 보존과 남은 설치판 검증을 확인한다.
+Web·API의 현재 운영 버전은 [플랫폼 현황](platforms.md)에서 확인한다. [2026-11-22 통합 배포](web-api-rollout-2026-11-22.md)에는 같은 커밋으로 API 검증 후 Web을 배포한 절차와 데이터 보존 확인 결과가 있다.
 
-지속 개선의 역할과 흐름은 [제품 기획 운영](product-planning.md)을 따른다. 공통으로 유지할 기능, 허용할 플랫폼 차이와 추가 반영이 필요한 항목은 [기능 기준표](feature-matrix.md)에서 확인한다.
+지속 개선의 역할과 흐름은 [제품 기획 운영](product-planning.md)을 따른다. 공통으로 유지할 기능, 허용할 플랫폼 차이와 추가 반영이 필요한 항목은 [기능 기준표](feature-matrix.md)에서 확인한다. [2027년 1월 제품 계획](changes/january-2027-product-plan-2026-12-06.md)에서 달력 착수 일정과 이력 복원 기준을 확인한다.
 
 ## 에이전트로 작업하기
 
@@ -17,9 +17,9 @@ ottline 저장소 루트에서 새 세션을 연다. Codex와 Antigravity(`agy`)
 | 주제 | 기준 문서 |
 | --- | --- |
 | 제품 기획·지속 개선 | [담당과 개선 흐름](product-planning.md) · [공통 기능과 플랫폼 차이](feature-matrix.md) · [경쟁·인접 제품 리서치](research/competitor-landscape-2026-11.md) · [다음 사이클 제안](changes/next-cycle-proposal-2026-11-22.md) · [2026 연말 결산](changes/year-end-recap-2026-11-29.md) · [기회 백로그 6선](changes/product-opportunity-backlog-2026-11-29.md) · [프로젝트판](https://github.com/users/chawon/projects/1) |
-| 마케팅·유입 개선 | [담당과 성과 기준](marketing-operations.md) · [채널별 기준선](marketing/acquisition-baseline-2026-11-24.md) · [Apple v2 출시 안내·첫 실험안](marketing/apple-v2-launch-and-first-experiment-2026-11-24.md) · [스토어 노출·오티티라인 ASO](marketing/store-search-visibility-and-ko-brand-aso-2026-11-28.md) · [검색 SEO·외부 시딩 실행안](marketing/search-seo-and-seeding-playbook-2026-11-29.md) · [기존 유입 계측](seo-acquisition-foundation-2026-07-19.md) |
+| 마케팅·유입 개선 | [담당과 성과 기준](marketing-operations.md) · [채널별 기준선](marketing/acquisition-baseline-2026-11-24.md) · [Apple v2 출시 안내·첫 실험안](marketing/apple-v2-launch-and-first-experiment-2026-11-24.md) · [스토어 노출·오티티라인 ASO](marketing/store-search-visibility-and-ko-brand-aso-2026-11-28.md) · [검색 SEO·외부 시딩 실행안](marketing/search-seo-and-seeding-playbook-2026-11-29.md) · [AI 연결·디렉터리 안내 및 측정안](marketing/ai-chat-connection-directory-and-measurement-2026-12-08.md) · [기존 유입 계측](seo-acquisition-foundation-2026-07-19.md) |
 | 앱별 개발·출시 | [플랫폼 현황](platforms.md) · [채널별 Wiki](../wiki/index.md#플랫폼) |
-| v2 후속 채널 | [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md) · [AI 채팅(ChatGPT·Claude·Gemini) 타임라인 연결 변경안](changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리 다채널 노출·무코드 온보딩](changes/ai-directory-discovery-and-onboarding-2026-12-06.md) |
+| v2 후속 채널 | [브라우저 확장·토스 인앱·ChatGPT 앱 개편 방향](changes/v2-channel-strategy.md) · [AI 채팅(ChatGPT·Claude·Gemini) 타임라인 연결 변경안](changes/ai-chat-timeline-connection-2026-12-04.md) · [AI 디렉터리 다채널 노출·무코드 온보딩](changes/ai-directory-discovery-and-onboarding-2026-12-06.md) · [AI 추천 작품 ‘보고 싶어요’ 담기·더보기 연결](changes/ai-mcp-wishlist-save-2026-12-20.md) |
 | 시각·문구 | [DESIGN.md](../DESIGN.md) · [v2 브랜드 자산](ottline-ci-v2-integration.md) · [포인트 색상](accent-color-hierarchy.md) · [문구 가이드](../wiki/pages/processes/ux-copy.md) |
 | 기록과 데이터 보존 | [타임라인](timeline-infinite-scroll.md) · [수정·삭제 정책](../wiki/pages/features/delete-sync.md) · [내보내기](timeline-export.md) · [기기 연결 복구 카드](pairing-recovery-card.md) · [네이티브 재설치·기변 자동 복구](changes/native-reinstall-and-device-recovery-2026-12-05.md) |
 | 도서 | [한국어 Kakao](kakao-book-search.md) · [영어 Google Books](google-books-en-search.md) · [KDC 내 서가](kdc-bookshelf-v1.md) · [첫 방문 인기 도서 레일](changes/first-log-book-popular-rail-2026-12-06.md) |

@@ -64,6 +64,23 @@ public sealed record HomeMomentLinkItem(
     string Value
 );
 
+public sealed record CalendarDayCellItem(
+    string DayKey,
+    string DayNumberText,
+    bool IsInCurrentMonth,
+    bool IsToday,
+    bool IsSelected,
+    int RecordCount,
+    bool HasRecords,
+    bool HasExtraCount,
+    string ExtraCountText,
+    string? CoverPosterUrl,
+    bool HasCoverPoster,
+    string FallbackTitle,
+    string AccessibilityName,
+    IReadOnlyList<WatchLog> DayLogs
+);
+
 public sealed record WatchLogDisplayItem(
     WatchLog Log,
     string TypeBadge,
@@ -83,8 +100,16 @@ public sealed record WatchLogDisplayItem(
     string KdcBadge,
     bool HasNote,
     bool IsSpoilerHidden,
-    bool IsBook
-);
+    bool IsBook,
+    string OpenRecordActionLabel = ""
+)
+{
+    public string? PreferredPosterUrl => CalendarTimeZoneHelper.GetPreferredPosterUrl(Log);
+    public string OpenRecordAccessibilityName =>
+        string.IsNullOrWhiteSpace(OpenRecordActionLabel)
+            ? Log.Title.Title
+            : $"{Log.Title.Title}, {OpenRecordActionLabel}";
+}
 
 public sealed record TimelineMonthGroupItem(
     string MonthKey,
@@ -238,6 +263,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private bool _isTitleDetailOpen;
     private WatchLog? _selectedDetailLog;
     private bool _isDetailSpoilerRevealed;
+    private bool _isDetailOpenedFromCalendar;
+    private bool _isDetailOpenedFromRecallCard;
+
+    // Timeline Monthly Calendar & Recall state (#347)
+    private readonly TimelineCalendarCoordinator _calendar;
+    public event Action? TitleDetailOpened;
+    public event Action<bool>? TitleDetailClosedFromCalendar;
+    public event Action? CalendarScrollResetRequested;
+    public event Action? BeforeCalendarDisplayRebuild;
+    public event Action? CalendarDisplayRebuilt;
 
     // Quick Record Modal state
     private bool _isQuickRecordOpen;
@@ -314,6 +349,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _personalReport = PersonalReportBuilder.BuildReport(Array.Empty<WatchLog>());
         _together.StateChanged += OnTogetherCoordinatorStateChanged;
 
+        _calendar = new TimelineCalendarCoordinator(_repo);
+        _calendar.StateChanged += OnCalendarCoordinatorStateChanged;
+        _calendar.ScrollResetRequested += OnCalendarScrollResetRequested;
+        _calendar.LogsMerged += OnCalendarLogsMerged;
+
         OttlineThemeManager.ApplyTheme(_settings.ThemeMode);
 
         var allLogs = _repo.GetAllLogs();
@@ -389,6 +429,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public ObservableCollection<WatchLogDisplayItem> TimelineItems { get; } = new();
     public ObservableCollection<TimelineMonthGroupItem> TimelineMonthGroups { get; } = new();
+    public ObservableCollection<CalendarDayCellItem> CalendarDayCells { get; } = new();
+    public ObservableCollection<WatchLogDisplayItem> SelectedCalendarDayItems { get; } = new();
     public ObservableCollection<RecommendationItem> Recommendations { get; } = new();
     public ObservableCollection<WatchLogHistoryEntry> SelectedTitleHistory { get; } = new();
 
@@ -426,6 +468,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (value == MainTab.TIMELINE)
             {
                 RefreshTimelineItems();
+                if (_calendar.ViewMode == TimelineViewMode.Calendar)
+                {
+                    _ = _calendar.RefreshActiveCalendarAsync();
+                }
                 _ = RequestAutoSyncAsync(AutoSyncTrigger.TabNavigation);
             }
             else if (value == MainTab.HOME)
@@ -454,6 +500,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (tab == MainTab.TIMELINE)
         {
             RefreshTimelineItems();
+            if (_calendar.ViewMode == TimelineViewMode.Calendar)
+            {
+                _ = _calendar.RefreshActiveCalendarAsync();
+            }
             _ = RequestAutoSyncAsync(AutoSyncTrigger.TabNavigation);
         }
         else if (tab == MainTab.HOME)
@@ -733,8 +783,217 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(IsTimelineFilterVideo));
             OnPropertyChanged(nameof(IsTimelineFilterBook));
             RefreshTimelineItems();
+            _calendar.SetMediaFilter(value);
             RebuildVisibleRecommendations();
         }
+    }
+
+    public TimelineCalendarCoordinator Calendar => _calendar;
+    public bool IsTimelineListView => _calendar.ViewMode == TimelineViewMode.List;
+    public bool IsTimelineCalendarView => _calendar.ViewMode == TimelineViewMode.Calendar;
+    public bool IsCalendarTwoPane => _calendar.IsTwoPane;
+
+    public bool CalendarIncludeWishlist
+    {
+        get => _calendar.IncludeWishlist;
+        set
+        {
+            if (_calendar.IncludeWishlist == value) return;
+            _calendar.SetIncludeWishlist(value);
+            OnPropertyChanged();
+        }
+    }
+
+    public string CalendarActiveMonthLabel =>
+        RecordDate.FormatMonthLabel(_calendar.ActiveMonth, _settings.Locale);
+
+    public bool ShowCalendarLoadingBanner => _calendar.ShowLoadingBanner;
+
+    public bool HasCalendarStatusBanner =>
+        _calendar.LoadState is CalendarLoadState.Offline or CalendarLoadState.Partial or CalendarLoadState.Error or CalendarLoadState.Unconnected;
+
+    public string CalendarStatusBannerText => _calendar.LoadState switch
+    {
+        CalendarLoadState.Offline => _strings.CalendarOffline,
+        CalendarLoadState.Partial => _strings.CalendarPartial,
+        CalendarLoadState.Error => _strings.CalendarError,
+        CalendarLoadState.Unconnected => _strings.CalendarUnconnected,
+        _ => string.Empty
+    };
+
+    public bool ShowCalendarRetryButton =>
+        _calendar.LoadState is CalendarLoadState.Offline or CalendarLoadState.Partial or CalendarLoadState.Error;
+
+    public bool HasCalendarLastCheckedText =>
+        HasCalendarStatusBanner && !string.IsNullOrWhiteSpace(_calendar.LastCheckedAsOf);
+
+    public string CalendarLastCheckedText =>
+        string.IsNullOrWhiteSpace(_calendar.LastCheckedAsOf)
+            ? string.Empty
+            : _strings.FormatCalendarLastChecked(RecordDate.FormatDisplayDate(null, _calendar.LastCheckedAsOf, _settings.Locale));
+
+    public bool ShowCalendarEmptyMonth => _calendar.ShowEmptyMonth;
+
+    public bool HasSelectedCalendarDay => !string.IsNullOrWhiteSpace(_calendar.SelectedDay);
+
+    public string SelectedCalendarDayLabel =>
+        string.IsNullOrWhiteSpace(_calendar.SelectedDay)
+            ? _strings.CalendarViewCalendar
+            : CalendarTimeZoneHelper.FormatFullDayAccessibilityLabel(_calendar.SelectedDay, _settings.Locale);
+
+    public bool ShowCalendarSelectDayPrompt => !HasSelectedCalendarDay;
+
+    public bool ShowCalendarEmptyDay =>
+        HasSelectedCalendarDay &&
+        SelectedCalendarDayItems.Count == 0 &&
+        !_calendar.IsReloading &&
+        _calendar.LoadState == CalendarLoadState.Complete;
+
+    public bool ShowCalendarUnknownDay =>
+        HasSelectedCalendarDay &&
+        SelectedCalendarDayItems.Count == 0 &&
+        !ShowCalendarEmptyDay;
+
+    public bool ShowRecallCard => _calendar.ShouldShowRecallCard;
+    public WatchLog? RecallCardLog => _calendar.ActiveRecallEvaluation?.Candidate?.Record;
+    public string? RecallCardPosterUrl =>
+        RecallCardLog != null ? CalendarTimeZoneHelper.GetPreferredPosterUrl(RecallCardLog) : null;
+    public string RecallWindowLabel =>
+        _strings.FormatRecallWindow(_calendar.ActiveRecallEvaluation?.Candidate?.Window);
+    public bool HasRecallWindowLabel => !string.IsNullOrWhiteSpace(RecallWindowLabel);
+    public WatchLogDisplayItem? RecallCardDisplayItem =>
+        RecallCardLog != null ? ToDisplayItem(RecallCardLog) : null;
+    public string RecallCardAccessibilityName =>
+        RecallCardLog == null
+            ? _strings.RecallCardHeading
+            : $"{_strings.RecallCardHeading}, {RecallWindowLabel}, {RecallCardLog.Title.Title}".Trim().Trim(',');
+
+    public string DetailBackButtonText =>
+        _isDetailOpenedFromCalendar ? _strings.DetailBackToCalendar : _strings.DetailBackToTimeline;
+
+    public void SetTimelineViewMode(TimelineViewMode mode)
+    {
+        _calendar.SetViewMode(mode);
+        if (mode == TimelineViewMode.List)
+        {
+            RefreshTimelineItems();
+        }
+    }
+
+    public void ShiftCalendarMonth(int delta) => _calendar.ShiftMonth(delta);
+    public void GoToCalendarThisMonth() => _calendar.GoToThisMonth();
+    public void SelectCalendarDay(string? dayKey) => _calendar.SelectDay(dayKey);
+    public void CloseCalendarDayPanel() => _calendar.CloseDayPanel();
+    public Task RetryCalendarAsync() => _calendar.RefreshActiveCalendarAsync();
+    public void DismissRecallCard() => _calendar.DismissActiveRecallCard();
+
+    private void OnCalendarCoordinatorStateChanged()
+    {
+        _ = RunOnUiThreadAsync(RebuildCalendarDisplay);
+    }
+
+    private void OnCalendarScrollResetRequested()
+    {
+        _ = RunOnUiThreadAsync(() => CalendarScrollResetRequested?.Invoke());
+    }
+
+    private void OnCalendarLogsMerged()
+    {
+        _ = RunOnUiThreadAsync(RefreshTimelineItems);
+    }
+
+    private void RebuildCalendarDisplay()
+    {
+        BeforeCalendarDisplayRebuild?.Invoke();
+        var tz = _calendar.TimeZoneProvider();
+        var today = CalendarTimeZoneHelper.FormatLocalToday(tz, _calendar.UtcNowProvider());
+        var weeks = CalendarTimeZoneHelper.BuildCalendarWeeks(_calendar.ActiveMonth);
+
+        CalendarDayCells.Clear();
+        foreach (var week in weeks)
+        {
+            foreach (var dayKey in week)
+            {
+                if (dayKey == null)
+                {
+                    CalendarDayCells.Add(new CalendarDayCellItem(
+                        DayKey: string.Empty,
+                        DayNumberText: string.Empty,
+                        IsInCurrentMonth: false,
+                        IsToday: false,
+                        IsSelected: false,
+                        RecordCount: 0,
+                        HasRecords: false,
+                        HasExtraCount: false,
+                        ExtraCountText: string.Empty,
+                        CoverPosterUrl: null,
+                        HasCoverPoster: false,
+                        FallbackTitle: string.Empty,
+                        AccessibilityName: string.Empty,
+                        DayLogs: Array.Empty<WatchLog>()
+                    ));
+                    continue;
+                }
+
+                var dayLogs = _calendar.RecordsByDay.TryGetValue(dayKey, out var list)
+                    ? list
+                    : Array.Empty<WatchLog>();
+                var coverLog = CalendarTimeZoneHelper.SelectDayCover(dayLogs);
+                var posterUrl = coverLog != null ? CalendarTimeZoneHelper.GetPreferredPosterUrl(coverLog) : null;
+                var extraCount = dayLogs.Count > 1 ? dayLogs.Count - 1 : 0;
+                var dateLabel = CalendarTimeZoneHelper.FormatFullDayAccessibilityLabel(dayKey, _settings.Locale);
+                var dayNum = int.Parse(dayKey.Substring(8, 2), System.Globalization.CultureInfo.InvariantCulture).ToString();
+
+                CalendarDayCells.Add(new CalendarDayCellItem(
+                    DayKey: dayKey,
+                    DayNumberText: dayNum,
+                    IsInCurrentMonth: true,
+                    IsToday: string.Equals(dayKey, today, StringComparison.Ordinal),
+                    IsSelected: string.Equals(dayKey, _calendar.SelectedDay, StringComparison.Ordinal),
+                    RecordCount: dayLogs.Count,
+                    HasRecords: dayLogs.Count > 0,
+                    HasExtraCount: extraCount > 0,
+                    ExtraCountText: extraCount > 0 ? $"+{extraCount}" : string.Empty,
+                    CoverPosterUrl: posterUrl,
+                    HasCoverPoster: !string.IsNullOrWhiteSpace(posterUrl),
+                    FallbackTitle: coverLog?.Title?.Title ?? string.Empty,
+                    AccessibilityName: _strings.FormatCalendarDayCount(dateLabel, dayLogs.Count),
+                    DayLogs: dayLogs
+                ));
+            }
+        }
+
+        SelectedCalendarDayItems.Clear();
+        foreach (var log in _calendar.GetRecordsForSelectedDay())
+        {
+            SelectedCalendarDayItems.Add(ToDisplayItem(log));
+        }
+
+        OnPropertyChanged(nameof(IsTimelineListView));
+        OnPropertyChanged(nameof(IsTimelineCalendarView));
+        OnPropertyChanged(nameof(IsCalendarTwoPane));
+        OnPropertyChanged(nameof(CalendarIncludeWishlist));
+        OnPropertyChanged(nameof(CalendarActiveMonthLabel));
+        OnPropertyChanged(nameof(ShowCalendarLoadingBanner));
+        OnPropertyChanged(nameof(HasCalendarStatusBanner));
+        OnPropertyChanged(nameof(CalendarStatusBannerText));
+        OnPropertyChanged(nameof(ShowCalendarRetryButton));
+        OnPropertyChanged(nameof(HasCalendarLastCheckedText));
+        OnPropertyChanged(nameof(CalendarLastCheckedText));
+        OnPropertyChanged(nameof(ShowCalendarEmptyMonth));
+        OnPropertyChanged(nameof(HasSelectedCalendarDay));
+        OnPropertyChanged(nameof(SelectedCalendarDayLabel));
+        OnPropertyChanged(nameof(ShowCalendarSelectDayPrompt));
+        OnPropertyChanged(nameof(ShowCalendarEmptyDay));
+        OnPropertyChanged(nameof(ShowCalendarUnknownDay));
+        OnPropertyChanged(nameof(ShowRecallCard));
+        OnPropertyChanged(nameof(RecallCardLog));
+        OnPropertyChanged(nameof(RecallCardPosterUrl));
+        OnPropertyChanged(nameof(RecallWindowLabel));
+        OnPropertyChanged(nameof(HasRecallWindowLabel));
+        OnPropertyChanged(nameof(RecallCardDisplayItem));
+        OnPropertyChanged(nameof(RecallCardAccessibilityName));
+        CalendarDisplayRebuilt?.Invoke();
     }
 
     public bool IsTimelineFilterAll => _timelineContentFilter == ContentFilter.ALL;
@@ -2131,6 +2390,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         var allLogs = _repo.GetAllLogs();
+        _calendar.NotifyLocalRecordsChanged();
         _widgetPreviewSnapshot = OttlineWidgetSnapshotBuilder.BuildSnapshot(allLogs, _settings.Locale);
         var outboxCount = _repo.GetPendingOutboxCount();
         SyncStatusText = outboxCount > 0
@@ -2543,10 +2803,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(TimelineOccasionComboIndex));
         OnPropertyChanged(nameof(TimelineOriginComboIndex));
         RefreshTimelineItems();
+        _calendar.SetMediaFilter(ContentFilter.ALL);
+        RebuildVisibleRecommendations();
     }
 
     public void OpenTitleDetail(WatchLog log)
     {
+        _isDetailOpenedFromCalendar = false;
+        _isDetailOpenedFromRecallCard = false;
         _isDetailSpoilerRevealed = false;
         SelectedDetailLog = _repo.GetLogByTitleId(log.TitleId) ?? log;
         SelectedTitleHistory.Clear();
@@ -2554,7 +2818,47 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             SelectedTitleHistory.Add(h);
         }
+        OnPropertyChanged(nameof(DetailBackButtonText));
         IsTitleDetailOpen = true;
+        TitleDetailOpened?.Invoke();
+    }
+
+    public void OpenTitleDetailFromCalendar(WatchLog log, bool fromRecallCard = false)
+    {
+        if (fromRecallCard)
+        {
+            _calendar.RememberRecallDetailNavigation(log.Id);
+        }
+        _isDetailOpenedFromCalendar = true;
+        _isDetailOpenedFromRecallCard = fromRecallCard;
+        _isDetailSpoilerRevealed = false;
+        SelectedDetailLog = _repo.GetLogByTitleId(log.TitleId) ?? log;
+        SelectedTitleHistory.Clear();
+        foreach (var h in _repo.GetHistoryForTitle(log.TitleId))
+        {
+            SelectedTitleHistory.Add(h);
+        }
+        OnPropertyChanged(nameof(DetailBackButtonText));
+        IsTitleDetailOpen = true;
+        if (fromRecallCard)
+        {
+            _calendar.TrackRecallDetailOpened(SelectedDetailLog.Id);
+        }
+        TitleDetailOpened?.Invoke();
+    }
+
+    public void CloseTitleDetail()
+    {
+        var fromCal = _isDetailOpenedFromCalendar;
+        var fromRecall = _isDetailOpenedFromRecallCard;
+        IsTitleDetailOpen = false;
+        _isDetailOpenedFromCalendar = false;
+        _isDetailOpenedFromRecallCard = false;
+        OnPropertyChanged(nameof(DetailBackButtonText));
+        if (fromCal)
+        {
+            TitleDetailClosedFromCalendar?.Invoke(fromRecall);
+        }
     }
 
     public void ToggleDetailSpoiler()
@@ -2728,7 +3032,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (IsTitleDetailOpen && SelectedDetailLog?.TitleId == saved.TitleId)
         {
+            var fromCal = _isDetailOpenedFromCalendar;
+            var fromRecall = _isDetailOpenedFromRecallCard;
             OpenTitleDetail(saved);
+            _isDetailOpenedFromCalendar = fromCal;
+            _isDetailOpenedFromRecallCard = fromRecall;
+            OnPropertyChanged(nameof(DetailBackButtonText));
         }
 
         _ = SyncNowAsync(silent: true);
@@ -2984,6 +3293,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _repo.UpdateSettings(s => s with { Locale = locale });
         RefreshLocalState();
+        RebuildCalendarDisplay();
         _ = LoadTogetherAsync();
         ResetRecommendationsForScopeChange();
         if (_isRecommendationsOpen)
@@ -3339,6 +3649,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public void UpdateWindowWidth(double width)
     {
+        _calendar.UpdateViewportWidth(width);
         var autoLoad = _together.UpdateViewportWidth(width);
         if (autoLoad != null)
         {
@@ -3839,6 +4150,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         PairPreview = null;
         PairCodeInput = string.Empty;
         await SyncNowAsync(silent: true);
+        _calendar.HandleSessionChanged();
         RefreshTimelineItems();
         ShowToast(_strings.ToastDevicesConnectedAndMerged);
     }
@@ -3878,6 +4190,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     ReconnectErrorNotice = string.Empty;
                     IsReconnectModalOpen = false;
                     _hasAutoPromptedReconnectThisSession = false;
+                    _calendar.HandleSessionChanged();
                     RefreshLocalState();
                     RefreshTimelineItems();
                     ShowToast(_strings.ToastReconnectedTimeline);
@@ -3906,6 +4219,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void StartFreshFromReconnectPrompt()
     {
         _repo.StartFreshOnThisDevice();
+        _calendar.HandleSessionChanged();
         IsReconnectModalOpen = false;
         _hasAutoPromptedReconnectThisSession = false;
         ReconnectManualCodeInput = string.Empty;
@@ -3995,6 +4309,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void ResetLocalCacheOnly()
     {
         _repo.ResetLocalDeviceSession();
+        _calendar.HandleSessionChanged();
         IsReconnectModalOpen = false;
         _hasAutoPromptedReconnectThisSession = false;
         ReconnectManualCodeInput = string.Empty;
@@ -4062,6 +4377,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             FeedbackThreads.Clear();
             SelectedFeedbackThread = null;
             ResetRecommendationsForScopeChange();
+            _calendar.HandleSessionChanged();
             OnPropertyChanged(nameof(IsFeedbackThreadsEmpty));
 
             RefreshLocalState();
@@ -4270,12 +4586,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             KdcBadge: kdcBadge,
             HasNote: hasNote,
             IsSpoilerHidden: log.Spoiler,
-            IsBook: isBook
+            IsBook: isBook,
+            OpenRecordActionLabel: _strings.TimelineRowOpenAction.TrimEnd(' ', '→')
         );
     }
 
     public void Dispose()
     {
+        _calendar.StateChanged -= OnCalendarCoordinatorStateChanged;
+        _calendar.ScrollResetRequested -= OnCalendarScrollResetRequested;
+        _calendar.LogsMerged -= OnCalendarLogsMerged;
+        _calendar.Dispose();
         _together.StateChanged -= OnTogetherCoordinatorStateChanged;
         _together.Dispose();
         _searchDebounceCts?.Cancel();

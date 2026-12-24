@@ -291,7 +291,7 @@ function buildContextProperties(
   };
 }
 
-function ensureSessionId(): string {
+export function ensureSessionId(): string {
   if (typeof sessionStorage === "undefined") return `no-session-${safeUUID()}`;
   const existing = sessionStorage.getItem(ANALYTICS_SESSION_ID_KEY);
   if (existing) return existing;
@@ -301,6 +301,14 @@ function ensureSessionId(): string {
 }
 
 export type TicketViewerRole = "sender_self" | "recipient";
+export type CalendarEventName =
+  | "calendar_entry_impression"
+  | "calendar_open"
+  | "calendar_month_change"
+  | "calendar_day_select"
+  | "recall_eligibility"
+  | "recall_impression"
+  | "recall_detail_open";
 type TicketEvent = { titleType: TitleType; viewerRole: TicketViewerRole } & (
   | { name: "story_ticket_share_sheet_open" | "story_ticket_issue" | "story_ticket_share" | "story_ticket_copy" | "story_ticket_open" }
   | { name: "story_ticket_watch_click"; actionType: "direct_detail" | "platform_search" | "info_fallback" }
@@ -395,11 +403,13 @@ export async function trackEvent(
     | "windows_store_cta_dismiss"
     | "android_reminder_card_impression"
     | "android_reminder_card_open"
-    | "android_reminder_card_dismiss",
+    | "android_reminder_card_dismiss"
+    | CalendarEventName,
   properties?: Record<string, unknown>,
   options?: {
     eventId?: string;
     occurredAt?: string;
+    sessionId?: string;
     contextScope?: "session" | "page";
   },
 ) {
@@ -410,6 +420,7 @@ export async function trackEvent(
     const platform = runtimeContext.platform;
     const promptCopy = eventName === "ai_prompt_copy";
     const homeNavigation = eventName === "together_open" || eventName === "home_wishlist_click";
+    const calendar = eventName.startsWith("calendar_") || eventName.startsWith("recall_");
     const userId = promptCopy ? null : getUserId();
     const clientId = promptCopy ? null : ensureAnalyticsClientId();
 
@@ -421,16 +432,17 @@ export async function trackEvent(
         ...(clientId ? { "X-Client-Id": clientId } : {}),
       },
       cache: "no-store",
+      ...(calendar ? { keepalive: true } : {}),
       body: JSON.stringify({
         eventId: options?.eventId ?? safeUUID(),
         eventName,
         platform,
-        sessionId: ensureSessionId(),
+        sessionId: options?.sessionId ?? ensureSessionId(),
         clientVersion: "web",
         occurredAt: options?.occurredAt ?? new Date().toISOString(),
         properties: promptCopy
           ? { success: properties?.success === true, includeContext: properties?.includeContext === true }
-          : homeNavigation ? properties : {
+          : calendar ? properties ?? {} : homeNavigation ? properties : {
               ...buildContextProperties(runtimeContext, options?.contextScope),
               ...(properties ?? {}),
             },

@@ -25,10 +25,13 @@ const book = {
   type: "book", name: "A fixture book", year: 2025,
   posterUrl: "https://books.google.com/books/content?id=book-fixture&token=private-marker",
 };
-const newAccount = () => ({ userId: randomUUID(), deviceId: randomUUID(), pairingCode: connectionCode });
-const existing = newAccount();
+const newAccount = (pairingCode = randomUUID().slice(0, 8).toUpperCase()) => ({
+  userId: randomUUID(), deviceId: randomUUID(), pairingCode,
+});
+const existing = newAccount(connectionCode);
 const otherBrowser = newAccount();
 const owners = new Map([[existing.userId, existing], [otherBrowser.userId, otherBrowser]]);
+const devices = new Map([[existing.deviceId, existing], [otherBrowser.deviceId, otherBrowser]]);
 const records = new Map([[existing.userId, [{ title: book, status: "DONE", note: "Fixture note", place: "HOME", occasion: "ALONE" }]]]);
 const codes = new Map();
 const tokens = new Map();
@@ -37,13 +40,15 @@ const snapshots = [];
 let loseFirstReply = true;
 let decisionCount = 0;
 let rpcId = 0;
+let guestRegistrations = 0;
+let pairRequests = 0;
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, backend);
   const chatGpt = url.pathname.startsWith("/oauth/chatgpt/");
   const approvalPath = chatGpt ? "/oauth/chatgpt/authorize" : "/oauth/ai/authorize";
-  const identity = owners.get(request.headers["x-user-id"]);
-  const active = identity?.deviceId === request.headers["x-device-id"] ? identity : undefined;
+  const identity = devices.get(request.headers["x-device-id"]);
+  const active = identity?.userId === request.headers["x-user-id"] ? identity : undefined;
   const json = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   async function body() {
     const chunks = [];
@@ -83,6 +88,7 @@ const server = createServer(async (request, response) => {
     if (saved) return json(200, saved.identity);
     const account = newAccount();
     owners.set(account.userId, account);
+    devices.set(account.deviceId, account);
     onboarded.set(key, { identity: account, request: JSON.stringify(input) });
     snapshots.push(input);
     if (input.mode === "local_sync") records.set(account.userId, input.snapshot.logs.map((log) => ({ id: log.id, status: log.payload.status, titleId: log.payload.titleId })));
@@ -141,7 +147,26 @@ const server = createServer(async (request, response) => {
       emptyReason: matches.length ? null : queries.some((key) => params.has(key)) ? "no_matches" : "empty_timeline",
     });
   }
-  if (url.pathname === "/api/auth/devices") return active ? json(200, [{ id: active.deviceId }]) : json(401, {});
+  if (url.pathname === "/api/auth/register") {
+    guestRegistrations++;
+    return json(503, {});
+  }
+  if (url.pathname === "/api/auth/pair") {
+    const input = JSON.parse(await body());
+    pairRequests++;
+    assert.deepEqual(Object.keys(input), ["code"]);
+    const owner = [...owners.values()].find((value) => value.pairingCode === input.code);
+    if (!owner) return json(400, {});
+    const linked = { ...owner, deviceId: randomUUID() };
+    devices.set(linked.deviceId, linked);
+    return json(200, linked);
+  }
+  if (url.pathname === "/api/auth/devices") return active
+    ? json(200, [...devices.values()].filter((device) => device.userId === active.userId).map((device) => ({ id: device.deviceId })))
+    : json(401, {});
+  if (url.pathname === "/api/logs/page") return active
+    ? json(200, { items: records.get(active.userId) ?? [], nextCursor: null })
+    : json(401, {});
   if (url.pathname === "/api/titles/search") return json(200, [title]);
   if (url.pathname === "/api/sync/push") {
     const input = JSON.parse(await body());
@@ -279,6 +304,70 @@ function renderWidgetResult(page, result) {
   }, "*"), result);
 }
 
+const beginLabel = (lang) => lang === "ko" ? "새 타임라인 만들기" : "Create a new timeline";
+const finishLabel = (lang) => lang === "ko" ? /^연결 마치고/ : /^Finish connecting/;
+const chooseLabel = (lang) => lang === "ko" ? "작품 골라 첫 기록 남기기" : "Choose a title to record";
+
+async function assertRecoveryStep(page, lang) {
+  const code = page.locator(".approval-recovery-code");
+  await code.waitFor();
+  const stored = await page.evaluate(() => localStorage.getItem("watchlog.pairingCode"));
+  assert.match(stored, /^[A-Z0-9]{8}$/);
+  assert.equal(await code.textContent(), stored);
+  assert.equal(await page.evaluate(() => localStorage.getItem("watchlog.aiConfirmedBrowser.v1")), null);
+  assert.equal(page.url().includes(stored), false);
+  await page.getByRole("button", { name: finishLabel(lang) }).waitFor();
+  return stored;
+}
+
+async function assertDifferentBrowser(browser, lang, returnUrl, code) {
+  const ko = lang === "ko";
+  const context = await browserProfile(browser, lang);
+  try {
+    const page = await context.newPage();
+    const registerBefore = guestRegistrations;
+    const pairBefore = pairRequests;
+    await page.goto(returnUrl);
+    const source = page.getByRole("checkbox", { name: ko
+      ? "원래 AI를 승인할 때 확인한 코드예요."
+      : "This is the code from my original AI approval." });
+    const label = ko ? "기록 연결 코드" : "Record connection code";
+    await source.waitFor();
+    assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: chooseLabel(lang) }).count(), 0);
+    await source.check();
+    await page.getByLabel(label, { exact: true }).fill(code);
+    await page.getByRole("button", { name: ko ? "취소" : "Cancel", exact: true }).click();
+    assert.equal(pairRequests, pairBefore);
+    await source.check();
+    await page.getByLabel(label, { exact: true }).fill(code.toLowerCase());
+    await page.getByRole("button", { name: ko ? "코드로 타임라인 연결하기" : "Connect timeline with code" }).click();
+    const linked = page.getByText(ko ? /입력한 코드의 타임라인/ : /timeline for that code/);
+    await linked.waitFor({ timeout: 7000 }).catch(async () => {
+      const problem = await page.getByRole("alert").allTextContents();
+      assert.fail(`Code connection did not finish (requests: ${pairRequests - pairBefore}). ${problem.join(" ")}`);
+    });
+    const paired = await page.evaluate(() => ({
+      aiApproval: localStorage.getItem("watchlog.aiConfirmedBrowser.v1"),
+      pairing: localStorage.getItem("watchlog.pairingCode"),
+    }));
+    assert.equal(paired.aiApproval, null);
+    assert.equal(paired.pairing, code);
+    assert.equal(pairRequests, pairBefore + 1);
+    await page.getByRole("button", { name: chooseLabel(lang) }).click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForURL((url) => url.pathname.endsWith("/ai/first-record"));
+    await linked.waitFor({ timeout: 6500 }).catch(async () => {
+      const status = await page.getByRole("status").allTextContents();
+      assert.fail(`Code connection was not shown again after closing the draft. ${status.join(" ")}`);
+    });
+    assert.equal(guestRegistrations, registerBefore);
+  } finally {
+    await context.close();
+  }
+}
+
 async function driveFirstRecord(browser, lang) {
   const context = await browserProfile(browser, lang);
   const page = await context.newPage();
@@ -287,15 +376,24 @@ async function driveFirstRecord(browser, lang) {
     assert.equal(await page.locator("html").getAttribute("lang"), lang);
     const consent = page.getByRole("checkbox");
     assert.equal(await consent.isChecked(), false);
-    const begin = page.getByRole("button", { name: lang === "ko" ? "새 타임라인 만들고 바로 연결하기" : "Start a new timeline and connect" });
+    const begin = page.getByRole("button", { name: beginLabel(lang) });
+    const beforeDecision = decisionCount;
     await begin.press("Enter");
     if (lang === "ko") {
       await page.getByText(/같은 선택으로 다시 시도/).waitFor();
       const initial = onboarded.size;
       await begin.press("Enter");
-      await page.waitForURL(`${callback}**`);
+      await assertRecoveryStep(page, lang);
       assert.equal(onboarded.size, initial, "retry reuses the same onboarding session");
     }
+    const pairingCode = await assertRecoveryStep(page, lang);
+    assert.equal(decisionCount, beforeDecision);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: lang === "ko" ? "복구 카드 저장" : "Save recovery card" }).click();
+    assert.equal((await download).suggestedFilename(), "ottline-recovery-card.png");
+    await page.reload();
+    assert.equal(await assertRecoveryStep(page, lang), pairingCode);
+    await page.getByRole("button", { name: finishLabel(lang) }).press("Enter");
     const token = await exchange(page);
     const empty = await readTimeline(token, lang, { sort: "history" });
     const filtered = await readTimeline(token, lang, { type: "book" });
@@ -323,8 +421,9 @@ async function driveFirstRecord(browser, lang) {
         assert.equal(await body.getAttribute("data-widget-opened"), returnUrl);
       }
     }
+    await assertDifferentBrowser(browser, lang, returnUrl, pairingCode);
     await page.goto(returnUrl);
-    const choose = page.getByRole("button", { name: lang === "ko" ? "작품 골라 기록하기" : "Choose a title to log" });
+    const choose = page.getByRole("button", { name: chooseLabel(lang) });
     await choose.press("Enter");
     await page.getByTestId("title-search").fill(title.name);
     await page.getByTestId("title-search-result").first().click();
@@ -348,6 +447,60 @@ async function storeBrowserSession(page, identity) {
   }, identity);
 }
 
+async function driveGuestGuide(browser) {
+  const context = await browserProfile(browser, "en");
+  const page = await context.newPage();
+  try {
+    const firstRecordUrl = origin + "/en/ai/first-record";
+    await page.goto(firstRecordUrl);
+    await page.getByText("I don’t have the original code or I’m not sure", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: chooseLabel("en") }).count(), 0);
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("watchlog");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction("outbox", "readwrite");
+        transaction.objectStore("outbox").put({
+          id: "unsent-guest", type: "create_log", localLogId: "unsent",
+          createdAt: new Date().toISOString(), attempts: 0, payload: {},
+        });
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+      });
+      db.close();
+      window.dispatchEvent(new Event("online"));
+    });
+    await page.reload();
+    await page.getByText(/records waiting to sync/).waitFor();
+    await page.getByRole("link", { name: "View AI connection guide" }).click();
+    await page.waitForURL(origin + "/en/ai/connect?ai_reconnect=1");
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("online"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const count = await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("watchlog");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return new Promise((resolve, reject) => {
+        const request = db.transaction("outbox").objectStore("outbox").count();
+        request.onsuccess = () => { db.close(); resolve(request.result); };
+        request.onerror = () => { db.close(); reject(request.error); };
+      });
+    });
+    assert.equal(count, 1);
+    assert.equal(guestRegistrations, 0);
+    console.log("PASS first-record and guide keep the guest queue without auto-registration");
+  } finally {
+    await context.close();
+  }
+}
+
 async function driveExistingOptions(browser) {
   const context = await browserProfile(browser, "en");
   const page = await context.newPage();
@@ -356,8 +509,8 @@ async function driveExistingOptions(browser) {
     await storeBrowserSession(page, otherBrowser);
     const before = onboarded.size;
     await page.goto(authorizeUrl("en", "current-browser"));
-    await page.getByText("Your connected timeline has 0 records.", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Connect my timeline from this browser" }).click();
+    await page.getByText("Your record connection code", { exact: true }).waitFor();
+    await page.getByRole("button", { name: finishLabel("en") }).click();
     const activeToken = await exchange(page, "current-browser");
     assert.equal(tokens.get(activeToken).userId, otherBrowser.userId);
     assert.equal(onboarded.size, before);
@@ -462,16 +615,20 @@ async function driveChatGpt(browser, lang) {
     await consent.waitFor();
     assert.equal(await consent.isChecked(), false);
     assert.equal(await reviewer.evaluate((section) => section.open), false);
-    const begin = page.getByRole("button", { name: ko ? "새 타임라인 만들고 바로 연결하기" : "Start a new timeline and connect" });
+    const begin = page.getByRole("button", { name: beginLabel(lang) });
     await begin.waitFor();
     const original = onboarded.size;
-    const fresh = await approve(begin, "chatgpt-start");
+    const beforeDecision = decisionCount;
+    await begin.press("Enter");
+    await assertRecoveryStep(page, lang);
+    assert.equal(decisionCount, beforeDecision);
+    const fresh = await approve(page.getByRole("button", { name: finishLabel(lang) }), "chatgpt-start");
     assert.equal(fresh.context, false);
     assert.equal(records.get(fresh.userId), undefined);
     assert.equal(onboarded.size, original + 1);
 
     await open("chatgpt-browser");
-    const current = page.getByRole("button", { name: ko ? "이 브라우저의 내 타임라인 바로 연결하기" : "Connect my timeline from this browser" });
+    const current = page.getByRole("button", { name: finishLabel(lang) });
     await consent.check();
     assert.deepEqual(await approve(current, "chatgpt-browser"), { userId: fresh.userId, context: true });
     assert.equal(onboarded.size, original + 1);
@@ -546,10 +703,12 @@ try {
   await checkApprovalLanguage();
   browser = await chromium.launch();
   for (const lang of ["ko", "en"]) await driveFirstRecord(browser, lang);
+  await driveGuestGuide(browser);
   await driveExistingOptions(browser);
   await driveLocalSync(browser);
   for (const lang of ["ko", "en"]) await driveChatGpt(browser, lang);
   assert.ok(decisionCount >= 6);
+  assert.equal(guestRegistrations, 0);
 } finally {
   await browser?.close();
   if (web.exitCode === null) {

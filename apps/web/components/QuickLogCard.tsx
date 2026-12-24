@@ -20,6 +20,9 @@ import SavedDiscussionLink from "@/components/SavedDiscussionLink";
 import SavedNativeStoreCta from "@/components/SavedNativeStoreCta";
 import TitleSearchBox from "@/components/TitleSearchBox";
 import { Link as IntlLink } from "@/i18n/routing";
+import { confirmFirstRecordComposer } from "@/lib/ai/firstRecordBrowser";
+import { firstRecordCopy } from "@/lib/ai/firstRecordCopy";
+import { currentAiFirstRecordScope, isIntendedFirstRecordDevice } from "@/lib/ai/firstRecordScope";
 import { trackEvent, trackStoryTicketEvent, type TicketViewerRole } from "@/lib/analytics";
 import { api, apiWithAuth } from "@/lib/api";
 import { isKdcBookshelfLocale, type KdcMajor } from "@/lib/bookshelf";
@@ -29,7 +32,9 @@ import {
   countLogsLocal,
   enqueueCreateLog,
   findTitleByProvider,
+  getDeviceId,
   getUserId,
+  isDeviceDisconnectPending,
   listLogsByTitleLocal,
   listOutbox,
   resolveLogLocal,
@@ -99,6 +104,7 @@ async function continueSeries(
   draft: WatchLog,
   changed: boolean,
   now: string,
+  assertFirstRecordDevice?: () => void,
 ) {
   const season = changed || previous.seasonNumber == null ? draft : previous;
   const fields = {
@@ -134,6 +140,8 @@ async function continueSeries(
       origin: previous.origin,
       ...fields,
     },
+    undefined,
+    assertFirstRecordDevice,
   );
 }
 
@@ -196,9 +204,7 @@ function titleTypeLabel(type: Title["type"], t: QuickLogTranslator) {
       : t("typeBook");
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
+class FirstRecordDeviceChanged extends Error {}
 
 function bookMeta(
   item: Pick<TitleSearchItem, "author" | "publisher" | "year">,
@@ -669,9 +675,9 @@ export default function QuickLogCard({
         if (!cancelled) {
           setSeasons(res);
         }
-      } catch (e: unknown) {
+      } catch {
         if (!cancelled) {
-          setSeasonError(errorMessage(e, "Failed to load seasons"));
+          setSeasonError(tQuick("errorSeasons"));
         }
       } finally {
         if (!cancelled) setSeasonLoading(false);
@@ -688,7 +694,7 @@ export default function QuickLogCard({
     return () => {
       cancelled = true;
     };
-  }, [selectedProvider, selectedProviderId, selectedType]);
+  }, [selectedProvider, selectedProviderId, selectedType, tQuick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -819,6 +825,7 @@ export default function QuickLogCard({
 
   async function handleInitialSave(clickedStatus: Status) {
     if (!selected || saving || initialSaveInFlight.current || !watchedDate) return;
+    const guided = currentAiFirstRecordScope() === "composer";
     initialSaveInFlight.current = true;
     setSaveError(null);
     setSaving(true);
@@ -926,9 +933,20 @@ export default function QuickLogCard({
           },
         },
       };
+      let assertFirstRecordDevice: (() => void) | undefined;
+      if (guided) {
+        const identity = await confirmFirstRecordComposer().catch(() => undefined);
+        if (!identity) throw new FirstRecordDeviceChanged();
+        assertFirstRecordDevice = () => {
+          if (currentAiFirstRecordScope() !== "composer" || isDeviceDisconnectPending() ||
+            getUserId() !== identity.userId || getDeviceId() !== identity.deviceId ||
+            !isIntendedFirstRecordDevice(identity)) throw new FirstRecordDeviceChanged();
+        };
+        assertFirstRecordDevice();
+      }
       const localLog = previous
-        ? await continueSeries(previous, draft, seasonChanged, now)
-        : await enqueueCreateLog(draft, createPayload);
+        ? await continueSeries(previous, draft, seasonChanged, now, assertFirstRecordDevice)
+        : await enqueueCreateLog(draft, createPayload, assertFirstRecordDevice);
       setLocalTitleId(newLocalTitleId);
       setLocalLogId(newLocalLogId);
       setStatus(clickedStatus);
@@ -1022,13 +1040,9 @@ export default function QuickLogCard({
       window.setTimeout(() => setBanner(null), 3000);
     } catch (error) {
       setSaveError(
-        errorMessage(
-          error,
-          copy(
-            "기록을 보관하지 못했어요. 다시 시도해 주세요.",
-            "Your record could not be kept. Please try again.",
-          ),
-        ),
+        error instanceof FirstRecordDeviceChanged
+          ? firstRecordCopy[locale === "ko" ? "ko" : "en"].composerChanged
+          : tQuick("errorSave"),
       );
     } finally {
       initialSaveInFlight.current = false;
@@ -1146,16 +1160,8 @@ export default function QuickLogCard({
         }
         setShareCard(false);
       }
-    } catch (error) {
-      setSaveError(
-        errorMessage(
-          error,
-          copy(
-            "기록을 보관하지 못했어요. 다시 시도해 주세요.",
-            "Your record could not be kept. Please try again.",
-          ),
-        ),
-      );
+    } catch {
+      setSaveError(tQuick("errorSave"));
     } finally {
       setSaving(false);
     }

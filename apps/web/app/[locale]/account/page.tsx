@@ -10,7 +10,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "@/components/AccountSpace.module.css";
 import AiTimelineCopySection from "@/components/AiTimelineCopySection";
 import ProfileAvatar from "@/components/ProfileAvatar";
@@ -18,23 +18,32 @@ import ProfileEditor from "@/components/ProfileEditor";
 import QuickLogAction from "@/components/QuickLogAction";
 import TicketManagement from "@/components/story-ticket/TicketManagement";
 import { Link as IntlLink } from "@/i18n/routing";
+import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackEvent } from "@/lib/analytics";
 import { isGooglePlayTwaContext } from "@/lib/androidAppContext";
-import { api } from "@/lib/api";
-import { pairWithCode } from "@/lib/auth";
+import { api, apiForDevice } from "@/lib/api";
+import { pairWithCode, RecoveryAccountMismatch } from "@/lib/auth";
 import { downloadTimelineCsv } from "@/lib/export";
+import { LocalDataUnavailable, waitForLocalData } from "@/lib/localDataDeadline";
 import {
+  disconnectLocalDevice,
   getDeviceId,
+  getDeviceIdentity,
   getPairingCode,
   getUserId,
+  isCurrentDevice,
+  isDeviceDisconnectPending,
+  isLocalRecordCacheProtected,
   listAllLogsLocal,
   resetLocalState,
+  resumeLocalDeviceDisconnect,
+  subscribeToDeviceChanges,
 } from "@/lib/localStore";
 import { isPersonaKey } from "@/lib/profile";
 import { createPairingRecoveryCardBlob } from "@/lib/recoveryCard";
 import { downloadBlob } from "@/lib/share";
 import { storyTicketCopy } from "@/lib/story-ticket/copy";
-import { getSyncState, syncOutbox } from "@/lib/sync";
+import { getSyncState, syncOutbox, syncReconnectedAccount } from "@/lib/sync";
 import type { WatchLog } from "@/lib/types";
 import { useUserProfile } from "@/lib/useUserProfile";
 
@@ -45,10 +54,6 @@ type DeviceSummary = {
   createdAt: string;
   lastSeenAt: string;
 };
-
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 export default function AccountPage() {
   const tProfile = useTranslations("Profile");
@@ -74,6 +79,8 @@ export default function AccountPage() {
   const [devicesError, setDevicesError] = useState(false);
   const [logs, setLogs] = useState<WatchLog[]>([]);
   const [localRecords, setLocalRecords] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [recovery, setRecovery] = useState<"checking" | "retry" | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [exportRange, setExportRange] = useState<"ALL" | "video" | "book">(
     "ALL",
   );
@@ -87,60 +94,92 @@ export default function AccountPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const { profile } = useUserProfile();
+  const deviceReadVersion = useRef(0);
 
   const loadDevices = useCallback(async () => {
-    if (!getUserId()) {
+    const version = ++deviceReadVersion.current;
+    const device = getDeviceIdentity();
+    if (!device || isDeviceDisconnectPending()) {
       setDevices(null);
       setDevicesError(false);
+      setDevicesLoading(false);
       return;
     }
     setDevicesLoading(true);
     setDevicesError(false);
     try {
-      setDevices(await api<DeviceSummary[]>("/auth/devices"));
+      const devices = await apiForDevice<DeviceSummary[]>(
+        "/auth/devices",
+        device,
+      );
+      if (version === deviceReadVersion.current && isCurrentDevice(device))
+        setDevices(devices);
     } catch {
+      if (version !== deviceReadVersion.current) return;
       setDevices(null);
       setDevicesError(true);
     } finally {
-      setDevicesLoading(false);
+      if (version === deviceReadVersion.current) setDevicesLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let readVersion = 0;
     function refreshAccount() {
-      setUserId(getUserId());
-      setDeviceId(getDeviceId());
-      setPairingCode(getPairingCode());
+      const disconnecting = isLocalRecordCacheProtected();
+      setUserId(disconnecting ? null : getUserId());
+      setDeviceId(disconnecting ? null : getDeviceId());
+      setPairingCode(disconnecting ? null : getPairingCode());
       setShowAndroidAppSection(isGooglePlayTwaContext());
       setInitializing(false);
       void loadDevices();
       const version = ++readVersion;
-      void listAllLogsLocal().then((records) => {
-        if (version !== readVersion) return;
-        setLogs(records);
-        setLocalRecords("ready");
-      }, () => {
-        if (version !== readVersion) return;
-        setLocalRecords("unavailable");
-      });
+      if (disconnecting) {
+        setLogs([]);
+        setLocalRecords("loading");
+        setRecovery("checking");
+        void resumeLocalDeviceDisconnect().then(
+          () => {
+            if (version !== readVersion) return;
+            if (isLocalRecordCacheProtected()) setRecovery("retry");
+            else refreshAccount();
+          },
+          () => {
+            if (version === readVersion) setRecovery("retry");
+          },
+        );
+        return;
+      }
+      setRecovery(null);
+      void waitForLocalData(listAllLogsLocal()).then(
+        (records) => {
+          if (version !== readVersion) return;
+          setLogs(records);
+          setLocalRecords("ready");
+        },
+        () => {
+          if (version !== readVersion) return;
+          setLocalRecords("unavailable");
+        },
+      );
     }
     refreshAccount();
-    for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
-      window.addEventListener(event, refreshAccount);
+    const unsubscribe = subscribeToDeviceChanges(refreshAccount);
+    window.addEventListener("sync:updated", refreshAccount);
     return () => {
       readVersion++;
-      for (const event of ["auth:changed", "auth:revoked", "sync:updated"])
-        window.removeEventListener(event, refreshAccount);
+      deviceReadVersion.current++;
+      unsubscribe();
+      window.removeEventListener("sync:updated", refreshAccount);
     };
-  }, [loadDevices]);
+  }, [loadDevices, readAttempt]);
 
   async function handlePair() {
-    if (!input.trim() || loading) return;
+    if (!input.trim() || loading || recovery || localRecords !== "ready") return;
     setLoading(true);
     setStatus(null);
     try {
-      await pairWithCode(input.trim());
+      const connected = await pairWithCode(input.trim());
       setUserId(getUserId());
       setDeviceId(getDeviceId());
       setPairingCode(getPairingCode());
@@ -148,7 +187,9 @@ export default function AccountPage() {
       let synced = false;
       try {
         // The connection is ready when the linked timeline is cached, too.
-        await syncOutbox();
+        await waitForLocalData(currentAiFirstRecordScope() === "account"
+          ? syncReconnectedAccount(connected)
+          : syncOutbox());
         synced = getSyncState().status === "idle";
       } catch {
         // Pairing succeeded; a failed pull must not undo the new connection.
@@ -156,10 +197,12 @@ export default function AccountPage() {
       setStatus(
         tAccount(synced ? "statusConnected" : "statusConnectedSyncPending"),
       );
-      setLogs(await listAllLogsLocal());
+      setLogs(await waitForLocalData(listAllLogsLocal()));
       await loadDevices();
     } catch (error) {
-      setStatus(getErrorMessage(error, tAccount("statusConnectFailed")));
+      if (error instanceof LocalDataUnavailable) setStatus(tAccount("deviceRecoveryRetry"));
+      else if (error instanceof RecoveryAccountMismatch) setStatus(tAccount("deviceRecoveryWrongTimeline"));
+      else setStatus(tAccount("statusConnectFailed"));
     } finally {
       setLoading(false);
     }
@@ -167,6 +210,8 @@ export default function AccountPage() {
 
   async function revokeDevice(id: string) {
     if (loading) return;
+    const device = getDeviceIdentity();
+    if (!device) return;
     if (
       !confirm(
         copy(
@@ -178,17 +223,13 @@ export default function AccountPage() {
       return;
     setLoading(true);
     try {
-      await api(`/auth/devices/${id}`, { method: "DELETE" });
-      if (id === getDeviceId()) {
-        await resetLocalState();
-        setStatus(tAccount("statusResetAll"));
-        window.location.reload();
-      } else {
-        setStatus(tAccount("statusUnlinked"));
-        await loadDevices();
-      }
+      await apiForDevice(`/auth/devices/${id}`, device, { method: "DELETE" });
+      if (id === device.deviceId) await disconnectLocalDevice(device);
+      else await loadDevices();
+      setStatus(tAccount("statusUnlinked"));
     } catch (error) {
-      setStatus(getErrorMessage(error, tAccount("statusUnlinkFailed")));
+      if (!(error instanceof LocalDataUnavailable))
+        setStatus(tAccount("statusUnlinkFailed"));
     } finally {
       setLoading(false);
     }
@@ -196,6 +237,8 @@ export default function AccountPage() {
 
   async function revokeAll() {
     if (loading) return;
+    const device = getDeviceIdentity();
+    if (!device) return;
     if (
       !confirm(
         copy(
@@ -207,12 +250,12 @@ export default function AccountPage() {
       return;
     setLoading(true);
     try {
-      await api("/auth/devices/all", { method: "DELETE" });
-      await resetLocalState();
+      await apiForDevice("/auth/devices/all", device, { method: "DELETE" });
+      await disconnectLocalDevice(device);
       setStatus(tAccount("statusResetAll"));
-      window.location.reload();
     } catch (error) {
-      setStatus(getErrorMessage(error, tAccount("statusResetFailed")));
+      if (!(error instanceof LocalDataUnavailable))
+        setStatus(tAccount("statusResetFailed"));
     } finally {
       setLoading(false);
     }
@@ -235,8 +278,8 @@ export default function AccountPage() {
       await resetLocalState();
       setStatus(tAccount("statusAccountDeleted"));
       window.location.reload();
-    } catch (error) {
-      setStatus(getErrorMessage(error, tAccount("statusAccountDeleteFailed")));
+    } catch {
+      setStatus(tAccount("statusAccountDeleteFailed"));
     } finally {
       setLoading(false);
     }
@@ -247,7 +290,7 @@ export default function AccountPage() {
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
-    return `watchlog-export-${y}${m}${d}.csv`;
+    return `ottline-export-${y}${m}${d}.csv`;
   }
 
   function recoveryCardFileName() {
@@ -255,7 +298,7 @@ export default function AccountPage() {
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
-    return `ottline-code-card-${y}${m}${d}.png`;
+    return `ottline-recovery-card-${y}${m}${d}.png`;
   }
 
   async function saveRecoveryCard() {
@@ -276,10 +319,8 @@ export default function AccountPage() {
       });
       await downloadBlob(blob, recoveryCardFileName());
       setRecoveryCardStatus(tAccount("statusRecoveryCardSaved"));
-    } catch (error) {
-      setRecoveryCardStatus(
-        getErrorMessage(error, tAccount("statusRecoveryCardFailed")),
-      );
+    } catch {
+      setRecoveryCardStatus(tAccount("statusRecoveryCardFailed"));
     } finally {
       setRecoveryCardSaving(false);
     }
@@ -308,8 +349,8 @@ export default function AccountPage() {
         tQuick,
       );
       setExportStatus(tAccount("statusExportSuccess"));
-    } catch (error) {
-      setExportStatus(getErrorMessage(error, tAccount("statusExportFailed")));
+    } catch {
+      setExportStatus(tAccount("statusExportFailed"));
     } finally {
       setExporting(false);
     }
@@ -339,17 +380,16 @@ export default function AccountPage() {
     } catch {
       setRecoveryCardStatus(
         copy(
-          "복사하지 못했어요. 코드를 직접 선택하거나 보관 카드로 저장해 주세요.",
+          "복사하지 못했어요. 코드를 직접 선택하거나 복구 카드로 저장해 주세요.",
           "Could not copy. Select the code or save a recovery card.",
         ),
       );
     }
   }
 
-  return (
-    <div className={styles.page}>
+  const heading = (
       <header className={styles.heading}>
-        <p className={styles.eyebrow}>{copy("나의 공간", "MY SPACE")}</p>
+        <p className={styles.eyebrow}>{copy("내 공간", "MY SPACE")}</p>
         <h1>{copy("어디서든, 나의 기록", "Your records, wherever you are")}</h1>
         <p>
           {copy(
@@ -358,15 +398,50 @@ export default function AccountPage() {
           )}
         </p>
       </header>
+  );
+
+  const retryStorage = () => {
+    setStatus(null);
+    setReadAttempt((attempt) => attempt + 1);
+  };
+  const retryStorageButton = (
+    <button type="button" className={styles.button} onClick={retryStorage}>
+      {tAccount("deviceRecoveryRetryAction")}
+    </button>
+  );
+
+  if (recovery) {
+    return (
+      <div className={styles.page}>
+        {heading}
+        <section className={styles.panel}>
+          <p role="status">
+            {tAccount(recovery === "checking" ? "deviceRecoveryChecking" : "deviceRecoveryRetry")}
+          </p>
+          {recovery === "retry" && retryStorageButton}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.page}>
+      {heading}
+      {localRecords === "unavailable" && (
+        <section className={styles.panel}>
+          <p role="status">{tAccount("deviceRecoveryRetry")}</p>
+          {retryStorageButton}
+        </section>
+      )}
       <section
         className={styles.panel}
-        aria-label={copy("나의 프로필", "My profile")}
+        aria-label={copy("내 프로필", "My profile")}
       >
         <div className={styles.profile}>
           <ProfileAvatar personaKey={profile?.personaKey} size={80} />
           <div className={styles.profileCopy}>
             <p className={styles.eyebrow}>
-              {copy("나의 프로필", "My profile")}
+              {copy("내 프로필", "My profile")}
             </p>
             <h2>
               {profile?.nickname ||
@@ -536,7 +611,7 @@ export default function AccountPage() {
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || localRecords !== "ready" || !input.trim()}
               className={styles.primary}
             >
               {loading ? tAccount("connecting") : tAccount("connectAction")}
@@ -549,7 +624,7 @@ export default function AccountPage() {
             </summary>
             <p>
               {copy(
-                "기록이 남아 있는 다른 기기의 내 공간이나, 개인적으로 보관한 보관 카드에서 코드를 찾아보세요.",
+                "기록이 남아 있는 다른 기기의 내 공간이나, 개인적으로 저장해 둔 복구 카드에서 코드를 찾아보세요.",
                 "Look in My space on a device that still has your records, or in a recovery card you saved privately.",
               )}
             </p>
@@ -736,9 +811,17 @@ export default function AccountPage() {
         <section className={styles.panel}>
           <h2>{ticketCopy.managed}</h2>
           <p>{ticketCopy.manageDescription}</p>
-          <button type="button" className={styles.button} aria-expanded={ticketsOpen}
-            onClick={() => setTicketsOpen((open) => !open)}>{ticketCopy.manage}</button>
-          {ticketsOpen ? <TicketManagement key={deviceId} locale={ticketLocale} /> : null}
+          <button
+            type="button"
+            className={styles.button}
+            aria-expanded={ticketsOpen}
+            onClick={() => setTicketsOpen((open) => !open)}
+          >
+            {ticketCopy.manage}
+          </button>
+          {ticketsOpen ? (
+            <TicketManagement key={deviceId} locale={ticketLocale} />
+          ) : null}
         </section>
       ) : null}
       <div className={styles.lowerGrid}>

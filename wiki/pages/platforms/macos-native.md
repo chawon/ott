@@ -1,6 +1,6 @@
 # macOS 네이티브 v2
 
-2026년 12월 15일 한국·미국 Mac App Store에서 **`2.0.4`** 공개를 확인했다. macOS 14 이상에서 설치할 수 있다. 빌드 31의 복구, 느낌 지우기·CSV, 한·영 문구와 Spotlight 검색은 Mac TestFlight에서 확인했다. [스토어 확인 기록](../../log.md#2026-12-15-apple-204-공개-확인) · [플랫폼 현황](../../../docs/platforms.md)
+2026년 12월 24일 한국·미국 Mac App Store에서 [**`2.0.5`**](https://github.com/chawon/ott/issues/346#issuecomment-8018187526) 공개를 확인했다. [월간 달력과 회상 카드](../../../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-24일-mac과-windows-공개-확인)를 추가했다. 빌드 32의 TestFlight 검증을 마쳤고 정식판 업데이트 확인이 남았다. macOS 14 이상에서 설치할 수 있다. 빌드 31의 복구, 느낌 지우기·CSV, 한·영 문구와 Spotlight 검색은 Mac TestFlight에서 확인했다. [2.0.4 확인 기록](../../log.md#2026-12-15-apple-204-공개-확인) · [플랫폼 현황](../../../docs/platforms.md)
 
 [apps/macos-native](../../../apps/macos-native/)에서 1280px 데스크톱 레이아웃(홈·타임라인·2단 함께·2컬럼 작품 상세·내 서가·웹 기준 가이드/소개/FAQ/개인정보/문의함)·인트로 스플래시·상단 메뉴 막대 빠른 기록·Spotlight 검색·온디바이스 즉시 공유 카드를 구현하고, iOS v2와 함께 [apps/apple-core](../../../apps/apple-core/)의 SQLite 저장·Outbox 동기화·2단계 포스터 캐시·미래의 타임라인 복구(`#142`)를 사용한다.
 

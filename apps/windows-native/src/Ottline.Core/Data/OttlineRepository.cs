@@ -51,12 +51,20 @@ public sealed class OttlineRepository : IDisposable
 
     public LocalSettings GetSettings() => _db.LoadSettings();
 
+    private long _sessionGeneration;
+    public long SessionGeneration => Interlocked.Read(ref _sessionGeneration);
+
     public LocalSettings UpdateSettings(Func<LocalSettings, LocalSettings> mutator)
     {
         lock (_settingsLock)
         {
             var current = _db.LoadSettings();
             var updated = mutator(current);
+            if (!string.Equals(current.UserId, updated.UserId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(current.DeviceId, updated.DeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref _sessionGeneration);
+            }
             _db.SaveSettings(updated);
             RefreshApiConfiguration(updated);
             return updated;
@@ -135,6 +143,7 @@ public sealed class OttlineRepository : IDisposable
             CodeRejected: codeRejected || (existing?.CodeRejected ?? false)
         );
         _db.SetAppSetting(AuthRevokedReconnectPendingKey, JsonSerializer.Serialize(state));
+        Interlocked.Increment(ref _sessionGeneration);
     }
 
     private void ClearRevokedReconnectState()
@@ -392,6 +401,7 @@ public sealed class OttlineRepository : IDisposable
                 _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
             }
             var normalizedCode = RecoveryCodeValidator.NormalizeUsableCode(recoveryCode);
+            Interlocked.Increment(ref _sessionGeneration);
             var updated = UpdateSettings(s =>
             {
                 var nextUserId = string.IsNullOrWhiteSpace(userId) ? s.UserId : userId.Trim();
@@ -422,6 +432,7 @@ public sealed class OttlineRepository : IDisposable
         {
             var currentSettings = _db.LoadSettings();
             _db.ResetLocalData(preserveSettings: false);
+            Interlocked.Increment(ref _sessionGeneration);
             var resetSettings = new LocalSettings(
                 BaseUrl: currentSettings.BaseUrl,
                 AuthToken: null,
@@ -451,10 +462,21 @@ public sealed class OttlineRepository : IDisposable
             _db.SaveSettings(resetSettings);
             _db.SetAppSetting(LocalResetSuppressedKey, "1");
             _vault.DeleteLocalDeviceCredential();
+            Interlocked.Increment(ref _sessionGeneration);
             RefreshApiConfiguration(resetSettings);
             ClearCachedRecommendations();
         }
     }
+
+    public void MergeCalendarPulledLogs(IReadOnlyList<WatchLog> logs) => _db.MergeCalendarPulledLogs(logs);
+    public IReadOnlySet<string> GetActiveLogOutboxIds() => _db.GetActiveLogOutboxIds();
+    public IReadOnlyList<string> GetDismissedRecallIds(string userId, string weekStart) => _db.GetDismissedRecallIds(userId, weekStart);
+    public void AddDismissedRecallId(string userId, string weekStart, string logId) => _db.AddDismissedRecallId(userId, weekStart, logId);
+    public void EnqueueCalendarAnalyticsEvent(CalendarAnalyticsEventRecord evt) => _db.EnqueueCalendarAnalyticsEvent(evt);
+    public IReadOnlyList<CalendarAnalyticsEventRecord> GetPendingCalendarAnalyticsEvents() => _db.GetPendingCalendarAnalyticsEvents();
+    public void DeleteCalendarAnalyticsEvent(string eventId) => _db.DeleteCalendarAnalyticsEvent(eventId);
+    public void IncrementCalendarAnalyticsRetry(string eventId) => _db.IncrementCalendarAnalyticsRetry(eventId);
+    public void PruneOldCalendarAnalyticsEvents(DateTimeOffset cutoffUtc) => _db.PruneOldCalendarAnalyticsEvents(cutoffUtc);
 
     public bool ShouldShowSingleDeviceRecoveryHint()
     {
@@ -1019,6 +1041,7 @@ public sealed class OttlineRepository : IDisposable
             }
 
             _db.ResetLocalData(preserveSettings: false);
+            Interlocked.Increment(ref _sessionGeneration);
             var resetSettings = new LocalSettings(
                 BaseUrl: currentSettings.BaseUrl,
                 AuthToken: null,

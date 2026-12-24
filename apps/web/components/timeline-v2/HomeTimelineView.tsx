@@ -20,7 +20,7 @@ import {
 } from "react";
 import { Link } from "@/i18n/routing";
 import { trackHomeWishlistClick } from "@/lib/homeLinkAnalytics";
-import { listAllLogsLocal, listOutbox } from "@/lib/localStore";
+import { listAllLogsLocal, listCurrentOutbox } from "@/lib/localStore";
 import { recordDisplayYear } from "@/lib/recordMetadata";
 import {
   getSyncState,
@@ -45,11 +45,15 @@ import styles from "./timeline.module.css";
 export default function HomeTimelineView({
   logs,
   loading,
+  loadFailed,
+  onRetryRead,
   onRecord,
   onShare,
 }: {
   logs: WatchLog[];
   loading: boolean;
+  loadFailed: boolean;
+  onRetryRead: () => void;
   onRecord: () => void;
   onShare: (log: WatchLog) => void;
 }) {
@@ -192,7 +196,7 @@ export default function HomeTimelineView({
       await syncOutbox();
       // A handled push/auth failure can leave work queued without throwing.
       const [queued, localLogs] = await Promise.all([
-        listOutbox(),
+        listCurrentOutbox(),
         listAllLogsLocal(),
       ]);
       setSyncError(
@@ -305,10 +309,11 @@ export default function HomeTimelineView({
           </button>
         </aside>
       ) : null}
-      {loading && (online === false || syncState.status === "failed") ? (
+      {loading &&
+      (loadFailed || online === false || syncState.status === "failed") ? (
         <div className={styles.recordRecovery} role="status">
           <p>
-            {online === false
+            {online === false && !loadFailed
               ? ko
                 ? "연결되면 기록을 불러올게요."
                 : "We’ll load your records when you’re back online."
@@ -316,11 +321,14 @@ export default function HomeTimelineView({
                 ? "기록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."
                 : "Couldn’t load your records. Please try again in a moment."}
           </p>
-          {online === false ? null : (
+          {online === false && !loadFailed ? null : (
             <button
               type="button"
               className={styles.quietLink}
-              onClick={() => void retrySync()}
+              onClick={() => {
+                if (loadFailed) onRetryRead();
+                void retrySync();
+              }}
             >
               <RefreshCw size={16} aria-hidden="true" />
               {ko ? "다시 시도" : "Retry"}
