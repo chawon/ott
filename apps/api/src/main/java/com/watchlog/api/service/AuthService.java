@@ -2,6 +2,7 @@ package com.watchlog.api.service;
 
 import com.watchlog.api.domain.UserDeviceEntity;
 import com.watchlog.api.domain.UserEntity;
+import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.AuthPairResponse;
 import com.watchlog.api.dto.AuthRegisterResponse;
 import com.watchlog.api.dto.UpdateUserProfileRequest;
@@ -47,6 +48,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final UserDeviceRepository userDeviceRepository;
     private final WatchLogRepository watchLogRepository;
+    private final WatchLogHistoryService watchLogHistoryService;
     private final CommentRepository commentRepository;
     private final DiscussionReactionRepository discussionReactionRepository;
     private final AndroidReminderService androidReminderService;
@@ -58,6 +60,7 @@ public class AuthService {
             UserRepository userRepository,
             UserDeviceRepository userDeviceRepository,
             WatchLogRepository watchLogRepository,
+            WatchLogHistoryService watchLogHistoryService,
             CommentRepository commentRepository,
             DiscussionReactionRepository discussionReactionRepository,
             AndroidReminderService androidReminderService,
@@ -67,6 +70,7 @@ public class AuthService {
         this.userRepository = userRepository;
         this.userDeviceRepository = userDeviceRepository;
         this.watchLogRepository = watchLogRepository;
+        this.watchLogHistoryService = watchLogHistoryService;
         this.commentRepository = commentRepository;
         this.discussionReactionRepository = discussionReactionRepository;
         this.androidReminderService = androidReminderService;
@@ -244,25 +248,16 @@ public class AuthService {
         var fromLogs = watchLogRepository.findByUserId(fromUserId);
         for (var log : fromLogs) {
             var existing = watchLogRepository.findByTitle_IdAndUserIdAndDeletedAtIsNull(log.getTitle().getId(), toUserId);
-            if (existing.isPresent()) {
-                var target = existing.get();
-                var sourceUpdated = log.getUpdatedAt() == null ? log.getCreatedAt() : log.getUpdatedAt();
-                var targetUpdated = target.getUpdatedAt() == null ? target.getCreatedAt() : target.getUpdatedAt();
-                if (sourceUpdated != null && targetUpdated != null && sourceUpdated.isAfter(targetUpdated)) {
-                    target.setStatus(log.getStatus());
-                    target.setRating(log.getRating());
-                    target.setNote(log.getNote());
-                    target.setSpoiler(log.isSpoiler());
-                    target.setOtt(log.getOtt());
-                    target.setWatchedAt(log.getWatchedAt());
-                    target.setPlace(log.getPlace());
-                    target.setOccasion(log.getOccasion());
-                    target.setUpdatedAt(sourceUpdated);
-                }
-                watchLogRepository.delete(log);
-            } else {
+            if (existing.isEmpty()) {
                 log.setUserId(toUserId);
+                continue;
             }
+            if (log.getDeletedAt() == null) {
+                var target = existing.get();
+                watchLogHistoryService.mergeHistory(log, target);
+                applyNewerVersion(log, target);
+            }
+            watchLogRepository.delete(log);
         }
 
         commentRepository.assignUser(fromUserId, toUserId);
@@ -270,6 +265,27 @@ public class AuthService {
         discussionReactionRepository.assignUser(fromUserId, toUserId);
         userDeviceRepository.deleteByUser_Id(fromUserId);
         userRepository.deleteById(fromUserId);
+    }
+
+    private static void applyNewerVersion(WatchLogEntity source, WatchLogEntity target) {
+        var sourceUpdated = source.getUpdatedAt() == null ? source.getCreatedAt() : source.getUpdatedAt();
+        var targetUpdated = target.getUpdatedAt() == null ? target.getCreatedAt() : target.getUpdatedAt();
+        if (sourceUpdated == null || targetUpdated == null || !sourceUpdated.isAfter(targetUpdated)) return;
+
+        target.setStatus(source.getStatus());
+        target.setRating(source.getRating());
+        target.setNote(source.getNote());
+        target.setSpoiler(source.isSpoiler());
+        target.setOtt(source.getOtt());
+        target.setWatchedAt(source.getWatchedAt());
+        target.setSeasonNumber(source.getSeasonNumber());
+        target.setEpisodeNumber(source.getEpisodeNumber());
+        target.setSeasonPosterUrl(source.getSeasonPosterUrl());
+        target.setSeasonYear(source.getSeasonYear());
+        target.setOrigin(source.getOrigin());
+        target.setPlace(source.getPlace());
+        target.setOccasion(source.getOccasion());
+        target.setUpdatedAt(sourceUpdated);
     }
 
     private String generateCode() {

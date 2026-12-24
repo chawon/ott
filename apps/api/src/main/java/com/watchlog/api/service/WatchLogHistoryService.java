@@ -22,8 +22,25 @@ public class WatchLogHistoryService {
 
     @Transactional
     public void recordSnapshot(WatchLogEntity log) {
+        saveSnapshot(log, OffsetDateTime.now());
+    }
+
+    @Transactional
+    public void mergeHistory(WatchLogEntity source, WatchLogEntity target) {
+        preserveCurrentVersion(source);
+        preserveCurrentVersion(target);
+        repo.moveToRecord(source.getId(), target.getId());
+    }
+
+    private void preserveCurrentVersion(WatchLogEntity log) {
+        if (repo.hasCurrentSnapshot(log.getId())) return;
+        var versionTime = log.getUpdatedAt() == null ? log.getCreatedAt() : log.getUpdatedAt();
+        saveSnapshot(log, versionTime);
+    }
+
+    private void saveSnapshot(WatchLogEntity log, OffsetDateTime recordedAt) {
         var h = new WatchLogHistoryEntity(UUID.randomUUID(), log);
-        h.setRecordedAt(OffsetDateTime.now());
+        h.setRecordedAt(recordedAt);
         h.setStatus(log.getStatus());
         h.setRating(log.getRating());
         h.setNote(log.getNote());

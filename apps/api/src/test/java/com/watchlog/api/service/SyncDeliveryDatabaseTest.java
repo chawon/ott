@@ -674,7 +674,7 @@ class SyncDeliveryDatabaseTest {
                 fromLog,row.title(),fromUser,OLD,OLD.plusYears(2));
         var repositories = new JpaRepositoryFactory(SharedEntityManagerCreator.createSharedEntityManager(factory.getObject()));
         var service = new AuthService(repositories.getRepository(com.watchlog.api.repo.UserRepository.class),
-                repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class),logs,
+                repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class),logs,history,
                 repositories.getRepository(com.watchlog.api.repo.CommentRepository.class),
                 repositories.getRepository(com.watchlog.api.repo.DiscussionReactionRepository.class),
                 mock(AndroidReminderService.class),mock(RecommendationAccountStore.class),writes);
