@@ -247,16 +247,18 @@ public class AuthService {
         recommendationAccounts.merge(fromUserId, toUserId);
         var fromLogs = watchLogRepository.findByUserId(fromUserId);
         for (var log : fromLogs) {
+            if (log.getDeletedAt() != null) {
+                log.setUserId(toUserId);
+                continue;
+            }
             var existing = watchLogRepository.findByTitle_IdAndUserIdAndDeletedAtIsNull(log.getTitle().getId(), toUserId);
             if (existing.isEmpty()) {
                 log.setUserId(toUserId);
                 continue;
             }
-            if (log.getDeletedAt() == null) {
-                var target = existing.get();
-                watchLogHistoryService.mergeHistory(log, target);
-                applyNewerVersion(log, target);
-            }
+            var target = existing.get();
+            watchLogHistoryService.mergeHistory(log, target);
+            applyNewerVersion(log, target);
             watchLogRepository.delete(log);
         }
 

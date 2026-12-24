@@ -117,7 +117,9 @@ def verify_pair(winner, source_final):
     assert book_id in {row["id"] for row in delta}
     if winner == "source":
         assert target_id in {row["id"] for row in delta}
+    devices_before = len(request("/api/auth/devices", account=target))
     replay_pair = request("/api/auth/pair", body=pair)
+    devices_after = len(request("/api/auth/devices", account=target))
     assert history(replay_pair, target_id) == expected and current(replay_pair, title)["id"] == target_id
     fresh = request("/api/auth/pair", body={"code": target["pairingCode"]})
     restored = request("/api/sync/pull", account=fresh)["changes"]["logs"]
@@ -140,9 +142,38 @@ def verify_pair(winner, source_final):
     retired_delete = send_change(merged, log_change(source_id, 10, None, "delete"))
     assert [item["reason"] for item in retired_delete["rejected"]] == ["not_found"]
     assert history(fresh, target_id) == after_edit
-    print(f"PASS {winner} version, six original snapshots, canonical ID, cancel/retry, fresh device and retired-ID push")
+    print(f"PASS {winner} version, six original snapshots, canonical ID, cancel/retry, fresh device and retired-ID push "
+          f"(devices after retry {devices_before} → {devices_after})")
+
+
+def verify_tombstones():
+    target, source = register(), register()
+    shared, distinct, target_id, deleted_id, distinct_id = [str(uuid4()) for _ in range(5)]
+    canonical = version(shared, "target", 1)
+    assert send_change(target, log_change(target_id, 2, canonical), add_title="series")["rejected"] == []
+    for title, record, title_type in [(shared, deleted_id, None), (distinct, distinct_id, "series")]:
+        assert send_change(source, log_change(record, 3, version(title, "source", 1)),
+                           add_title=title_type)["rejected"] == []
+        assert send_change(source, log_change(record, 4, None, "delete"))["accepted"] == [record]
+
+    before = history(target, target_id)
+    merged = request("/api/auth/pair", body={"code": target["pairingCode"], "oldUserId": source["userId"]})
+    rows = request("/api/sync/pull", account=merged)["changes"]["logs"]
+    deleted_rows = [row for row in rows if row["deletedAt"] is not None]
+    assert {row["id"] for row in deleted_rows} == {deleted_id, distinct_id}
+    assert all(datetime.fromisoformat(row["deletedAt"]) == datetime.fromisoformat(edit_time(4)) for row in deleted_rows)
+    assert history(merged, deleted_id) == [] and history(merged, distinct_id) == []
+
+    collision = send_change(merged, log_change(deleted_id, 5, version(shared, "source", 2)))
+    assert [failure["reason"] for failure in collision["rejected"]] == ["stale"]
+    assert history(merged, target_id) == before and current(merged, shared)["note"] == canonical["note"]
+    restored = send_change(merged, log_change(distinct_id, 5, version(distinct, "source", 2)))
+    assert restored["accepted"] == [distinct_id] and current(merged, distinct)["id"] == distinct_id
+    assert len(history(merged, distinct_id)) == 2
+    print("PASS moved tombstones retain ID and deletion time; a live sibling blocks revival and a distinct record can recover")
 
 
 verify_pair("source", 7)
 verify_pair("target", 5)
 verify_pair("tie", 6)
+verify_tombstones()

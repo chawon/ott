@@ -124,8 +124,9 @@
 1. `POST /api/auth/register`
 2. `POST /api/auth/pair`
    1. 코드 연결로 두 계정의 같은 작품에 대한 활성 기록을 병합하면 코드 대상의 기록 ID를 유지한다. 더 최근에 수정된 기록의 상태·시청 맥락·시즌/회차·출처 등 현재 값을 옮기며, 같은 시각이면 대상 값을 유지한다. 양쪽 수정 이력은 기존 ID·시각·값을 유지한다. 동일한 값의 스냅샷이 없는 현재 버전은 원래 수정 시각으로 보존한다. [병합 검증 #358](https://github.com/chawon/ott/issues/358)
-   2. 병합 전 ID의 미전송 upsert는 새로 연결된 활성 기기에서 같은 작품을 지정하면 기존 동기화 규칙으로 대표 기록에 반영되고, 요청 ID로 수락된다. 이미 사라진 기록 ID의 delete는 `not_found`이며 대표 기록 삭제에는 현재 ID를 사용한다.
-   3. 응답 유실로 같은 연결을 다시 요청해도 대표 기록과 수정 이력은 한 번만 병합된다. 코드를 통한 성공 응답마다 일반 기기를 발급하는 현행 계약을 적용한다.
+   2. 병합에서 유지한 삭제 기록은 원래 ID·삭제 시각·이력을 가진 채 대상 계정으로 이동한다. 삭제 이력은 일반 상세 조회에서 숨기며, 해당 작품의 활성 기록이 있는 동안 삭제 ID를 되살리는 upsert는 `stale`이다.
+   3. 병합에서 흡수한 활성 기록 ID의 미전송 upsert는 새로 연결된 활성 기기에서 같은 작품을 지정하면 기존 동기화 규칙으로 대표 기록에 반영되고, 요청 ID로 수락된다. 흡수된 ID의 delete는 `not_found`이며 대표 기록 삭제에는 현재 ID를 사용한다.
+   4. 응답 유실로 같은 연결을 다시 요청해도 대표 기록과 수정 이력은 한 번만 병합된다. 코드를 통한 성공 응답마다 일반 기기를 발급하는 현행 계약을 적용한다.
 3. `GET /api/auth/devices`
    1. 연결 기기 메타데이터는 `X-Client-Platform`의 `ios_native`·`android_native`·`windows_native`·`macos_native`(및 헤더 없는 Android 네이티브 `ottline-android/` User-Agent)를 각각 `iOS App`·`Android App`·`Windows App`·`macOS App`으로 분류한다. 등록·코드 연결과 해당 기기의 목록 조회 시 갱신하며, 기존 기기 ID·계정 연결을 보존한다. analytics 플랫폼 허용값과는 별도 계약이다. 상세는 [native-desktop-device-info.md](native-desktop-device-info.md)를 따른다.
    2. `2026-11-22` main `c693fd8`의 태블릿 표시는 같은 네이티브 플랫폼 값을 유지하면서 iPad를 `browser=iPad App`·`os=iPadOS`, Android 태블릿을 `browser=Android Tablet App`·`os=Android`로 구분한다. 명시적 기기 신호를 사용하고 빈/불명 UA로 기존 태블릿 표기를 지우지 않는다. 판별 규칙·호환성은 [태블릿 표시 변경안](changes/api-tablet-device-info-2026-11-22.md), 운영 근거는 [통합 운영 반영 기록](web-api-rollout-2026-11-22.md)을 따른다.
