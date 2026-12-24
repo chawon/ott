@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 iPhone·iPad 공개 · Mac 심사 제출 · Windows 검증 중** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 iPhone·iPad 공개 · 12월 24일 Mac·Windows 공개 확인** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -136,7 +136,7 @@
 
 ### 12월 23일 Apple 공개와 후속 확인
 
-[한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)에서 2.0.5 공개를 확인했다. [한국](https://itunes.apple.com/lookup?id=6780318110&country=kr&entity=software)과 [미국](https://itunes.apple.com/lookup?id=6780318110&country=us&entity=software) 버전 정보의 출시 시각은 06:38:03(KST)이다. 정오에 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)은 2.0.4였다. Mac은 기존 제출을 유지한다.
+[한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)에서 2.0.5 공개를 확인했다. [한국](https://itunes.apple.com/lookup?id=6780318110&country=kr&entity=software)과 [미국](https://itunes.apple.com/lookup?id=6780318110&country=us&entity=software) 버전 정보의 출시 시각은 06:38:03(KST)이다. 정오에 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)은 2.0.4였다. 당시 Mac은 기존 제출을 유지했다.
 
 [Apple팀의 iPad 시뮬레이터 검증](https://github.com/chawon/ott/issues/346#issuecomment-7958270259)에서 같은 날 기록 30건을 열면 두 단 달력의 월 밖 빈칸이 늘어나는 현상을 확인했다. [2.0.6에서 우선 수정](https://github.com/chawon/ott/issues/346#issuecomment-7977230472)한다. [달력 높이 #356](https://github.com/chawon/ott/pull/356#issuecomment-7977228856)과 [회상 카드 노출 #357](https://github.com/chawon/ott/pull/357#issuecomment-7977229573)은 iOS 검사를 통과했다. macOS에서는 두 화면 검사 모두 Metal 오류로 중단돼 재검증이 필요하다.
 
@@ -146,9 +146,15 @@
 
 [PR #354](https://github.com/chawon/ott/pull/354) 병합본 [`cd7b2f0`](https://github.com/chawon/ott/commit/cd7b2f087f81df37a6d676309e7a6206e9a881a4)의 [Windows CI](https://github.com/chawon/ott/actions/runs/51241778546)와 [2.0.7.0 제출용 빌드](https://github.com/chawon/ott/actions/runs/51241823189)에서 각각 162건을 통과했다. [번들](https://github.com/chawon/ott/actions/runs/51241823189/artifacts/17623414120) 안의 x64·ARM64 패키지와 개별 파일이 일치했다. 번들 SHA-256은 `c5920cf6f7a27338c5a0e53705986797292bf71664cf54ade9a3a159ee39d9cc`다.
 
-12월 23일 13시 05분(KST)에 본부가 Microsoft Store 인증을 요청했다. 13시 08분에 제출 번호 `1152921505702806564`가 `CommitStarted`에서 `CommitFailed`로 바뀌었다. 오류는 기존 리소스와의 충돌을 뜻하는 `InvalidState` 한 건이었다. 충돌 대상은 확인되지 않았다. [Windows팀에 현재 제출 확인과 재처리를 요청했다](https://github.com/chawon/ott/issues/347#issuecomment-7978874791). 한국·미국 공개판은 2.0.6.0이다.
+12월 23일 13시 05분(KST)에 본부가 Microsoft Store 인증을 요청했다. 13시 08분에 제출 번호 `1152921505702806564`가 `CommitStarted`에서 `CommitFailed`로 바뀌었다. 오류는 기존 리소스와의 충돌을 뜻하는 `InvalidState` 한 건이었다. 충돌 대상은 확인되지 않았다. [Windows팀에 현재 제출 확인과 재처리를 요청했다](https://github.com/chawon/ott/issues/347#issuecomment-7978874791). 당시 한국·미국 공개판은 2.0.6.0이었다.
 
-Windows팀은 한국·미국 공개 후 ARM64에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트한다. 기기 연결, 기록·이력 ID와 미전송 대기열 보존을 확인한다. 오프라인 편집 후 종료·재실행하고 재연결 뒤 응답 유실로 재시도해도 다른 기기에 한 번만 반영되는지 확인한다. x64 실기기는 미확인이다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
+### 12월 24일 Mac과 Windows 공개 확인
+
+[한국](https://apps.apple.com/kr/app/id6780318110?platform=mac)·[미국](https://apps.apple.com/us/app/id6780318110?platform=mac) Mac App Store의 Mac용 버전 기록에 [2.0.5](https://github.com/chawon/ott/issues/346#issuecomment-8018187526)가 표시됐다. 출시 시각은 12월 24일 02시 29분 26초(KST)다. 빌드 32에서 수행한 TestFlight 검증과 별도로 Apple팀이 정식판 업데이트 후 기기 연결, 기록·이력과 미전송 대기열 보존을 확인한다.
+
+[Windows팀이 12월 23일 재접수한 제출](https://github.com/chawon/ott/issues/347#issuecomment-7979471450) 번호는 `1152921505702806830`이다. 병합본의 번들과 x64·ARM64 패키지 해시가 팀의 제출 기록과 일치했다. 12월 24일 11시 49분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) Microsoft Store 카탈로그에서 [2.0.7.0](https://github.com/chawon/ott/issues/347#issuecomment-8018186782)의 x64·ARM64 공개를 확인했다.
+
+Windows팀은 ARM64에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트한다. 기기 연결, 기록·이력 ID와 미전송 대기열 보존을 확인한다. 오프라인 편집 후 종료·재실행하고 재연결 뒤 응답 유실로 재시도해도 다른 기기에 한 번만 반영되는지 확인한다. x64 실기기는 미확인이다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
