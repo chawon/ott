@@ -15,7 +15,7 @@ import {
   setDeviceId,
   setPairingCode,
   setUserId,
-  transferPairedOutbox,
+  transferPairedAccount,
 } from "./localStore";
 
 export type AuthInfo = {
@@ -120,7 +120,7 @@ export async function pairWithCode(code: string): Promise<AuthInfo> {
     throw new RecoveryAccountMismatch();
   }
   checkSource();
-  if (!recoveredAccount) await transferPairedOutbox(oldUserId, body.userId, checkSource);
+  if (!recoveredAccount) await transferPairedAccount(oldUserId, body.userId, checkSource);
   checkSource();
   clearUserProfileState();
   setUserId(body.userId);

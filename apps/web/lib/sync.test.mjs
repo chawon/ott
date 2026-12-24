@@ -1070,6 +1070,141 @@ test("only a successful explicit account merge resumes the known source outbox i
   );
 });
 
+for (const [label, legacy, lostResponse] of [
+  ["normal response", false, false],
+  ["lost response", false, true],
+  ["legacy detail edit", true, false],
+  ["legacy detail edit after a lost response", true, true],
+]) {
+  test(`paired offline edit settles on the server ID (${label})`, async () => {
+    const series = { ...title, type: "series" };
+    const book = { ...title, id: "other-title", name: "Other book", type: "book" };
+    const source = serverRow({
+      id: "before-pair",
+      spoiler: true,
+      rating: 4.5,
+      seasonNumber: 2,
+      updatedAt: "2026-11-02T00:00:00Z",
+    });
+    const bookLog = serverRow({ id: "untouched-book", titleId: book.id, note: "book note" });
+    // Sort the representative after the alias to exercise the complete title lookup.
+    let canonical = { ...source, id: "representative" };
+    let paired = false;
+    let pushes = 0;
+    let lookups = 0;
+    const indexedDB = new IDBFactory();
+    const options = {
+      indexedDB,
+      pairing: ({ oldUserId }) => {
+        assert.equal(oldUserId, "user");
+        paired = true;
+        return { userId: "paired", deviceId: "paired-device", pairingCode: "PAIR2" };
+      },
+      push: (log) => {
+        if (log.payload.titleId !== series.id) {
+          return { accepted: [], rejected: [{ id: log.id, reason: "invalid_log_payload" }] };
+        }
+        if (++pushes === 1) {
+          canonical = { ...canonical, ...log.payload, updatedAt: log.updatedAt };
+          if (lostResponse) throw new TypeError("The response was lost after commit");
+        }
+        return { accepted: [log.id], rejected: [] };
+      },
+      pull: (path) => serverPull(
+        path.includes("?") ? [] : [paired ? canonical : source, bookLog],
+        path.includes("?") ? [] : [series, book],
+      ),
+      otherRequest: (path, device) => {
+        assert.equal(path, `/logs?titleId=${title.id}&limit=2`);
+        assert.deepEqual(device, { user: "paired", device: "paired-device" });
+        lookups++;
+        return Response.json([{ ...canonical, title: series }]);
+      },
+    };
+    let h = await harness(options);
+    const restart = async () => {
+      const storage = h.storage;
+      h.db.close();
+      h = await harness(options);
+      for (const [key, value] of storage) h.storage.set(key, value);
+    };
+    await h.sync();
+    const cached = await h.db.logs.get(source.id);
+    const sourceHistory = { ...source, id: "source-history", logId: source.id, recordedAt: source.updatedAt };
+    await h.store.upsertHistoryLocal([sourceHistory], "user", "device", "server");
+    const edit = { note: "offline change", seasonNumber: 4, episodeNumber: 17, status: "DONE" };
+    const revision = {
+      ...source, ...edit, id: "offline-revision", logId: source.id, recordedAt: sentAt,
+      spoiler: !legacy,
+    };
+    const wire = {
+      id: source.id, op: "upsert", updatedAt: sentAt,
+      payload: { ...edit, ...(legacy ? {} : { titleId: source.titleId }) },
+    };
+    h.online.onLine = false;
+    await h.store.saveLogEdit(
+      { ...cached, ...edit, updatedAt: sentAt, syncStatus: "pending" },
+      wire,
+      revision,
+    );
+    h.online.onLine = true;
+    await h.pair("PAIR2");
+    assert.equal((await h.queue())[0].payload.log.payload.titleId, series.id);
+    const sent = [];
+    await h.sync();
+    sent.push(...h.requests.filter((request) => request.log));
+    if (lostResponse) {
+      assertState(h, "failed", "request");
+      assert.equal((await h.queue()).length, 1);
+      assert.equal((await h.db.logs.get(canonical.id)).note, revision.note);
+      await restart();
+      await h.sync();
+      sent.push(...h.requests.filter((request) => request.log));
+      assert.ok(h.pullPaths.every((path) => path.includes("?since=")));
+    }
+    assert.equal(pushes, lostResponse ? 2 : 1);
+    assert.equal(lookups, lostResponse ? 1 : 0);
+    if (lostResponse) assert.equal(JSON.stringify(sent[0].log), JSON.stringify(sent[1].log));
+    for (const request of sent) {
+      assert.equal(request.user, "paired");
+      assert.deepEqual(request.log, { ...wire, payload: { ...wire.payload, titleId: series.id } });
+    }
+    assert.deepEqual(await h.queue(), []);
+    for (const rows of [
+      await h.store.listLogsLocal({}),
+      await h.store.listAllLogsLocal(),
+    ]) {
+      assert.deepEqual(Array.from(rows, ({ id }) => id).sort(), [canonical.id, bookLog.id].sort());
+    }
+    assert.deepEqual(Array.from(await h.store.listLogsByTitleLocal(series.id, 10), ({ id }) => id), [canonical.id]);
+    assert.equal(await h.db.logs.get(source.id), undefined);
+    const current = await h.db.logs.get(canonical.id);
+    assert.deepEqual([current.note, current.spoiler, current.rating, current.seasonNumber, current.episodeNumber],
+      [edit.note, true, 4.5, 4, 17]);
+    assert.equal((await h.db.logs.get(bookLog.id)).note, bookLog.note);
+    const localHistory = await h.db.history.get(revision.id);
+    assert.equal(localHistory.logId, canonical.id);
+    assert.equal(localHistory.spoiler, true);
+    const remoteHistory = [
+      { ...canonical, id: "server-edit", logId: canonical.id, recordedAt: serverAt },
+      { ...canonical, id: "destination-history", note: "destination note", logId: canonical.id, recordedAt: source.updatedAt },
+      { ...sourceHistory, logId: canonical.id },
+    ];
+    await h.store.upsertHistoryLocal(remoteHistory, "paired", "paired-device", "server");
+    const historyIds = (rows) => Array.from(rows, ({ id }) => id).sort();
+    assert.deepEqual(historyIds(await h.store.listHistoryWithRecoveredLocal(canonical.id, remoteHistory, 10)), historyIds(remoteHistory));
+    assert.equal((await h.db.history.where("logId").equals(canonical.id).count()), remoteHistory.length + 1);
+    await restart();
+    h.online.onLine = false;
+    assert.deepEqual(historyIds(await h.store.listHistoryLocal(canonical.id, 10)), historyIds(remoteHistory));
+    h.online.onLine = true;
+    await h.sync();
+    assert.equal(await h.db.logs.get(source.id), undefined);
+    assert.deepEqual(await h.queue(), []);
+    h.db.close();
+  });
+}
+
 test("an unowned legacy operation with a different known checkpoint owner stays with that account", async () => {
   const h = await harness();
   h.storage.set("watchlog.lastSyncUserId", "previous");

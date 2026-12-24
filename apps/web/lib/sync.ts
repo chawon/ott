@@ -12,6 +12,7 @@ import {
   isDeviceDisconnectPending,
   LOG_CACHE_CHECKPOINT_KEY,
   listOutbox,
+  mergeLocalLogAliases,
   outboxLogId as logId,
   recordOutboxError,
   remapLogsForTitle,
@@ -20,6 +21,7 @@ import {
   restoreDetachedRecords,
   resumeLocalDeviceDisconnect,
   setLogSyncStatus,
+  transferLocalHistoryOwnership,
   upsertLogLocal,
   upsertTitleLocal,
 } from "./localStore";
@@ -353,7 +355,32 @@ async function pullChanges(auth: SyncIdentity) {
   return res.changes.logs.length > 0 || res.changes.titles.length > 0;
 }
 
+async function readAcceptedRepresentative(auth: SyncIdentity, sent: OutboxItem) {
+  const change = payload(sent).log;
+  if (sent.type === "delete_log" || change?.op === "delete") return;
+  const local = await db.logs.get(logId(sent));
+  if (!local || local.deletedAt || newerVersion(local.updatedAt, change?.updatedAt)) return;
+  const sibling = await db.logs.where("titleId").equals(local.titleId)
+    .filter((log) => log.id !== local.id && log.cachedFor === auth.userId && !log.deletedAt)
+    .first();
+  if (!sibling) return;
+
+  // A lost acknowledgement can advance the pull cursor past the representative.
+  // An identical replay acknowledges the wire ID without publishing another change.
+  requireAccount(auth);
+  const query = new URLSearchParams({ titleId: local.titleId, limit: "2" });
+  const records = await apiForSync<WatchLog[]>(`/logs?${query}`, auth);
+  const representative = records?.length === 1 ? records[0] : undefined;
+  if (
+    representative && representative.id !== local.id &&
+    representative.title?.id === local.titleId && !representative.deletedAt &&
+    !!representative.updatedAt && Number.isFinite(Date.parse(representative.updatedAt)) &&
+    !newerVersion(change?.updatedAt, representative.updatedAt)
+  ) return representative;
+}
+
 async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
+  const representative = await readAcceptedRepresentative(auth, sent);
   await accountTransaction(auth, async () => {
     const current = await db.outbox.get(sent.id);
     if (!current) return;
@@ -362,10 +389,31 @@ async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
       return;
     }
     await db.outbox.delete(sent.id);
-    if (
-      !(await db.outbox.filter((row) => logId(row) === logId(sent)).first())
-    ) {
-      await setLogSyncStatus(logId(sent), "synced");
+    const id = logId(sent);
+    if (await db.outbox.filter((row) => logId(row) === id).first()) return;
+    const local = await db.logs.get(id);
+    if (!local || newerVersion(local.updatedAt, payload(sent).log?.updatedAt)) return;
+    if (local.deletedAt) {
+      await setLogSyncStatus(id, "synced");
+      return;
+    }
+    if (representative?.title.id === local.titleId) {
+      const cached = await db.logs.get(representative.id);
+      if (cached?.cachedFor === auth.userId && cached.titleId === local.titleId && !cached.deletedAt) {
+        if (
+          cached.syncStatus !== "pending" &&
+          !newerVersion(cached.updatedAt, representative.updatedAt) &&
+          !(await db.outbox.filter((row) => logId(row) === cached.id).first())
+        ) {
+          await upsertLogLocal({ ...representative, syncStatus: "synced" });
+        }
+        await mergeLocalLogAliases([local], cached.id, auth.userId);
+        return;
+      }
+    }
+    await db.logs.update(id, { cachedFor: auth.userId, syncStatus: "synced" });
+    if (local.cachedFor !== auth.userId) {
+      await transferLocalHistoryOwnership([id], local.cachedFor, auth.userId);
     }
   });
 }
