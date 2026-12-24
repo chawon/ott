@@ -12,7 +12,7 @@
 | 2.0.6.0 빌드와 제출 | [통합 소스 `29060e8`](https://github.com/chawon/ott/commit/29060e832e2c43eb588363c77894873c464311e5) · [패키지](https://github.com/chawon/ott/actions/runs/49115270784) · [Windows 제출](https://github.com/chawon/ott/issues/275#issuecomment-7683551346) `1152921505702695574` |
 | 2.0.6.0 실기기 확인 | 12월 23일 [ARM64의 2.0.5.0 → 2.0.6.0 업데이트](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)에서 기록·이력과 기기 연결 유지, 느낌 지우기 동기화, 한·영 CSV와 복사·저장 알림을 확인했다. |
 | 제출 담당 | 본부는 병합본과 패키지 검증 결과를 인계하고 Windows팀은 Partner Center 제출과 인증·공개·설치판 확인을 담당한다. |
-| 2.0.7.0 실기기 확인 | Windows팀이 [ARM64 정식판 업데이트 후 기기 연결·기록·이력·대기열 보존과 재시도](../../../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-24일-mac과-windows-공개-확인)를 확인한다. x64는 패키지만 확인했다. |
+| 2.0.7.0 실기기 확인 | [ARM64 정식판](https://github.com/chawon/ott/issues/347#issuecomment-8018208181)에서 2.0.6.0 → 2.0.7.0 업데이트 후 기기 연결·기록·수정 이력·미전송 상태를 유지했고 재연결 후 다른 기기에 한 번 반영됐다. [응답 유실은 자동 검사에서 확인했다](https://github.com/chawon/ott/issues/347#issuecomment-8018290733). x64는 패키지만 확인했다. |
 | 스토어 제목 | 한국어·영어 모두 `ottline`. 12월 8일 한국(`ko-KR`)·미국(`en-US`) 카탈로그에서 `ProductTitle`·`ShortTitle` 반영을 확인했다(정책 `10.1.1.1` 조치 완료). |
 
 Windows에서는 [Microsoft Store 제품 페이지](https://apps.microsoft.com/detail/9nsvnzgdmgf5?hl=ko-KR&gl=KR)에서 설치하거나 `winget install --id 9NSVNZGDMGF5 --source msstore`를 사용한다.

@@ -2,7 +2,7 @@
 
 ## 2026-12-24 Mac과 Windows 달력 공개 확인
 
-[Mac 2.0.5](https://github.com/chawon/ott/issues/346#issuecomment-8018187526)와 [Windows 2.0.7.0](https://github.com/chawon/ott/issues/347#issuecomment-8018186782)을 한국·미국에서 확인했다. 23일 첫 제출 오류는 [Windows팀의 재접수](https://github.com/chawon/ott/issues/347#issuecomment-7979471450)로 해소됐다. 정식판 업데이트 후 기기 연결·이력과 오프라인 변경 보존은 [각 팀이 확인한다](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-24일-mac과-windows-공개-확인).
+[Mac 2.0.5](https://github.com/chawon/ott/issues/346#issuecomment-8018187526)와 [Windows 2.0.7.0](https://github.com/chawon/ott/issues/347#issuecomment-8018186782)을 한국·미국에서 확인했다. 23일 첫 제출 오류는 [Windows팀의 재접수](https://github.com/chawon/ott/issues/347#issuecomment-7979471450)로 해소됐다. [Windows ARM64 업데이트](https://github.com/chawon/ott/issues/347#issuecomment-8018290733)에서 이력과 오프라인 변경 보존을 확인했다. [Mac 정식판과 Windows x64 실기기 확인 범위](../docs/changes/monthly-calendar-and-recall-2026-11-24.md#12월-24일-mac과-windows-공개-확인)를 구분했다.
 
 ## 2026-12-23 Windows 2.0.7.0 제출 상태
 

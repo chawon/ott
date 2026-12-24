@@ -154,7 +154,9 @@
 
 [Windows팀이 12월 23일 재접수한 제출](https://github.com/chawon/ott/issues/347#issuecomment-7979471450) 번호는 `1152921505702806830`이다. 병합본의 번들과 x64·ARM64 패키지 해시가 팀의 제출 기록과 일치했다. 12월 24일 11시 49분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) Microsoft Store 카탈로그에서 [2.0.7.0](https://github.com/chawon/ott/issues/347#issuecomment-8018186782)의 x64·ARM64 공개를 확인했다.
 
-Windows팀은 ARM64에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트한다. 기기 연결, 기록·이력 ID와 미전송 대기열 보존을 확인한다. 오프라인 편집 후 종료·재실행하고 재연결 뒤 응답 유실로 재시도해도 다른 기기에 한 번만 반영되는지 확인한다. x64 실기기는 미확인이다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
+[Windows팀이 Windows 11 ARM64 정식판](https://github.com/chawon/ott/issues/347#issuecomment-8018208181)에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트했다. 기기 연결, 기록 ID와 수정 이력, 미전송 상태가 유지됐다. 한·영 화면에서 월 이동·날짜 선택과 상세 복귀를 확인했다. 오프라인 편집 후 앱을 완전히 종료하고 다시 열어도 편집이 남았고, 재연결 뒤 다른 기기에 한 번만 반영됐다.
+
+[본부 인수](https://github.com/chawon/ott/issues/347#issuecomment-8018290733)에서 응답 유실은 [기록 재전송과 타 기기 조회 자동 검사](https://github.com/chawon/ott/blob/cd7b2f087f81df37a6d676309e7a6206e9a881a4/apps/windows-native/tests/Ottline.Tests/FeelingScoreAndCsvContractTests.cs#L626-L667)로 확인했다. 정식판에서 응답을 강제로 끊는 시험은 하지 않았다. x64는 패키지만 검증했다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
