@@ -1,8 +1,8 @@
 # QR 코드 기기 연결 기획 변경안 (`#165`)
 
-> 상태: **2026-12-24 본부 검토 보완본 (계정·병합 4분류 · `#280` 복원 시점 분리 · `#169` 집계 예시 반영)** · 최초 작성: `2026-11-22` · 현행화 기준 `main` [`89d2209`](https://github.com/chawon/ott/commit/89d220940628889f2832f5bda482faf7f69665dc) · 연결: [#165](https://github.com/chawon/ott/issues/165) · [#158](https://github.com/chawon/ott/issues/158) · [#169](https://github.com/chawon/ott/issues/169) · [#234 재설치 복구](native-reinstall-and-device-recovery-2026-12-05.md) · [#280 수정 이력 복원](reinstall-history-recovery-2026-12-13.md) · [복구 카드](../pairing-recovery-card.md) · [문구 정합성 기준](ux-copy-and-content-alignment-2026-12-06.md)
+> 상태: **2026-12-24 본부 재검토 보완본 (판정 우선순위 · 실제 병합 영향 고지 · `#280` 분리 · `#169` 집계 예시 반영)** · 최초 작성: `2026-11-22` · 현행화 기준 `main` [`89d2209`](https://github.com/chawon/ott/commit/89d220940628889f2832f5bda482faf7f69665dc) · 연결: [#165](https://github.com/chawon/ott/issues/165) · [#158](https://github.com/chawon/ott/issues/158) · [#169](https://github.com/chawon/ott/issues/169) · [동일 작품 병합 이력 검증 #358](https://github.com/chawon/ott/issues/358) · [#234 재설치 복구](native-reinstall-and-device-recovery-2026-12-05.md) · [#280 수정 이력 복원](reinstall-history-recovery-2026-12-13.md) · [복구 카드](../pairing-recovery-card.md) · [문구 정합성 기준](ux-copy-and-content-alignment-2026-12-06.md)
 
-> **역할·승인 구분**: 이 문서는 제품 기획 관점의 **사용자 문제·4갈래 연결 경로 역할 구분·계정 상태별 병합 안전 기준·연결 성공과 이력 복원 시점 분리·한/영 확정 문구표·`#169` 연결 계측 집계 예시 및 선행 기술 검토 항목**을 정의한다. 단기 만료 토큰 스키마·엔드포인트·카메라 스캐너 구현 방식은 API·플랫폼 담당의 기술 설계 범위다. 현재 단계에서 기기 연결 방식이나 운영 계측은 변경하지 않으며, 1단계 월간 달력(`#323`·`#324`·`#345`~`#347`) 정식판 검증 및 수정 이력 복원([#280](https://github.com/chawon/ott/issues/280))과 순서를 맞춰 기술 검토 범위를 확정한다.
+> **역할·승인 구분**: 이 문서는 제품 기획 관점의 **사용자 문제·4갈래 연결 경로 역할 구분·계정 상태 판정 우선순위와 실제 병합 영향 고지·연결 성공과 이력 복원 시점 분리·한/영 확정 문구표·`#169` 연결 계측 집계 예시 및 선행 기술 검토 항목**을 정의한다. 단기 만료 토큰 스키마·엔드포인트·카메라 스캐너 구현 방식과 서버 병합 시 동일 작품 이력 보존 검증([#358](https://github.com/chawon/ott/issues/358))은 API·플랫폼 담당의 범위다. 현재 단계에서 QR 구현이나 운영 반영은 시작하지 않는다.
 
 ---
 
@@ -58,16 +58,20 @@
 - **기본 비노출 & 요청 시 발급**: `내 공간` 진입 즉시 QR이 떠 있어 어깨너머 촬영되는 일을 막기 위해 사용자가 `QR 코드로 다른 기기 연결`을 눌렀을 때만 단기 토큰을 발급·표시한다.
 - **영구 `기록 연결 코드` 비노출 & `복구 카드` 분리**: QR 데이터에는 영구 `기록 연결 코드`를 넣지 않고 서버가 검증하는 단기·1회성 불투명 교환 토큰만 담는다. 개인 보관용 `복구 카드` PNG에는 실시간 QR을 넣지 않는다.
 
-### 2. 스캔 기기의 계정·데이터 상태 4분류 및 병합·보존 기준
+### 2. 스캔 기기의 판정 우선순위 · 계정 상태 분류 및 실제 병합 영향 고지
 
-로컬 DB에 기록이 `0건`이더라도 현재 기기 세션(`currentUserId`)의 서버 계정에 이미 기록·공개 댓글·반응이나 다른 연결 기기가 있을 수 있다. 따라서 스캔 직후 **사전 확인(`prepare`) 단계에서 로컬 상태(`활성 기록` · `outbox`)와 현재 세션의 서버 계정 보유 데이터를 함께 확인**해 아래 4가지로 엄격히 분기한다. **소유와 데이터 범위가 확인되지 않은 상태(`unknown` / 조회 실패 / 오프라인)에서는 자동 병합을 절대 진행하지 않는다.**
+미등록(`userId` 미발급) 상태에서도 오프라인으로 먼저 남긴 로컬 기록이나 미전송 `outbox` 변경이 있을 수 있고([`OttlineRepository.swift:285-297`](../../apps/apple-core/Sources/OttlineCore/Data/OttlineRepository.swift)), 반대로 로컬 DB가 `0건`이어도 현재 세션(`currentUserId`)의 서버 계정에 기록·공개 댓글·반응이나 다른 연결 기기가 있을 수 있다. 따라서 **“미등록”이나 “로컬 `0건`” 단일 조건만으로 빈 기기(①)로 보내지 않고**, 스캔 시 사전 확인(`prepare`)과 최종 확정(`exchange`) 직전에 **반드시 아래 위→아래 우선순위(0순위~4순위)로 판정**한다.
 
-| 스캔 기기 상태 분류 | 판정 조건 | 병합(`mergeUsers`) 여부 및 동작 | 동의 전 · `취소` 후 보존해야 할 데이터 |
+- **확정 직전 재판정(`State Drift` 방어)**: 확인 화면이 열려 있는 동안 새 로컬 기록·`outbox` 저장, 백그라운드 동기화, 계정 전환·해제 등으로 사전 확인 시점의 스냅샷과 로컬 또는 서버 상태가 달라지면 기존 동의를 그대로 실행하지 않고 즉시 중단·재판정해 갱신된 확인 화면을 다시 표시한다.
+- **최종 병합 동의 전 필수 고지 3요소**: 계정 병합(`mergeUsers`)을 수반하는 선택지(②의 병합 선택 및 ③)에서는 한국어·영어 화면 모두 최종 동의 전에 **① 합쳐지는 범위(이 기기의 기록·미전송 변경뿐 아니라 현재 계정의 서버 기록·공개 댓글·반응 전체), ② 이전 계정에 연결된 다른 기기들의 연결 해제, ③ 합친 뒤 되돌릴 수 없는 점**을 명시한다. 비병합 전환(`이 기기만 전환하기`)이나 `취소`를 선택하면 이전 계정 데이터와 다른 기기 연결은 100% 보존한다.
+
+| 판정 우선순위 · 상태 분류 | 판정 조건 (위에서 아래 순서로 첫 일치 항목 적용) | 병합(`mergeUsers`) 여부 및 동작 | 동의 전 · `취소`(또는 `이 기기만 전환`) 시 보존 데이터 |
 | --- | --- | --- | --- |
-| **① 빈 새 기기**<br>(`empty_device`) | 미등록 기기이거나, 로컬 활성 기록 `0건` + 미전송 `outbox 0건` + 현재 활성 기기 인증으로 확인한 서버 기록·댓글·반응·타 활성 기기가 모두 `0`인 빈 계정 | **비병합 전환 (`oldUserId` 미전달)** · 확인 시트에서 `타임라인 연결하기` 승인 시 불필요한 계정 병합 없이 대상 계정에 새 `deviceId`만 등록하고 최신 타임라인을 `pull` | 새 `deviceId` 발급·세션 교체 없음. 기존 빈 로컬 세션과 대상 계정 `user_devices` 모두 변경 `0건` |
-| **② 서버에만 데이터가 있는 기기**<br>(`server_only_account`) | 로컬 활성 기록 `0건` · `outbox 0건`이나, 현재 기기 계정의 **서버에 기록·댓글·반응 또는 다른 연결 기기가 `1건 이상` 존재**하는 상태(초기 `pull` 전 또는 로컬 캐시만 비운 기기 등) | **무확인 자동 병합 및 무확인 덮어쓰기 모두 금지** · 사용자에게 현재 서버 계정의 데이터 존재를 알리고 **㉠ `이 기기만 새 타임라인으로 전환`(비병합 — 기존 서버 계정 데이터와 그 계정의 다른 기기들은 삭제·해제하지 않고 그대로 보존)**, **㉡ `현재 계정 기록과 합치고 연결`(병합 — 기존 계정 기기 해제·되돌릴 수 없음 명시)**, **㉢ `취소`** 중 직접 선택하게 함 *(서버 범위를 확인할 수 없으면 연결 보류·재시도 안내)* | 양쪽 서버 계정(`watch_logs`, 댓글, 반응, 추천 제외 목록, `user_devices`) 및 현재 기기 세션·토큰 변경 `0건` |
-| **③ 로컬 기록 또는 미전송 변경(`outbox`)이 남은 기기**<br>(`local_or_outbox_dirty`) | 로컬 활성 기록 `1건 이상` **또는** 미전송 `pending`/`failed` `outbox` 변경이 `1건 이상` 존재하는 기기 | **자동 병합 금지 → 명시적 병합 동의 필수** · 영향받는 기록 건수(로컬+서버 보유분)와 *"합친 뒤에는 되돌릴 수 없어요"*를 고지하고, `기록 합치고 연결하기`에 동의했을 때만 미전송 `outbox`(작품·기록·수정 이력 ID 보존)를 먼저 안전하게 반영·이관한 뒤 병합 연결 수행 *(비병합 덮어쓰기로 미전송 `outbox`를 버리는 동작 금지)* | 로컬 DB(`IndexedDB`/`Room`/`SQLite`), 미전송 `outbox` 대기열, 기존 `userId`/`deviceId` 및 양쪽 서버 계정 데이터 변경 `0건` |
-| **④ 같은 계정 재연결**<br>(`same_account_reconnect`) | 스캔 기기의 현재 `userId`가 QR을 발급한 대상 계정의 `userId`와 동일한 경우 | **계정 병합 없음 (`mergeUsers` 호출 금지)** · 현재 `deviceId`가 활성 상태이면 새 중복 기기를 만들지 않고 `"이미 같은 타임라인에 연결된 기기예요."` 안내 후 일반 동기화(`push`/`pull`)만 수행. 과거 해제된(`401`) 기기에서 같은 계정을 다시 연결하는 경우에만 병합 없이 해당 계정에 활성 기기로 재등록(동일 `userId` 소유 `outbox` 보존) | 기존 기록·이력·`outbox`·연결된 타 기기 목록 모두 그대로 보존(중복 `user_devices` 행 생성 `0건`) |
+| **0순위 — 소유·범위 미확인 보류**<br>(`hold_unverified`) | 금고 판독 지연(`vaultReadDeferred`), 해제·복구 후보 미확정 등으로 **소유자가 확인되지 않은 대기열(`outbox`)**이 있거나, 현재 등록 계정이 있으나 서버 보유 범위 조회가 실패(`unknown`)한 상태 | **전환·병합 모두 보류 (실행 차단)** · 소유와 서버 범위가 확인될 때까지 자동 전환이나 자동 병합을 진행하지 않고 재확인 안내 표시 | 로컬 DB, 미전송 `outbox`, 현재 세션 및 양쪽 서버 계정·기기 연결 변경 `0건` |
+| **1순위 — ④ 같은 계정 재연결**<br>(`same_account_reconnect`) | 스캔 기기의 확인된 `userId`가 QR 발급 대상 계정의 `userId`와 이미 동일한 경우 *(동일 계정 소유의 미전송 `outbox`가 남아 있는 활성 기기도 ③이 아닌 여기에 해당)* | **계정 병합 없음 (`mergeUsers` 호출 금지)** · 활성 기기면 중복 `user_devices` 행을 만들지 않고 `"이미 같은 타임라인에 연결된 기기예요."` 안내와 함께 남은 동일 계정 `outbox`를 `push`하고 최신 상태를 `pull`함. 과거 해제된(`401`) 기기에서 같은 계정을 다시 연결할 때만 병합 없이 활성 기기로 재등록 후 동일 계정 `outbox` 동기화 | 기존 기록·이력·동일 계정 `outbox`·연결된 타 기기 목록 모두 보존(중복 기기 행 생성 `0건`) |
+| **2순위 — ③ 로컬 기록 또는 미전송 변경 보유 기기**<br>(`local_or_outbox_dirty`) | 위 0·1순위가 아니면서(**미등록 상태에서 남긴 로컬 기록·미전송 변경 `>= 1건` 포함**), 로컬 활성 기록 `1건 이상` **또는** 소유가 확인된 미전송 `outbox`가 `1건 이상` 있는 기기 | **자동 전환·자동 병합 금지 → 전체 영향 고지 후 명시적 병합 동의 필수** · 로컬 기록·미전송 변경뿐 아니라(등록 계정인 경우) 현재 계정의 서버 기록·댓글·반응 합산 영향, 이전 계정의 타 기기 연결 해제, 되돌릴 수 없음을 모두 고지함. `계정 합치고 연결하기` 동의 시에만(미등록 기기는 임시 계정/스냅샷 반영을 포함해) 미전송 `outbox`의 작품·기록·이력 ID를 유실 없이 반영한 뒤 병합 연결 수행 | `취소` 시 로컬 DB(`IndexedDB`/`Room`/`SQLite`), 미전송 `outbox`, 현재 세션 및 양쪽 서버 계정·타 기기 연결 변경 `0건` |
+| **3순위 — ② 로컬·대기열은 `0건`이나 서버에 데이터·타 기기가 있는 계정**<br>(`server_only_account`) | 로컬 활성 기록 `0건` · `outbox 0건`이지만, 현재 연결된 다른 `userId`의 서버 계정에 **기록, 공개 댓글, 반응, 또는 다른 연결 기기 중 하나라도 `1개 이상` 존재**하는 상태 | **무확인 자동 병합·덮어쓰기 금지** · 서버에 기록이 없더라도 댓글·반응·타 기기 존재를 단정 없이 정확히 알리고 **㉠ `이 기기만 전환하기`(비병합 — 이전 서버 계정의 기록·댓글·반응과 다른 기기 연결을 그대로 보존)**, **㉡ `계정 합치고 연결하기`(병합 — 이전 계정의 기록·댓글·반응 이전 + 이전 계정 타 기기 연결 해제 + 되돌릴 수 없음 고지)**, **㉢ `취소`** 중 선택하게 함 | `취소` 시 변경 `0건` · `이 기기만 전환하기` 선택 시에도 **이전 서버 계정의 기록·댓글·반응과 다른 기기 연결은 삭제·해제 없이 그대로 보존** |
+| **4순위 — ① 빈 새 기기**<br>(`empty_device`) | **로컬 활성 기록 `0건` AND 미전송 `outbox 0건`**이면서, 미등록 기기이거나 현재 등록된 계정의 서버 기록·공개 댓글·반응·타 활성 기기가 **모두 `0`임이 확인된 경우에만** 해당 | **비병합 전환 (`oldUserId` 미전달)** · 확인 시트에서 `타임라인 연결하기` 승인 시 계정 병합 없이 대상 계정에 새 `deviceId`만 등록하고 최신 타임라인을 `pull` | 동의 전·`취소` 시 새 `deviceId` 발급·세션 교체 없음(양쪽 변경 `0건`) |
 
 ### 3. 기기 연결 성공과 `#280` 수정 이력 복원 완료 시점의 분리
 
@@ -91,10 +95,11 @@
 | QR 표시 시트 제목 | `다른 기기에서 이 QR 코드를 스캔해 주세요` | `Scan this QR code on your other device` |
 | QR 표시 시트 프라이버시 고지 | `내 다른 기기를 연결할 때만 사용해 주세요. 캡처하거나 다른 사람에게 공유하지 마세요.` | `Use this only to connect your own device. Don’t screenshot or share this code.` |
 | QR 표시 중 불러오기 / 유효 시간 만료 | `연결용 QR 코드를 준비하고 있어요…` / `QR 코드 유효 시간이 지났어요. 새로 만들어 다시 스캔해 주세요.` (`새 QR 코드 만들기`) | `Preparing your connection QR code…` / `This QR code expired. Generate a new one and scan again.` (`Generate new QR code`) |
-| 스캔 확인 — ① 빈 새 기기 (`로컬·서버 모두 0건`) | `기존 타임라인을 이 기기에 연결할까요?` (`타임라인 연결하기` / `취소`) | `Connect your existing timeline to this device?` (`Connect timeline` / `Cancel`) |
-| 스캔 확인 — ② 서버에만 기록이 있는 기기 | `이 기기에 연결된 이전 타임라인에 기록이 남아 있어요. 합치지 않고 이 기기만 새 타임라인으로 전환할지 골라 주세요.` (`이 기기만 전환하기` / `기록 합치고 연결하기` / `취소`) | `The previous timeline on this device still has saved records. Choose whether to switch only this device or merge both timelines.` (`Switch this device only` / `Merge and connect` / `Cancel`) |
-| 스캔 확인 — ③ 로컬 기록·미전송 변경 보유 기기 (`{count}건`) | `이 기기에 남긴 기록 {count}건을 연결할 타임라인과 합칠까요? 합친 뒤에는 되돌릴 수 없어요.` (`기록 합치고 연결하기` / `취소`) | `Merge {count} records on this device with the connected timeline? This can’t be undone.` (`Merge and connect` / `Cancel`) |
-| 안내 — ④ 이미 같은 계정인 기기 | `이미 같은 타임라인에 연결된 기기예요.` | `This device is already connected to this timeline.` |
+| 스캔 확인 — ① 빈 새 기기 (`로컬·대기열·서버 모두 0`) | `기존 타임라인을 이 기기에 연결할까요?` (`타임라인 연결하기` / `취소`) | `Connect your existing timeline to this device?` (`Connect timeline` / `Cancel`) |
+| 스캔 확인 — ② 로컬·대기열은 `0`이나 이전 계정에 서버 데이터(기록·댓글·반응) 또는 다른 기기가 있는 경우 | `이 기기의 이전 계정에 남겨둔 데이터(기록·댓글·반응)나 연결된 다른 기기가 있어요. ‘이 기기만 전환하기’나 ‘취소’를 고르면 이전 계정과 다른 기기는 그대로 유지돼요. ‘계정 합치고 연결하기’를 고르면 이전 계정의 기록·댓글·반응이 연결할 타임라인으로 옮겨지고 이전 계정의 다른 기기 연결이 해제돼요. 합친 뒤에는 되돌릴 수 없어요.` (`이 기기만 전환하기` / `계정 합치고 연결하기` / `취소`) | `The previous account on this device has saved data (records, comments, or reactions) or other connected devices. Choose ‘Switch this device only’ or ‘Cancel’ to keep the previous account and its other devices untouched. Choose ‘Merge accounts and connect’ to move its records, comments, and reactions into the connected timeline and disconnect other devices on the previous account. This can’t be undone.` (`Switch this device only` / `Merge accounts and connect` / `Cancel`) |
+| 스캔 확인 — ③ 이 기기에 로컬 기록·미전송 변경이 남은 경우 (현재 계정 서버 데이터 포함) | `이 기기에 보관된 기록·미전송 변경과 현재 계정의 기록·댓글·반응을 연결할 타임라인으로 모두 합칠까요? 이전 계정에 연결된 다른 기기는 연결이 해제되며, 합친 뒤에는 되돌릴 수 없어요. 취소하면 현재 데이터와 기기 연결은 그대로 유지돼요.` (`계정 합치고 연결하기` / `취소`) | `Merge the records and unsent changes on this device—along with any server records, comments, and reactions on the current account—into the connected timeline? Other devices on the previous account will be disconnected, and this can’t be undone. Choose ‘Cancel’ to keep your current data and device connections as is.` (`Merge accounts and connect` / `Cancel`) |
+| 안내 — ④ 이미 같은 계정인 기기 | `이미 같은 타임라인에 연결된 기기예요. 변경 사항을 동기화할게요.` | `This device is already connected to this timeline. Syncing your changes.` |
+| 보류 — 0순위 소유·범위 미확인 대기열 / 확인 중 상태 변경 | `이 기기의 변경 사항이나 이전 계정 상태를 아직 확인하지 못했어요. 현재 연결 상태를 먼저 확인한 뒤 다시 시도해 주세요.` / `확인하는 동안 기기의 기록이나 계정 상태가 바뀌었어요. 최신 내용을 다시 확인해 주세요.` | `Couldn’t verify local changes or the previous account on this device yet. Check your current connection status first, then try again.` / `Records or account status on this device changed while confirming. Please review the updated details.` |
 | 오류 — 만료되었거나 이미 사용된 QR (코드 폴백 포함) | `이미 사용했거나 만료된 QR 코드예요. 기존 기기에서 새 QR 코드를 열거나 기록 연결 코드를 입력해 주세요.` | `This QR code was already used or expired. Open a fresh QR code on your other device or enter your record connection code.` |
 | 오류 — 유효하지 않은 QR | `ottline 기기 연결용 QR 코드가 아니에요. 기존 기기의 내 공간에서 연 QR 코드인지 확인해 주세요.` | `This isn’t an ottline device connection QR code. Check that you opened it from My space on your other device.` |
 | 오류 — 카메라 권한 거부 (폴백 행동 포함) | `카메라 권한이 꺼져 있어 스캔할 수 없어요. 기기 설정에서 허용하거나 기록 연결 코드를 직접 입력해 주세요.` (`기록 연결 코드 입력하기`) | `Camera access is turned off. Allow it in device settings or enter your record connection code instead.` (`Enter record connection code`) |
@@ -138,9 +143,9 @@
 
 구현 카드 분리 전 아래 4가지를 API·모바일·데스크톱 담당과 확정한다:
 
-1. **단기 만료 · 1회성 토큰 및 사전 상태 확인(`prepare`) + 교환(`exchange`) 분리**: 영구 `기록 연결 코드` 대신 짧은 TTL(예: 120~180초 검토)의 1회용 토큰 발급·취소·사전 확인·교환 API 설계. 스캔 직후 교환(병합)을 바로 실행하지 않고, 먼저 현재 기기 인증 기준으로 **위 계정 상태 4분류(특히 ② 서버에만 기록·타 기기가 있는 계정인지, ④ 같은 계정인지)**를 판별한 뒤 사용자 선택(`비병합 기기 전환` vs `계정 병합` vs `취소`)에 맞춰 원자적으로 확정(`AccountWriteLock` 및 rate limit 포함).
+1. **단기 만료 · 1회성 토큰 및 사전 상태 확인(`prepare`) + 확정 직전 재검증(`exchange`)**: 영구 `기록 연결 코드` 대신 짧은 TTL(예: 120~180초 검토)의 1회용 토큰 발급·취소·사전 확인·교환 API 설계. 스캔 직후 교환(병합)을 바로 실행하지 않고, 현재 기기 상태와 서버 보유 범위(기록·댓글·반응·연결 기기 수)를 위 **0~4순위**로 판별하며, 확인 시트 오픈 후 로컬/서버 상태가 달라진 경우 재판정하도록 설계(`AccountWriteLock` 및 rate limit 포함).
 2. **앱 내 스캐너 전용 페이로드 vs OS 기본 카메라 스캔 경계**: URL 쿼리·브라우저 히스토리·리퍼러·서버 액세스 로그에 토큰이 남지 않도록 **앱 내 스캐너 전용 불투명 페이로드**(또는 토큰 미포함 안내 경로) 중 가장 안전한 형식 확정.
-3. **미전송 `outbox` 무손실 병합 및 `#280` 비동기 복원 연동**: ③ 기록·미전송 변경 보유 기기에서 병합 동의 시 로컬 `outbox`(작품·기록·이력 ID 보존) 유실 방지 순서와, 연결 성공 확정 이후 `#280` 백그라운드 이력 복원(`GET /api/logs/history/page`, 중단 후 커서 재개 포함) 연결 구조 확인.
+3. **동일 작품 병합 시 양쪽 수정 이력 보존([#358](https://github.com/chawon/ott/issues/358)) · 미전송 `outbox` 무손실 병합 · `#280` 비동기 복원 연동**: 먼저 [#358](https://github.com/chawon/ott/issues/358)에서 기존 코드 병합 포함 동일 작품 병합 시 양쪽 `watch_log_history` 누락 방지 계약을 검증·확정하고, 미등록 기기를 포함한 ③ 로컬·미전송 `outbox` 보유 기기의 ID 보존 병합 순서와 `#280` 백그라운드 이력 복원(`GET /api/logs/history/page`, 중단 후 커서 재개 포함) 연결 구조를 확인.
 4. **`#169` 공통 계측 스키마 확정**: 위 `flowId`·`attemptId`·`method`(Apple `native_handoff` 2경로 포함)·`mergeMode`·`outcome`/`failureReason` 수집 및 관리자 집계에서 수단별 퍼널과 고유 기기 연결 성공 `1회`를 분리 조회하는 스키마 확정.
 
 ---
