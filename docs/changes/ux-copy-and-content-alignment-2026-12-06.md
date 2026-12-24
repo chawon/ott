@@ -150,6 +150,20 @@
 
 ## 출시와 복구
 
+### 12월 21일 Web 운영 확인
+
+[Web #264](https://github.com/chawon/ott/issues/264) · [AI 연결 안내 #339](https://github.com/chawon/ott/issues/339) · [PR #349](https://github.com/chawon/ott/pull/349) · [병합 커밋 `62d07da`](https://github.com/chawon/ott/commit/62d07da5b078b78592fd36395163ffad6833f9b6) · [main 검사](https://github.com/chawon/ott/actions/runs/50752567190) · [Web 배포](https://github.com/chawon/ott/actions/runs/50753527186)
+
+12월 21일 16시 45분 15초(KST)에 공개 버전 주소에서 Web `62d07da`를 처음 확인했다. 같은 날 16시 45분 18초에 아래 공개 주소의 한·영 응답을 확인했다. API는 `b93b5b7`을 유지했고 데이터베이스 변경은 없었다.
+
+- [타임라인](https://ottline.app/timeline)과 [영어 타임라인](https://ottline.app/en/timeline)에서 목록과 달력을 전환하고 ‘아껴둔 이야기 포함’을 선택했다. 회상 카드의 제목은 ‘다시 꺼내 보는 기억’이다. 기존 API의 `candidate.window`에 따라 1년 전·반년 전·한 달 전을 구분한다. 홈과 상세의 ‘그날의 온기’는 유지했다.
+- [FAQ](https://ottline.app/faq)와 [영어 FAQ](https://ottline.app/en/faq)의 질문과 답변 각 8개가 검색용 구조화 데이터와 일치했다. 카드 저장과 외부 전송을 구분하고, 연결 없이 질문을 복사할 때와 AI 읽기 권한을 승인할 때 각각 어디서 선택하는지 안내한다. 두 언어의 [AI 연결 안내](https://ottline.app/ai/connect)에서 `https://ottline.app/mcp`를 확인했다.
+- [서비스 소개](https://ottline.app/about)의 언어별 기능 목록 6개, [사이트맵](https://ottline.app/sitemap.xml)의 공개 주소 21개와 [llms.txt](https://ottline.app/llms.txt)의 링크 12개를 대조했다. [IndexNow](https://github.com/chawon/ott/actions/runs/50753527186/job/156615757003)가 URL 21개를 접수했다(HTTP 200). [AI 유입 #226](https://github.com/chawon/ott/issues/226)과 [검색 유입 #190](https://github.com/chawon/ott/issues/190)에서는 12월 19일 ChatGPT 1.1.0 게시와 이번 Web 반영 시각을 구분한다.
+- 운영 Web Pod에 연결한 브라우저에서 API 응답을 합성 데이터로 대체해 한·영 2→3건 전환과 회상 세 구간, 키보드 복귀, 주간 닫기와 이전 계정 응답 폐기를 확인했다. 같은 Pod에서 공개 URL 21개와 비공개 경로 11개·리디렉션 3개의 검색 노출 설정을 확인했다. [격리 검증](https://github.com/chawon/ott/issues/264#issuecomment-7904031114)에서는 실제 API와 합성 계정으로 회상 세 구간, CSV 원점수와 느낌, 복구 카드, 설치형 Chromium 오프라인 재실행과 재연결을 확인했다. 실제 휴대폰 설치판과 화면 읽기 음성은 별도 확인이 필요하다.
+- Web 교체 중 새 Pod가 서비스에 연결된 시각은 16시 45분 14초였다. 교체 전후 공개 버전 조회 41회가 모두 200이었다. 첫 영어 FAQ 브라우저 검사에서 한 번 불일치가 있었으나 공개 HTML과 구조화 데이터는 일치했다. 별도 브라우저 세션에서 화면 로딩을 마친 뒤 한국어·영어 각 3회 모두 8문항이 일치했다.
+
+복구가 필요하면 [직전 Web `b93b5b7`](https://github.com/chawon/ott/actions/runs/50732048179)으로 되돌린 뒤 달력과 FAQ, 내 공간의 오프라인 안내를 확인한다.
+
 ### 12월 19일 Web 운영 확인
 
 [Web #261](https://github.com/chawon/ott/issues/261) · [PR #320](https://github.com/chawon/ott/pull/320) · [병합 커밋 `ece9f67`](https://github.com/chawon/ott/commit/ece9f6755cdcefc07f3ff5b8bea66804cf07e25d) · [Web CI](https://github.com/chawon/ott/actions/runs/50462324504) · [운영 배포](https://github.com/chawon/ott/actions/runs/50462877034)

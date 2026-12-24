@@ -110,11 +110,14 @@ jobs:
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-ai-timeline-copy.mjs
           npm run test:locale-navigation --workspace ott
           TIMELINE_TEST_URL=http://127.0.0.1:3000 npm run test:timeline-scroll --workspace ott
+          WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-timeline-calendar.mjs
           WEB_STORAGE_PROFILE_DIR=/tmp/ott-web-storage-ci npm run test:web-storage --workspace ott -- --seed
           WEB_STORAGE_PROFILE_DIR=/tmp/ott-web-storage-ci npm run test:web-storage --workspace ott
           npm run test:book-search --workspace ott
           npm run test:web-accessibility --workspace ott
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-home-record-state.mjs
+          WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-device-revocation.mjs
+          WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-device-recovery.mjs
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-record-save-intent.mjs
           WEB_RUNTIME_URL=http://127.0.0.1:3000 npm run test:store-acquisition-runtime --workspace ott
           WEB_RUNTIME_URL=http://127.0.0.1:3000 node apps/web/scripts/test-year-end-recap.mjs

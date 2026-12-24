@@ -1,11 +1,13 @@
 import { authorizationRequest } from "@/lib/ai/approvalContract";
 import { approvalCopy } from "@/lib/ai/approvalCopy";
+import { saveApprovalRecoveryCard } from "@/lib/ai/approvalRecoveryCard";
 import {
   approvalConflict,
   approveBrowser,
   type BrowserApprovalOption,
   checkBrowserApproval,
   createApprovalBridge,
+  prepareEmptyBrowser,
 } from "@/lib/ai/browserApproval";
 
 function enhanceApproval() {
@@ -16,6 +18,13 @@ function enhanceApproval() {
   const summary = document.getElementById("browser-summary");
   const button = document.querySelector<HTMLButtonElement>("#connect-browser");
   const warning = document.getElementById("browser-error");
+  const recovery = document.getElementById("browser-recovery");
+  const recoveryHeading = document.getElementById("recovery-heading");
+  const recoveryLabel = document.getElementById("recovery-label");
+  const recoveryCode = document.getElementById("recovery-code");
+  const recoveryStatus = document.getElementById("recovery-status");
+  const copyCode = document.querySelector<HTMLButtonElement>("#copy-recovery-code");
+  const saveCard = document.querySelector<HTMLButtonElement>("#save-recovery-card");
   if (
     !codeForm ||
     !checkbox ||
@@ -23,7 +32,14 @@ function enhanceApproval() {
     !browser ||
     !summary ||
     !button ||
-    !warning
+    !warning ||
+    !recovery ||
+    !recoveryHeading ||
+    !recoveryLabel ||
+    !recoveryCode ||
+    !recoveryStatus ||
+    !copyCode ||
+    !saveCard
   )
     return;
 
@@ -32,8 +48,8 @@ function enhanceApproval() {
   );
   if (!parsed.success) return;
   const authorization = parsed.data;
-  const copy =
-    approvalCopy[document.documentElement.lang === "ko" ? "ko" : "en"];
+  const locale = document.documentElement.lang === "ko" ? "ko" : "en";
+  const copy = approvalCopy[locale];
   const bridge = createApprovalBridge(
     "/chatgpt/oauth/authorize/bridge",
     authorization,
@@ -61,6 +77,15 @@ function enhanceApproval() {
 
   const setOption = (next: BrowserApprovalOption) => {
     option = next;
+    recovery.hidden = next.mode !== "empty_ready";
+    summary.hidden = next.mode === "empty_ready";
+    if (next.mode === "empty_ready") {
+      recoveryHeading.textContent = next.createdHere ? copy.emptyReadyTitle : copy.emptyReadyCodeLabel;
+      recoveryLabel.hidden = !next.createdHere;
+      recoveryCode.textContent = next.pairingCode;
+    } else {
+      recoveryCode.textContent = "";
+    }
     button.hidden = next.mode === "checking" || next.mode === "unavailable";
     switch (next.mode) {
       case "checking":
@@ -76,6 +101,9 @@ function enhanceApproval() {
       case "local_sync":
         summary.textContent = copy.localCount(next.count);
         button.textContent = copy.syncAndConnect;
+        break;
+      case "empty_ready":
+        button.textContent = browser.dataset.finishLabel ?? copy.finishEmpty(copy.untitled);
         break;
       case "empty":
         summary.textContent = copy.startHelp;
@@ -94,6 +122,8 @@ function enhanceApproval() {
     busy = value;
     button.disabled = value;
     checkbox.disabled = value;
+    copyCode.disabled = value;
+    saveCard.disabled = value;
     for (const submit of submitButtons) submit.disabled = value;
   };
 
@@ -102,18 +132,28 @@ function enhanceApproval() {
       return;
     setBusy(true);
     warning.hidden = true;
+    summary.hidden = false;
     summary.textContent = copy.working;
     try {
-      const response = await approveBrowser({
-        method: option.mode,
-        option,
-        authorization,
-        bridge,
-        includeContext: checkbox.checked,
-        connected: (next) => {
-          option = next;
-        },
-      });
+      let response: Response;
+      if (option.mode === "empty") {
+        const started = await prepareEmptyBrowser(authorization, bridge);
+        if (started.option) {
+          setOption(started.option);
+          recoveryHeading.focus();
+          return;
+        }
+        response = started.response;
+      } else {
+        response = await approveBrowser({
+          method: option.mode === "local_sync" ? "local_sync" : "browser",
+          option,
+          authorization,
+          bridge,
+          includeContext: checkbox.checked,
+          connected: (next) => { option = next; },
+        });
+      }
       const result = await response.json();
       if (response.ok && typeof result.redirect === "string") {
         window.location.assign(result.redirect);
@@ -136,6 +176,22 @@ function enhanceApproval() {
     }
   };
 
+  const keepCode = async (asCard: boolean) => {
+    if (option.mode !== "empty_ready") return;
+    recoveryStatus.hidden = true;
+    const { pairingCode } = option;
+    try {
+      if (asCard) await saveApprovalRecoveryCard(pairingCode, locale);
+      else await navigator.clipboard.writeText(pairingCode);
+      recoveryStatus.textContent = asCard ? copy.savedRecoveryCard : copy.copiedCode;
+    } catch {
+      recoveryStatus.textContent = asCard ? copy.saveRecoveryCardFailed : copy.copyCodeFailed;
+    }
+    recoveryStatus.hidden = false;
+  };
+
+  copyCode.addEventListener("click", () => void keepCode(false));
+  saveCard.addEventListener("click", () => void keepCode(true));
   checkbox.checked = false;
   updateConsent();
   checkbox.addEventListener("change", updateConsent);

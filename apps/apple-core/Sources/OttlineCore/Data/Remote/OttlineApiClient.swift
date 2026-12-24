@@ -150,7 +150,7 @@ public final class OttlineApiClient: @unchecked Sendable {
             var code: String?
             var msg = "HTTP \(http.statusCode)"
             if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                code = obj["code"] as? String
+                code = (obj["code"] as? String) ?? (obj["error"] as? String)
                 if let m = (obj["message"] as? String) ?? (obj["error"] as? String), !m.isEmpty {
                     msg = m
                 }
@@ -319,6 +319,64 @@ public final class OttlineApiClient: @unchecked Sendable {
     public func getLogHistory(logId: String) async throws -> [WatchLogHistoryItem] {
         let req = try makeRequest(path: "/logs/\(logId)/history", requireAuth: true)
         return try await send(req, as: [WatchLogHistoryItem].self)
+    }
+
+    public func getCalendarMonthPage(
+        month: String,
+        timeZone: String,
+        contentType: String = "all",
+        includeWishlist: Bool = false,
+        limit: Int = 50,
+        cursor: String? = nil,
+        userIdOverride: String? = nil,
+        deviceIdOverride: String? = nil
+    ) async throws -> CalendarMonthPageResponse {
+        var q: [URLQueryItem] = [
+            URLQueryItem(name: "month", value: month),
+            URLQueryItem(name: "timeZone", value: timeZone),
+            URLQueryItem(name: "contentType", value: contentType),
+            URLQueryItem(name: "includeWishlist", value: includeWishlist ? "true" : "false"),
+            URLQueryItem(name: "limit", value: String(limit.clamped(to: 1...100)))
+        ]
+        if let cursor, !cursor.isEmpty {
+            q.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        let req: URLRequest
+        if let uid = userIdOverride, !uid.isEmpty,
+           let did = deviceIdOverride, !did.isEmpty {
+            req = try makeRequest(
+                path: "/logs/calendar/month",
+                queryItems: q,
+                requireAuth: false,
+                extraHeaders: ["X-User-Id": uid, "X-Device-Id": did],
+                includeIdentityHeaders: false
+            )
+        } else {
+            req = try makeRequest(path: "/logs/calendar/month", queryItems: q, requireAuth: true)
+        }
+        return try await send(req, as: CalendarMonthPageResponse.self, checkAuthRevocation: true)
+    }
+
+    public func getCalendarRecall(
+        timeZone: String,
+        userIdOverride: String? = nil,
+        deviceIdOverride: String? = nil
+    ) async throws -> RecallEvaluationResponse {
+        let q = [URLQueryItem(name: "timeZone", value: timeZone)]
+        let req: URLRequest
+        if let uid = userIdOverride, !uid.isEmpty,
+           let did = deviceIdOverride, !did.isEmpty {
+            req = try makeRequest(
+                path: "/logs/calendar/recall",
+                queryItems: q,
+                requireAuth: false,
+                extraHeaders: ["X-User-Id": uid, "X-Device-Id": did],
+                includeIdentityHeaders: false
+            )
+        } else {
+            req = try makeRequest(path: "/logs/calendar/recall", queryItems: q, requireAuth: true)
+        }
+        return try await send(req, as: RecallEvaluationResponse.self, checkAuthRevocation: true)
     }
 
     // MARK: - 3. Titles & Catalog & KDC
@@ -517,7 +575,7 @@ public final class OttlineApiClient: @unchecked Sendable {
             var code: String?
             var msg = "HTTP \(http.statusCode)"
             if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                code = obj["code"] as? String
+                code = (obj["code"] as? String) ?? (obj["error"] as? String)
                 if let m = (obj["message"] as? String) ?? (obj["error"] as? String), !m.isEmpty {
                     msg = m
                 }
@@ -596,6 +654,45 @@ public final class OttlineApiClient: @unchecked Sendable {
             _ = try await sendData(req, checkAuthRevocation: false)
         } catch {
             // Analytics failures are non-blocking
+        }
+    }
+
+    public func trackCalendarAnalyticsEvent(
+        _ event: CalendarAnalyticsEventRequest,
+        clientId: String,
+        ownerUserId: String?,
+        clientPlatformOverride: String? = nil
+    ) async -> CalendarEventSendOutcome {
+        do {
+            let body = try JSONEncoder().encode(event)
+            var headers: [String: String] = [
+                "X-Client-Id": clientId,
+                "X-Client-Platform": clientPlatformOverride ?? Self.defaultClientPlatform
+            ]
+            if let owner = ownerUserId, !owner.isEmpty {
+                headers["X-User-Id"] = owner
+            }
+            let req = try makeRequest(
+                path: "/nalytic/events",
+                method: "POST",
+                bodyData: body,
+                requireAuth: false,
+                extraHeaders: headers,
+                includeIdentityHeaders: false
+            )
+            let (_, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse else {
+                return .retryableFailure
+            }
+            if (200...299).contains(http.statusCode) {
+                return .sent
+            }
+            if http.statusCode == 400 {
+                return .dropBadRequest
+            }
+            return .retryableFailure
+        } catch {
+            return .retryableFailure
         }
     }
 

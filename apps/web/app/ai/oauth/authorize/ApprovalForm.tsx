@@ -4,14 +4,16 @@ import { useEffect, useRef, useState } from "react";
 
 import type { AuthorizationRequest } from "@/lib/ai/approvalContract";
 import { approvalCopy } from "@/lib/ai/approvalCopy";
+import { saveApprovalRecoveryCard } from "@/lib/ai/approvalRecoveryCard";
 import {
   approvalConflict, approveBrowser, type BrowserApprovalMethod, type BrowserApprovalOption,
-  checkBrowserApproval, createApprovalBridge,
+  checkBrowserApproval, createApprovalBridge, prepareEmptyBrowser,
 } from "@/lib/ai/browserApproval";
 
 import styles from "./approval.module.css";
 
-type Method = BrowserApprovalMethod | "code" | "deny";
+type Method = BrowserApprovalMethod | "create_empty" | "code" | "deny";
+type RecoveryStatus = "copiedCode" | "copyCodeFailed" | "savedRecoveryCard" | "saveRecoveryCardFailed";
 const bridgePath = "/ai/oauth/authorize/bridge";
 type ErrorKey = "invalidRequest" | "invalidCode" | "invalidDevice" | "conflict" | "unavailable";
 
@@ -21,10 +23,14 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
   clientName: string;
 }) {
   const copy = approvalCopy[locale];
+  const app = clientName.trim() || copy.untitled;
   const [option, setOption] = useState<BrowserApprovalOption>({ mode: "checking" });
   const [selected, setSelected] = useState(false);
   const [error, setError] = useState<ErrorKey>();
   const [busy, setBusy] = useState(false);
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>();
+  const recoveryHeading = useRef<HTMLHeadingElement>(null);
+  const focusRecovery = useRef(false);
   const inFlight = useRef(false);
   const codeInput = useRef<HTMLInputElement>(null);
   const warning = useRef<HTMLParagraphElement>(null);
@@ -44,6 +50,24 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
     else if (error) warning.current?.focus();
   }, [error]);
 
+  useEffect(() => {
+    if (option.mode === "empty_ready" && focusRecovery.current) {
+      focusRecovery.current = false;
+      recoveryHeading.current?.focus();
+    }
+  }, [option.mode]);
+
+  async function keepCode(code: string, asCard: boolean) {
+    setRecoveryStatus(undefined);
+    try {
+      if (asCard) await saveApprovalRecoveryCard(code, locale);
+      else await navigator.clipboard.writeText(code);
+      setRecoveryStatus(asCard ? "savedRecoveryCard" : "copiedCode");
+    } catch {
+      setRecoveryStatus(asCard ? "saveRecoveryCardFailed" : "copyCodeFailed");
+    }
+  }
+
   async function finish(method: Method) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -53,11 +77,22 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
     const includeContext = selected;
     try {
       const bridge = createApprovalBridge(bridgePath, authorization);
-      const response = method === "deny"
-        ? await bridge({ operation: "decision", decision: { method } })
-        : method === "code"
-          ? await bridge({ operation: "decision", decision: { method, pairingCode, includeContext } })
-          : await approveBrowser({ method, option, authorization, bridge, includeContext, connected: setOption });
+      let response: Response;
+      if (method === "create_empty") {
+        const started = await prepareEmptyBrowser(authorization, bridge);
+        if (started.option) {
+          focusRecovery.current = true;
+          setOption(started.option);
+          return;
+        }
+        response = started.response;
+      } else if (method === "deny") {
+        response = await bridge({ operation: "decision", decision: { method } });
+      } else if (method === "code") {
+        response = await bridge({ operation: "decision", decision: { method, pairingCode, includeContext } });
+      } else {
+        response = await approveBrowser({ method, option, authorization, bridge, includeContext, connected: setOption });
+      }
       const result = await response.json();
       if (response.ok && typeof result.redirect === "string") {
         if (codeInput.current) codeInput.current.value = "";
@@ -80,7 +115,7 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
     <main className="approval-shell" lang={locale}>
       <header className="approval-header surface">
         <span className="brand-label">ottline</span>
-        <h1>{copy.heading(clientName.trim() || copy.untitled)}</h1>
+        <h1>{copy.heading(app)}</h1>
       </header>
       <section className={`approval-scope surface ${styles.scope}`} aria-labelledby="ai-shared-fields">
         <h2 id="ai-shared-fields">{copy.scope}</h2>
@@ -104,7 +139,21 @@ export default function ApprovalForm({ locale, authorization, clientName }: {
         </>}
         {option.mode === "empty" && <>
           <p>{copy.startHelp}</p>
-          <button className="button approval-confirm" type="button" disabled={busy} onClick={() => void finish("empty")}>{copy.begin}</button>
+          <button className="button approval-confirm" type="button" disabled={busy} onClick={() => void finish("create_empty")}>{copy.begin}</button>
+        </>}
+        {option.mode === "empty_ready" && <>
+          <div className="approval-recovery">
+            <h2 ref={recoveryHeading} tabIndex={-1}>{option.createdHere ? copy.emptyReadyTitle : copy.emptyReadyCodeLabel}</h2>
+            {option.createdHere && <p>{copy.emptyReadyCodeLabel}</p>}
+            <code data-clarity-mask="true" className="approval-recovery-code">{option.pairingCode}</code>
+            <p>{copy.emptyReadyHelp}</p>
+            <div className="approval-recovery-actions">
+              <button className="button" type="button" disabled={busy} onClick={() => void keepCode(option.pairingCode, false)}>{copy.copyCode}</button>
+              <button className="button" type="button" disabled={busy} onClick={() => void keepCode(option.pairingCode, true)}>{copy.saveRecoveryCard}</button>
+            </div>
+            <p role="status" hidden={!recoveryStatus}>{recoveryStatus && copy[recoveryStatus]}</p>
+          </div>
+          <button className="button approval-confirm" type="button" disabled={busy} onClick={() => void finish("browser")}>{copy.finishEmpty(app)}</button>
         </>}
         <details className="approval-review">
           <summary>{copy.codeOption}</summary>

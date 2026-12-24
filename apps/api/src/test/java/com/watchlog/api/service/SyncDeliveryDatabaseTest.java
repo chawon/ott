@@ -12,14 +12,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
@@ -32,6 +36,7 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -377,6 +382,42 @@ class SyncDeliveryDatabaseTest {
             assertThat(delivered.changes().logs()).extracting(SyncLogDto::id).contains(slowLog);
             assertThat(delivered.changes().titles()).extracting(SyncTitleDto::id).contains(slowTitle);
             assertThat(pull(delivered.serverTime()).changes().logs()).isEmpty();
+        }
+    }
+
+    @Test
+    void aCalendarCursorExpiresWhenAnEarlierTransactionCommitsAfterTheFirstPage() throws Exception {
+        var older = restore(OLD, "earlier record");
+        var newer = restore(OLD.plusDays(1), "later record");
+        var calendar = new MonthlyCalendarService(mock(AuthService.class), logs, JdbcClient.create(jdbc));
+        var reads = new TransactionTemplate(tx.getTransactionManager());
+        reads.setReadOnly(true);
+        reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        Function<String, MonthlyCalendarService.MonthPage> read = cursor -> reads.execute(
+                status -> calendar.month(user, a, "2020-01", "UTC", "all", "false", "1", cursor));
+
+        try (var slow = dataSource.getConnection()) {
+            slow.setAutoCommit(false);
+            try (var statement = slow.prepareStatement("update watch_logs set note = ? where id = ?")) {
+                statement.setString(1, "slow edit");
+                statement.setObject(2, older.log());
+                assertThat(statement.executeUpdate()).isOne();
+            }
+            assertThat(jdbc.update("update watch_logs set note = ?, watched_at = ? where id = ?",
+                    "fast edit", OLD.plusDays(1), newer.log())).isOne();
+
+            var page = read.apply(null);
+            assertThat(page.complete()).isFalse();
+            assertThat(page.items()).extracting(WatchLogDto::note).containsExactly("fast edit");
+            assertThat(read.apply(page.nextCursor()).items()).extracting(WatchLogDto::note).containsExactly("earlier record");
+
+            slow.commit();
+            assertThatThrownBy(() -> read.apply(page.nextCursor()))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                        assertThat(error.getReason()).isEqualTo("cursor_stale");
+                    });
+            assertThat(read.apply(read.apply(null).nextCursor()).items()).extracting(WatchLogDto::note).containsExactly("slow edit");
         }
     }
 

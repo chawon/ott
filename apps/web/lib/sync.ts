@@ -1,11 +1,15 @@
+import { currentAiFirstRecordScope } from "./ai/firstRecordScope";
 import { ApiError, apiForSync, ensureAuthIds } from "./api";
 import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type OutboxItem } from "./db";
+import { waitForLocalData } from "./localDataDeadline";
 import {
   findTitleByProvider,
-  getDeviceId,
   getTitleLocal,
   getUserId,
+  hasDetachedWork,
+  isCurrentDevice,
+  isDeviceDisconnectPending,
   LOG_CACHE_CHECKPOINT_KEY,
   listOutbox,
   outboxLogId as logId,
@@ -13,6 +17,8 @@ import {
   remapLogsForTitle,
   removeLogsByTitleExcept,
   removeTitleLocal,
+  restoreDetachedRecords,
+  resumeLocalDeviceDisconnect,
   setLogSyncStatus,
   upsertLogLocal,
   upsertTitleLocal,
@@ -66,9 +72,16 @@ class SyncRejectedError extends Error {
   }
 }
 
-function emitSyncUpdate() {
+let recordRevision = 0;
+
+export function getSyncRecordRevision() {
+  return recordRevision;
+}
+
+function emitSyncUpdate(recordsChanged = true) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent("sync:updated"));
+  if (recordsChanged) recordRevision++;
+  window.dispatchEvent(new CustomEvent("sync:updated", { detail: { recordsChanged } }));
 }
 
 function getLastSyncAt(userId: string) {
@@ -121,7 +134,7 @@ type OutboxPayload = {
 class AccountChanged extends Error {}
 
 function requireAccount(auth: SyncIdentity) {
-  if (getUserId() !== auth.userId || getDeviceId() !== auth.deviceId)
+  if (!isCurrentDevice(auth) || isDeviceDisconnectPending())
     throw new AccountChanged();
 }
 
@@ -300,7 +313,7 @@ async function cacheLog(
     const updatedAt = row.updatedAt ?? row.deletedAt;
     if (!updatedAt) return;
     await upsertTitleLocal(title);
-    await db.logs.put({ ...log, titleId, updatedAt });
+    await db.logs.put({ ...log, titleId, updatedAt, cachedFor: getUserId() ?? undefined });
   } else {
     await upsertLogLocal(log);
   }
@@ -337,6 +350,7 @@ async function pullChanges(auth: SyncIdentity) {
   });
   requireAccount(auth);
   if (res.serverTime) setLastSyncAt(auth.userId, res.serverTime);
+  return res.changes.logs.length > 0 || res.changes.titles.length > 0;
 }
 
 async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
@@ -458,18 +472,22 @@ async function markAttemptFailed(
   });
 }
 
-async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
+async function syncAccount(auth: SyncIdentity, ownedOnly = false): Promise<SyncState> {
+  await restoreDetachedRecords(auth);
   const items = await accountTransaction(auth, async () => {
     const rows = await listOutbox();
     for (const row of rows) {
-      if (!row.userId) {
-        // Existing v2/v3 rows have no ownership field. Bind before the first request.
-        row.userId =
-          localStorage.getItem("watchlog.lastSyncUserId") ?? auth.userId;
+      if (row.userId || row.ownershipUnverified) continue;
+      if (ownedOnly) {
+        // A reconnected account does not establish ownership of older local rows.
+        await db.outbox.update(row.id, { ownershipUnverified: true });
+      } else {
+        row.userId = localStorage.getItem("watchlog.lastSyncUserId") ?? auth.userId;
         await db.outbox.update(row.id, { userId: row.userId });
       }
     }
-    return rows.filter((row) => row.userId === auth.userId);
+    return rows.filter((row) => !row.ownershipUnverified && row.userId === auth.userId);
+
   });
   const snapshot = new Map(items.map((item) => [item.id, item]));
   const unverified = new Set<string>();
@@ -478,7 +496,7 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
     if (unverified.has(logId(queued))) continue;
     const item = await accountTransaction(auth, async () => {
       const row = await db.outbox.get(queued.id);
-      if (!row || row.userId !== auth.userId) return;
+      if (!row || row.ownershipUnverified || row.userId !== auth.userId) return;
       // Another tab can save an edit before the push or its conflict read returns.
       if (!row.phase) await db.outbox.update(row.id, { phase: "sending" });
       return row;
@@ -503,6 +521,7 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
       emitSyncUpdate();
     } catch (error) {
       if (error instanceof AccountChanged) throw error;
+      requireAccount(auth);
       if (isOffline()) return { status: "offline", failure: null };
       await markAttemptFailed(
         auth,
@@ -523,14 +542,16 @@ async function syncAccount(auth: SyncIdentity): Promise<SyncState> {
       break;
     }
   }
-  await pullChanges(auth);
-  emitSyncUpdate();
+  emitSyncUpdate(await pullChanges(auth));
   return failure ? { status: "failed", failure } : IDLE_SYNC_STATE;
 }
 
 async function runSyncCycle(): Promise<SyncState> {
+  await resumeLocalDeviceDisconnect();
   if (isOffline()) return { status: "offline", failure: null };
-  if (!getUserId() && !(await db.outbox.count())) return IDLE_SYNC_STATE;
+  if (!getUserId() && await waitForLocalData(hasDetachedWork())) return IDLE_SYNC_STATE;
+  if (!getUserId() && !(await waitForLocalData(db.outbox.filter((item) => !item.userId).count())))
+    return IDLE_SYNC_STATE;
 
   let auth: Awaited<ReturnType<typeof ensureAuthIds>>;
   try {
@@ -540,16 +561,40 @@ async function runSyncCycle(): Promise<SyncState> {
   }
   if (!auth.userId || !auth.deviceId)
     return { status: "failed", failure: "auth" };
+  const device = { userId: auth.userId, deviceId: auth.deviceId };
   try {
-    return await syncAccount({ userId: auth.userId, deviceId: auth.deviceId });
+    return await syncAccount(device);
   } catch (error) {
-    if (!(error instanceof AccountChanged)) throw error;
+    if (
+      !(error instanceof AccountChanged) &&
+      isCurrentDevice(device) &&
+      !isDeviceDisconnectPending()
+    )
+      throw error;
     syncRequested = true;
     return IDLE_SYNC_STATE;
   }
 }
 
 export function syncOutbox(): Promise<void> {
+  return queueSync(runSyncCycle);
+}
+
+// An explicit code connection in the guided My space can sync only the
+// device returned by that request. Never enter the normal registration path.
+export async function syncReconnectedAccount(device: SyncIdentity) {
+  if (currentAiFirstRecordScope() !== "account") throw new AccountChanged();
+  while (syncPromise) await syncPromise.catch(() => {});
+  requireAccount(device);
+  return queueSync(async () => {
+    if (currentAiFirstRecordScope() !== "account") return IDLE_SYNC_STATE;
+    requireAccount(device);
+    if (isOffline()) return { status: "offline", failure: null };
+    return syncAccount(device, true);
+  });
+}
+
+function queueSync(run: () => Promise<SyncState>): Promise<void> {
   syncRequested = true;
   if (syncPromise) return syncPromise;
 
@@ -560,7 +605,7 @@ export function syncOutbox(): Promise<void> {
         syncRequested = false;
         // A concurrent caller may have queued work after this cycle's snapshot.
         // Keep every caller waiting through that work and its canonical pull.
-        outcome = await runSyncCycle();
+        outcome = await run();
         if (outcome.status !== "idle" && outcome.failure !== "rejected") break;
       } while (syncRequested);
     } catch (error) {

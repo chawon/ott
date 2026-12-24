@@ -26,10 +26,6 @@ function formatTime(iso: string, locale: string) {
   });
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 export default function CommentsPanel({
   titleId,
   userId,
@@ -83,8 +79,8 @@ export default function CommentsPanel({
       } else {
         setComments([]);
       }
-    } catch (error: unknown) {
-      setErr(errorMessage(error, tComments("loadError")));
+    } catch {
+      setErr(tComments("loadError"));
     } finally {
       setLoading(false);
     }
@@ -117,7 +113,8 @@ export default function CommentsPanel({
       const auth = await ensureAuth();
       const currentUserId = auth?.userId ?? getUserId();
       if (!currentUserId) {
-        throw new Error(tComments("loginRequired"));
+        setErr(tComments("loginRequired"));
+        return;
       }
       setEffectiveUserId(currentUserId);
 
@@ -133,8 +130,8 @@ export default function CommentsPanel({
       setComments((prev) => [...prev, created]);
       setBody("");
       setMentions([]);
-    } catch (error: unknown) {
-      setErr(errorMessage(error, tComments("postError")));
+    } catch {
+      setErr(tComments("postError"));
     } finally {
       setPosting(false);
     }

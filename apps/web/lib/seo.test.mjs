@@ -86,13 +86,26 @@ test("links the software entity to localized official install pages", () => {
   assert.equal(schema["@id"], "https://ottline.app/#software-application");
   assert.equal(schema.name, "ottline");
   assert.deepEqual(schema.alternateName, ["오티티라인", "오티티 라인"]);
-  assert.ok(schema.featureList.includes("기록 연결 코드 동기화"));
-  assert.ok(
-    buildSoftwareApplicationSchema({
-      locale: "en",
-      description: "A personal timeline for movies and books",
-    }).featureList.includes("Record connection code sync"),
-  );
+  assert.deepEqual(schema.featureList, [
+    "가입 없이 시작하는 영화·시리즈·책 기록",
+    "기본 비공개 개인 타임라인과 로컬 퍼스트 저장",
+    "별점 부담 없는 세 가지 느낌과 날짜·장소·상황 기록",
+    "내 공간이나 복구 카드의 기록 연결 코드 입력으로 웹·모바일·데스크톱 기기 동기화",
+    "ChatGPT용 ottline 및 원격 MCP 읽기 전용 추천 연결",
+    "CSV 내보내기",
+  ]);
+  const english = buildSoftwareApplicationSchema({
+    locale: "en",
+    description: "A personal timeline for movies and books",
+  });
+  assert.deepEqual(english.featureList, [
+    "Start movie, series, and book records without sign-up",
+    "Private-by-default personal timeline with local-first storage",
+    "Three optional feelings and date, place, and occasion records without star ratings",
+    "Sync across web, mobile, and desktop by entering the record connection code from My space or a saved recovery card",
+    "Read-only AI recommendations with ottline for ChatGPT and remote MCP",
+    "CSV export",
+  ]);
   assert.deepEqual(schema.operatingSystem, [
     "Web",
     "Android",

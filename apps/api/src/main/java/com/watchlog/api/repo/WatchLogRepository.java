@@ -2,6 +2,7 @@ package com.watchlog.api.repo;
 
 import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleEntity;
+import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -15,6 +16,33 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface WatchLogRepository extends JpaRepository<WatchLogEntity, UUID> {
+
+    @Query("""
+            select w from WatchLogEntity w join fetch w.title t
+            where w.userId = :userId and w.deletedAt is null
+              and w.watchedAt >= :from and w.watchedAt < :to
+              and w.status in :states and t.type in :types
+              and (w.watchedAt, w.id) < (:beforeAt, :beforeId)
+            order by w.watchedAt desc, w.id desc
+            """)
+    List<WatchLogEntity> findCalendarPage(@Param("userId") UUID userId,
+                                          @Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to,
+                                          @Param("states") List<Status> states, @Param("types") List<TitleType> types,
+                                          @Param("beforeAt") OffsetDateTime beforeAt, @Param("beforeId") UUID beforeId,
+                                          Pageable pageable);
+
+    // Load only the selected candidate's title after applying the time window and ranking.
+    @Query("""
+            select w from WatchLogEntity w
+            where w.userId = :userId and w.deletedAt is null and w.status = com.watchlog.api.domain.Status.DONE
+              and w.watchedAt >= :from and w.watchedAt < :to
+            order by case when function('regexp_like', w.note, '[^[:space:]]') = true
+                              or w.place is not null or w.occasion is not null then 0 else 1 end,
+                     w.watchedAt desc, w.id desc
+            """)
+    List<WatchLogEntity> findRecallCandidates(@Param("userId") UUID userId,
+                                              @Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to,
+                                              Pageable pageable);
 
     @Query(value = """
             select * from watch_logs w

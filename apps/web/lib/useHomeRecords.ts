@@ -1,7 +1,8 @@
 import { liveQuery } from "dexie";
 import { useEffect, useState } from "react";
 import { db } from "./db";
-import { listAllLogsLocal } from "./localStore";
+import { listAllLogsLocal, resumeLocalDeviceDisconnect } from "./localStore";
+import { waitForLocalData } from "./localDataDeadline";
 import {
   classifyRecordState,
   getRecordScope,
@@ -10,8 +11,18 @@ import {
 import type { WatchLog } from "./types";
 
 type Scope = ReturnType<typeof getRecordScope>;
-type Snapshot = { state: RecordState; logs: WatchLog[]; paired: boolean };
-const initial: Snapshot = { state: "loading", logs: [], paired: false };
+type Snapshot = {
+  state: RecordState;
+  logs: WatchLog[];
+  paired: boolean;
+  loadFailed: boolean;
+};
+const initial: Snapshot = {
+  state: "loading",
+  logs: [],
+  paired: false,
+  loadFailed: false,
+};
 const scopeEvents = ["auth:changed", "auth:revoked", "storage"];
 
 function sameIdentity(current: Scope, previous: Scope | undefined) {
@@ -26,6 +37,7 @@ function sameScope(current: Scope, previous: Scope | undefined) {
   return (
     previous &&
     sameIdentity(current, previous) &&
+    current.disconnecting === previous.disconnecting &&
     current.paired === previous.paired &&
     current.canConfirmEmpty === previous.canConfirmEmpty
   );
@@ -33,6 +45,7 @@ function sameScope(current: Scope, previous: Scope | undefined) {
 
 export function useHomeRecords() {
   const [snapshot, setSnapshot] = useState(initial);
+  const [readAttempt, setReadAttempt] = useState(0);
 
   useEffect(() => {
     let scope: Scope | undefined;
@@ -41,7 +54,8 @@ export function useHomeRecords() {
     function observeLogs(refresh = false) {
       const next = getRecordScope();
       if (!refresh && sameScope(next, scope)) return;
-      if (!sameIdentity(next, scope)) setSnapshot(initial);
+      if (!sameIdentity(next, scope) || next.disconnecting)
+        setSnapshot(initial);
       else if (!next.canConfirmEmpty) {
         setSnapshot((current) =>
           current.state === "empty" ? initial : current,
@@ -49,9 +63,17 @@ export function useHomeRecords() {
       }
       scope = next;
       subscription?.unsubscribe();
+      if (next.disconnecting) {
+        function reportBlockedCache() {
+          if (scope === next && sameScope(getRecordScope(), next))
+            setSnapshot({ ...initial, loadFailed: true });
+        }
+        void resumeLocalDeviceDisconnect().then(reportBlockedCache, reportBlockedCache);
+        return;
+      }
       // An explicit read transaction observes committed rows and bypasses the optimistic query cache.
       subscription = liveQuery(() =>
-        db.transaction("r", db.logs, listAllLogsLocal),
+        waitForLocalData(db.transaction("r", db.logs, listAllLogsLocal)),
       ).subscribe({
         next(logs) {
           if (!sameScope(getRecordScope(), next)) {
@@ -62,10 +84,12 @@ export function useHomeRecords() {
             state: classifyRecordState(logs.length, next.canConfirmEmpty),
             paired: next.paired,
             logs,
+            loadFailed: false,
           });
         },
         error() {
           scope = undefined;
+          setSnapshot({ ...initial, loadFailed: true });
         },
       });
     }
@@ -82,7 +106,10 @@ export function useHomeRecords() {
       window.removeEventListener("sync:updated", refreshAfterSync);
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [readAttempt]);
 
-  return snapshot;
+  return {
+    ...snapshot,
+    retryRead: () => setReadAttempt((current) => current + 1),
+  };
 }

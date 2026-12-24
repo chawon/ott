@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
+import { waitForLocalData } from "@/lib/localDataDeadline";
 import {
-  getDeviceId, getUserId, setDeviceId, setPairingCode, setUserId,
+  getDeviceId, getUserId, isDeviceDisconnectPending, setDeviceId, setPairingCode, setUserId,
 } from "@/lib/localStore";
 
-import type { AuthorizationRequest, BrowserSession } from "./approvalContract";
+import { browserIdentity, type AuthorizationRequest, type BrowserSession } from "./approvalContract";
 
 const confirmedBrowserKey = "watchlog.aiConfirmedBrowser.v1";
 
@@ -17,25 +18,34 @@ export function rememberAiBrowser(identity: { userId: string; deviceId: string }
   localStorage.setItem(confirmedBrowserKey, JSON.stringify(identity));
 }
 
-export function isAiBrowserSameAccount() {
-  const identity = currentBrowserIdentity();
-  return !!identity && JSON.stringify(identity) === localStorage.getItem(confirmedBrowserKey);
+export function lastApprovedAiBrowser() {
+  const value = localStorage.getItem(confirmedBrowserKey);
+  try {
+    return value ? browserIdentity.safeParse(JSON.parse(value)).data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function ensureUnlinkedBrowser() {
-  if (getUserId() || getDeviceId() || localStorage.getItem("watchlog.lastSyncUserId")) {
+  if (getUserId() || getDeviceId() || isDeviceDisconnectPending() || localStorage.getItem("watchlog.lastSyncUserId")) {
     throw new Error("browser_changed");
   }
 }
 
 export async function localOnboardingSnapshot() {
   ensureUnlinkedBrowser();
-  return db.transaction("r", [db.logs, db.titles, db.history, db.outbox], async () => {
-    const [logs, titles, history, outbox] = await Promise.all([
-      db.logs.toArray(), db.titles.toArray(), db.history.toArray(), db.outbox.toArray(),
+  return waitForLocalData(db.transaction("r", [db.logs, db.titles, db.history, db.outbox, db.detachedRecords], async () => {
+    const [logs, titles, history, outbox, detachedRecords] = await Promise.all([
+      db.logs.toArray(), db.titles.toArray(), db.history.toArray(), db.outbox.toArray(), db.detachedRecords.count(),
     ]);
     ensureUnlinkedBrowser();
-    if (logs.some((record) => record.syncStatus === "synced") || outbox.some((item) => item.userId)) {
+    if (
+      detachedRecords > 0 ||
+      logs.some((record) => record.syncStatus === "synced") ||
+      outbox.some((item) => item.userId) ||
+      (!logs.length && outbox.length)
+    ) {
       throw new Error("browser_changed");
     }
     const savedTitles = new Map(titles.map((title) => [title.id, title]));
@@ -66,7 +76,7 @@ export async function localOnboardingSnapshot() {
       })),
       history: history.filter((entry) => ids.has(entry.logId)),
     };
-  });
+  }));
 }
 
 async function fingerprint(value: unknown) {

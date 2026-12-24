@@ -2,11 +2,25 @@
 
 import { useEffect } from "react";
 import { usePathname } from "@/i18n/routing";
+import { currentAiFirstRecordScope } from "@/lib/ai/firstRecordScope";
 import { trackPageOpenOnce } from "@/lib/analytics";
+import { resumeLocalDeviceDisconnect, subscribeToDeviceChanges } from "@/lib/localStore";
 import { syncOutbox } from "@/lib/sync";
+import { flushCalendarEvents } from "@/lib/timelineCalendarEvents";
 
 function isAdminPath(pathname: string) {
   return pathname === "/admin" || pathname.startsWith("/admin/");
+}
+
+function syncInBackground() {
+  const scope = currentAiFirstRecordScope();
+  if (scope && scope !== "composer") {
+    // Complete an accepted unlink here without starting synchronization.
+    void resumeLocalDeviceDisconnect().catch(() => {});
+    return;
+  }
+  // Sync state exposes a retry without leaving a rejected background promise.
+  void syncOutbox().catch(() => {});
 }
 
 export default function SyncWorker() {
@@ -37,33 +51,28 @@ export default function SyncWorker() {
   }, []);
 
   useEffect(() => {
-    if (!pathname) return;
-    void syncOutbox();
-  }, [pathname]);
-
-  useEffect(() => {
-    function handleOnline() {
-      void syncOutbox();
-    }
-
     function handleVisible() {
-      if (document.visibilityState === "visible") void syncOutbox();
+      if (document.visibilityState === "visible") syncInBackground();
     }
 
-    window.addEventListener("online", handleOnline);
+    if (pathname) syncInBackground();
+    const unsubscribe = subscribeToDeviceChanges(syncInBackground);
+    window.addEventListener("online", syncInBackground);
     document.addEventListener("visibilitychange", handleVisible);
 
     return () => {
-      window.removeEventListener("online", handleOnline);
+      unsubscribe();
+      window.removeEventListener("online", syncInBackground);
       document.removeEventListener("visibilitychange", handleVisible);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     if (!pathname || isAdminPath(pathname)) return;
 
     function trackCurrentPageOpen() {
       void trackPageOpenOnce(window.location.pathname);
+      void flushCalendarEvents();
     }
 
     function handleOnline() {

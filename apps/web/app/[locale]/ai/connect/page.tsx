@@ -37,7 +37,12 @@ export async function generateMetadata({
   };
 }
 
-export default async function AiConnectPage() {
+export default async function AiConnectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ai_reconnect?: string }>;
+}) {
+  const fromFirstRecord = (await searchParams).ai_reconnect === "1";
   const t = await getTranslations("AiConnect");
   const endpoint = aiOrigin(await headers()) + AI_RESOURCE;
   return (
@@ -83,7 +88,7 @@ export default async function AiConnectPage() {
         <p className="max-w-prose break-keep text-muted-foreground">
           {t("manage")}
         </p>
-        <Link className={action} href="/account">
+        <Link className={action} href={fromFirstRecord ? "/account?ai_reconnect=1" : "/account"}>
           {t("mySpaceLink")}
         </Link>
       </div>

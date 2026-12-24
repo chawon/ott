@@ -69,6 +69,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     public let db: OttlineDatabase
     public let prefs: AppPreferences
     public let api: OttlineApiClient
+    public private(set) var calendarCoordinator: TimelineCalendarCoordinator!
 
     private let stateLock = NSLock()
     private var _logs: [WatchLog] = []
@@ -153,10 +154,23 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             self?.handleServerDeviceUnlinked()
         }
 
-        reloadFromLocalDb()
+        self.calendarCoordinator = TimelineCalendarCoordinator(
+            db: db,
+            prefs: prefs,
+            api: api,
+            isAccountProtected: { [weak self] in
+                guard let self else { return true }
+                return self.isBlockingAnonymousRegistration
+            },
+            upsertLogsFromServerPage: { [weak self] items in
+                self?.upsertLogsFromServerPage(items, notifyCalendar: false)
+            }
+        )
+
+        reloadFromLocalDb(notifyCalendar: false)
     }
 
-    public func reloadFromLocalDb() {
+    public func reloadFromLocalDb(notifyCalendar: Bool = true) {
         let activeLogs = db.getActiveLogs()
         let statuses = db.getLogSyncStatuses()
         let count = db.outboxCount()
@@ -168,6 +182,9 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             self._bookClassifications = cls
         }
         publishChange()
+        if notifyCalendar {
+            calendarCoordinator?.notifyRecordsChanged()
+        }
         prefs.updateWidgetSnapshot(from: activeLogs)
         SpotlightIndexManager.shared.syncLogs(activeLogs, locale: prefs.snapshot.locale)
         RecapNotificationManager.shared.refreshEveningReminderIfEnabled(logs: activeLogs, prefs: prefs)
@@ -295,6 +312,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             prefs.setLastSyncSince(nil, userId: nil)
             prefs.setOutboxOwnerUserId(nil)
             db.clearAllTables()
+            calendarCoordinator?.onAccountCleared(clearedUserId: oldUserId)
             reloadFromLocalDb()
         } else if pendingRecoveryUserId != nil {
             prefs.setLastSyncSince(nil, userId: nil)
@@ -449,9 +467,11 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
                     )
                 )
             }
+            let previousUserId = prefs.snapshot.userId
             prefs.setLastSyncSince(nil, userId: nil)
             prefs.setOutboxOwnerUserId(nil)
             db.clearAllTables()
+            calendarCoordinator?.onAccountCleared(clearedUserId: previousUserId)
             prefs.saveAuth(
                 userId: uid,
                 deviceId: did,
@@ -498,6 +518,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             prefs.setOutboxOwnerUserId(uid)
         }
         prefs.markAuthRevoked(userId: uid, pairingCode: snap.pairingCode)
+        calendarCoordinator?.invalidateCheckedMonths()
         surfaceRevokedPromptIfNeeded()
         updateSyncState(SyncState(status: .idle))
         trackEvent("device_recovery_prompt", properties: ["source": RecoveryPromptSource.authRevoked.rawValue])
@@ -1680,7 +1701,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
 
     // MARK: - 4. Timeline Cursor Pagination Upsert (`GET /api/logs/page`)
 
-    public func upsertLogsFromServerPage(_ items: [WatchLog]) {
+    public func upsertLogsFromServerPage(_ items: [WatchLog], notifyCalendar: Bool = true) {
         guard !items.isEmpty else { return }
         var didMutate = false
         db.inTransaction {
@@ -1731,7 +1752,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
             }
         }
         if didMutate {
-            reloadFromLocalDb()
+            reloadFromLocalDb(notifyCalendar: notifyCalendar)
         }
     }
 
@@ -1819,8 +1840,10 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
     // MARK: - 6. Local Reset vs Permanent Server Account Deletion
 
     public func resetLocalData() {
+        let oldUid = prefs.snapshot.userId
         db.clearAllTables()
         prefs.performLocalDeviceReset()
+        calendarCoordinator?.onAccountCleared(clearedUserId: oldUid)
         setRecoveryPrompt(nil)
         setShouldShowSingleDeviceReminder(false)
         SpotlightIndexManager.shared.clearAll()
@@ -1847,6 +1870,7 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         // 2xx confirmed for this account: clear local data and this account's recovery keys only.
         db.clearAllTables()
         prefs.purgeConfirmedDeletedAccount(deletedUserId: userId)
+        calendarCoordinator?.onAccountCleared(clearedUserId: userId)
         setRecoveryPrompt(nil)
         setShouldShowSingleDeviceReminder(false)
         SpotlightIndexManager.shared.clearAll()
