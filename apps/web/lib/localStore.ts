@@ -1106,7 +1106,11 @@ async function withPairedTitle(
 
   // A legacy detail edit assumed its log ID still existed. Once pairing merges
   // that ID, the server needs the verified source title to resolve the replay.
-  if (cached.spoiler && change.payload.spoiler === undefined && cached.updatedAt === change.updatedAt) {
+  const fields: LogEditChange["payload"] = { ...change.payload, titleId: cached.titleId };
+  const hasSourceSpoiler = change.payload.spoiler === undefined &&
+    cached.updatedAt === change.updatedAt && typeof cached.spoiler === "boolean";
+  if (hasSourceSpoiler) fields.spoiler = cached.spoiler;
+  if (hasSourceSpoiler && cached.spoiler) {
     // The old detail screen copied false into its local history even when the
     // edit retained the spoiler flag. Match only the snapshot of this draft.
     const draftSnapshot = historySnapshot(cached);
@@ -1122,7 +1126,7 @@ async function withPairedTitle(
   }
   return {
     ...body,
-    log: { ...change, payload: { ...change.payload, titleId: cached.titleId } },
+    log: { ...change, payload: fields },
   };
 }
 

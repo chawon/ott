@@ -666,6 +666,7 @@ function TitlePageContent() {
           status,
           ott: ott.trim() ? ott.trim() : null,
           note: note.trim() ? note.trim() : null,
+          spoiler: log.spoiler,
           seasonNumber: selectedSeason === "" ? null : selectedSeason,
           episodeNumber: selectedEpisode === "" ? null : selectedEpisode,
           seasonPosterUrl: seasonPosterUrl ?? null,
