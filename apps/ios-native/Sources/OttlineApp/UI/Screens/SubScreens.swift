@@ -1509,7 +1509,7 @@ public struct BookshelfScreen: View {
             }
             repository.trackEvent("bookshelf_open")
         }
-        .task {
+        .task(id: "\(locale)|\(repository.logs.filter { $0.title.type == .book }.count)|\(Set(repository.logs.filter { $0.title.type == .book }.compactMap { BookshelfBuilder.normalizeBookIsbn13($0.title) }).count)") {
             let books = repository.logs.map(\.title).filter { $0.type == .book }
             await repository.ensureBookClassificationsCached(titles: books)
         }

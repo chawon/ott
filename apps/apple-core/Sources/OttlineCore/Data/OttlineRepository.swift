@@ -1784,9 +1784,13 @@ public final class OttlineRepository: ObservableObject, @unchecked Sendable {
         }
         guard !toFetch.isEmpty else { return }
 
-        if let resolved = try? await api.resolveBookClassifications(isbns: toFetch) {
-            db.upsertBookClassifications(resolved, nowMs: nowMs)
-            reloadFromLocalDb()
+        for start in stride(from: 0, to: toFetch.count, by: 50) {
+            if Task.isCancelled { break }
+            let chunk = Array(toFetch[start..<min(start + 50, toFetch.count)])
+            if let resolved = try? await api.resolveBookClassifications(isbns: chunk), !resolved.isEmpty {
+                db.upsertBookClassifications(resolved, nowMs: nowMs)
+                reloadFromLocalDb(notifyCalendar: false)
+            }
         }
     }
 

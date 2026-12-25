@@ -439,7 +439,12 @@ public final class OttlineApiClient: @unchecked Sendable {
         for start in stride(from: 0, to: unique.count, by: 50) {
             let chunk = Array(unique[start..<min(start + 50, unique.count)])
             let body = try JSONEncoder().encode(ResolveBookClassificationsRequest(isbn13s: chunk))
-            let req = try makeRequest(path: "/titles/book-classifications/resolve", method: "POST", bodyData: body)
+            let req = try makeRequest(
+                path: "/titles/book-classifications/resolve",
+                method: "POST",
+                bodyData: body,
+                timeoutInterval: 30
+            )
             let resp = try await send(req, as: BookClassificationResolveResponse.self)
             resolved.append(contentsOf: resp.items)
         }
