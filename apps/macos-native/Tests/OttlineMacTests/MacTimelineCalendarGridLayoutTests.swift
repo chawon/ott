@@ -65,54 +65,57 @@ final class MacTimelineCalendarGridLayoutTests: XCTestCase {
         coord.navigation.selectedDay = "2026-12-15"
         coord.monthResult = CalendarMonthResult(state: .complete, records: records, asOf: "2026-12-23T00:00:00Z")
 
-        var capturedFrames: [String: CGRect] = [:]
-        let hostView = ScrollView {
-            OttlineStickyFooterLayout(minHeight: 800, topPadding: 24, bottomPadding: 28, minSpacing: 24) {
-                TimelineCalendarSectionView(
-                    coordinator: coord,
-                    layoutMode: .macSpread(availableWidth: 1036),
-                    isVisible: true,
-                    onOpenRecordDetail: { _ in },
-                    onOpenQuickRecord: { _ in },
-                    onSyncMediaFilter: { _ in }
-                )
-                Color.clear.frame(height: 80)
+        for locale in ["ko", "en"] {
+            var capturedFrames: [String: CGRect] = [:]
+            let hostView = ScrollView {
+                OttlineStickyFooterLayout(minHeight: 800, topPadding: 24, bottomPadding: 28, minSpacing: 24) {
+                    TimelineCalendarSectionView(
+                        coordinator: coord,
+                        layoutMode: .macSpread(availableWidth: 1036),
+                        isVisible: true,
+                        onOpenRecordDetail: { _ in },
+                        onOpenQuickRecord: { _ in },
+                        onSyncMediaFilter: { _ in }
+                    )
+                    Color.clear.frame(height: 80)
+                }
+                .padding(.horizontal, 32)
             }
-            .padding(.horizontal, 32)
-        }
-        .onPreferenceChange(TimelineCalendarLayoutFramesPreferenceKey.self) { frames in
-            capturedFrames = frames
-        }
-        .environment(\.ottlinePalette, OttlinePalette.light)
-        .environment(\.appLocale, "en")
+            .onPreferenceChange(TimelineCalendarLayoutFramesPreferenceKey.self) { frames in
+                capturedFrames = frames
+            }
+            .environment(\.ottlinePalette, OttlinePalette.light)
+            .environment(\.appLocale, locale)
 
-        let hosting = NSHostingView(rootView: hostView)
-        hosting.frame = NSRect(x: 0, y: 0, width: 1100, height: 800)
-        // Use a deferred offscreen NSWindow without ordering it front/back so headless macOS CI
-        // runners lacking a Metal GPU never hit MTLLoader's "Target device architecture is nil" assert.
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: true
-        )
-        window.contentView = hosting
+            let hosting = NSHostingView(rootView: hostView)
+            hosting.frame = NSRect(x: 0, y: 0, width: 1100, height: 800)
+            // Use a deferred offscreen NSWindow without ordering it front/back so headless macOS CI
+            // runners lacking a Metal GPU never hit MTLLoader's "Target device architecture is nil" assert.
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),
+                styleMask: [.titled, .closable, .resizable],
+                backing: .buffered,
+                defer: true
+            )
+            window.contentView = hosting
 
-        withExtendedLifetime(window) {
-            hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            hosting.layoutSubtreeIfNeeded()
+            withExtendedLifetime(window) {
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+                hosting.layoutSubtreeIfNeeded()
 
-            let gridFrame = capturedFrames["calendar-grid-card"]
-            let panelFrame = capturedFrames["calendar-day-panel"]
-            XCTAssertNotNil(gridFrame, "calendar-grid-card frame must be reported")
-            XCTAssertNotNil(panelFrame, "calendar-day-panel frame must be reported")
+                let gridFrame = capturedFrames["calendar-grid-card"]
+                let panelFrame = capturedFrames["calendar-day-panel"]
+                XCTAssertNotNil(gridFrame, "[\(locale)] calendar-grid-card frame must be reported")
+                XCTAssertNotNil(panelFrame, "[\(locale)] calendar-day-panel frame must be reported")
 
-            if let gridFrame, let panelFrame {
-                // 5 weeks of 112pt macSpread cells + weekday header + spacing + padding = ~650pt natural height.
-                XCTAssertLessThan(gridFrame.height, 900, "Mac calendar grid stretched to \(gridFrame.height)pt beside day panel \(panelFrame.height)pt")
-                XCTAssertGreaterThan(panelFrame.height, 1500, "Expected 30-record day panel to exceed 1500pt, got \(panelFrame.height)pt")
-                XCTAssertLessThan(gridFrame.height, panelFrame.height * 0.6)
+                if let gridFrame, let panelFrame {
+                    print("[MacGridLayout][\(locale)] grid=\(gridFrame.height) panel=\(panelFrame.height)")
+                    // 5 weeks of 112pt macSpread cells + weekday header + spacing + padding = ~650pt natural height.
+                    XCTAssertLessThan(gridFrame.height, 900, "[\(locale)] Mac calendar grid stretched to \(gridFrame.height)pt beside day panel \(panelFrame.height)pt")
+                    XCTAssertGreaterThan(panelFrame.height, 1500, "[\(locale)] Expected 30-record day panel to exceed 1500pt, got \(panelFrame.height)pt")
+                    XCTAssertLessThan(gridFrame.height, panelFrame.height * 0.6, "[\(locale)] Mac calendar grid must stay well shorter than 30-record day panel")
+                }
             }
         }
     }

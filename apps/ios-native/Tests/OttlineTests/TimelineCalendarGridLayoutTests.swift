@@ -64,49 +64,55 @@ final class TimelineCalendarGridLayoutTests: XCTestCase {
         coord.navigation.selectedDay = "2026-12-15"
         coord.monthResult = CalendarMonthResult(state: .complete, records: records, asOf: "2026-12-23T00:00:00Z")
 
-        var capturedFrames: [String: CGRect] = [:]
-        let hostView = ScrollView {
-            OttlineStickyFooterLayout(minHeight: 1194, topPadding: 24, bottomPadding: 24, minSpacing: 20) {
-                TimelineCalendarSectionView(
-                    coordinator: coord,
-                    layoutMode: .padSpread(availableWidth: 778),
-                    isVisible: true,
-                    onOpenRecordDetail: { _ in },
-                    onOpenQuickRecord: { _ in },
-                    onSyncMediaFilter: { _ in }
-                )
-                Color.clear.frame(height: 80)
+        for locale in ["ko", "en"] {
+            var capturedFrames: [String: CGRect] = [:]
+            let hostView = ScrollView {
+                OttlineStickyFooterLayout(minHeight: 1194, topPadding: 24, bottomPadding: 24, minSpacing: 20) {
+                    TimelineCalendarSectionView(
+                        coordinator: coord,
+                        layoutMode: .padSpread(availableWidth: 778),
+                        isVisible: true,
+                        onOpenRecordDetail: { _ in },
+                        onOpenQuickRecord: { _ in },
+                        onSyncMediaFilter: { _ in }
+                    )
+                    Color.clear.frame(height: 80)
+                }
+                .padding(.horizontal, 28)
             }
-            .padding(.horizontal, 28)
-        }
-        .onPreferenceChange(TimelineCalendarLayoutFramesPreferenceKey.self) { frames in
-            capturedFrames = frames
-        }
-        .environment(\.ottlinePalette, OttlinePalette.light)
-        .environment(\.appLocale, "en")
+            .onPreferenceChange(TimelineCalendarLayoutFramesPreferenceKey.self) { frames in
+                capturedFrames = frames
+            }
+            .environment(\.ottlinePalette, OttlinePalette.light)
+            .environment(\.appLocale, locale)
 
-        let controller = UIHostingController(rootView: hostView)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 834, height: 1194))
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+            let controller = UIHostingController(rootView: hostView)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 834, height: 1194))
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
 
-        controller.view.frame = window.bounds
-        controller.view.setNeedsLayout()
-        controller.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-        controller.view.layoutIfNeeded()
+            controller.view.frame = window.bounds
+            controller.view.setNeedsLayout()
+            controller.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+            controller.view.layoutIfNeeded()
 
-        let gridFrame = capturedFrames["calendar-grid-card"]
-        let panelFrame = capturedFrames["calendar-day-panel"]
-        XCTAssertNotNil(gridFrame, "calendar-grid-card frame must be reported")
-        XCTAssertNotNil(panelFrame, "calendar-day-panel frame must be reported")
+            let gridFrame = capturedFrames["calendar-grid-card"]
+            let panelFrame = capturedFrames["calendar-day-panel"]
+            XCTAssertNotNil(gridFrame, "[\(locale)] calendar-grid-card frame must be reported")
+            XCTAssertNotNil(panelFrame, "[\(locale)] calendar-day-panel frame must be reported")
 
-        if let gridFrame, let panelFrame {
-            // 5 weeks of 100pt padSpread cells + weekday header + spacing + padding = ~580pt natural height.
-            XCTAssertLessThan(gridFrame.height, 800, "Calendar grid stretched to \(gridFrame.height)pt beside day panel \(panelFrame.height)pt")
-            XCTAssertGreaterThan(panelFrame.height, 1500, "Expected 30-record day panel to exceed 1500pt, got \(panelFrame.height)pt")
-            XCTAssertLessThan(gridFrame.height, panelFrame.height * 0.6)
+            if let gridFrame, let panelFrame {
+                print("[PadGridLayout][\(locale)] grid=\(gridFrame.height) panel=\(panelFrame.height)")
+                // 5 weeks of 100pt padSpread cells + weekday header + spacing + padding = ~580pt natural height.
+                XCTAssertLessThan(gridFrame.height, 800, "[\(locale)] Calendar grid stretched to \(gridFrame.height)pt beside day panel \(panelFrame.height)pt")
+                XCTAssertGreaterThan(panelFrame.height, 1500, "[\(locale)] Expected 30-record day panel to exceed 1500pt, got \(panelFrame.height)pt")
+                XCTAssertLessThan(gridFrame.height, panelFrame.height * 0.6, "[\(locale)] Calendar grid must stay well shorter than 30-record day panel")
+            }
         }
     }
 }
