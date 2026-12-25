@@ -420,56 +420,58 @@ final class MacTimelineCalendarTests: XCTestCase {
             )
         )
         hosting.frame = NSRect(x: 0, y: 0, width: 480, height: 900)
+        // Use a deferred offscreen NSWindow without ordering it front/back so headless macOS CI
+        // runners lacking a Metal GPU never hit MTLLoader's "Target device architecture is nil" assert.
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 900),
             styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
-            defer: false
+            defer: true
         )
         window.contentView = hosting
-        window.orderBack(nil)
-        defer { window.orderOut(nil) }
 
-        func settle() {
-            hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-            hosting.layoutSubtreeIfNeeded()
-        }
-
-        settle()
-        XCTAssertEqual(emittedIds.count, 0)
-        let initialFrame = try XCTUnwrap(hostState.measuredCardFrame)
-        XCTAssertGreaterThan(initialFrame.height, 0)
-        XCTAssertGreaterThanOrEqual(initialFrame.minY, 595)
-
-        let belowThreshold = floor(initialFrame.minY + initialFrame.height * 0.10)
-        let atThreshold = ceil(initialFrame.minY + initialFrame.height * 0.20)
-        var cumulative = [emittedIds.count]
-        var framesByHeight: [CGRect] = []
-        for nextHeight in [belowThreshold, atThreshold, belowThreshold, atThreshold] {
-            hostState.containerHeight = nextHeight
-            settle()
-            cumulative.append(emittedIds.count)
-            if let f = hostState.measuredCardFrame {
-                framesByHeight.append(f)
+        try withExtendedLifetime(window) {
+            func settle() {
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                hosting.layoutSubtreeIfNeeded()
             }
-        }
-        XCTAssertEqual(cumulative, [0, 0, 1, 1, 1])
-        XCTAssertEqual(framesByHeight.count, 4)
-        for frame in framesByHeight {
-            XCTAssertEqual(frame.minY, framesByHeight[0].minY, accuracy: 0.5)
-            XCTAssertEqual(frame.maxY, framesByHeight[0].maxY, accuracy: 0.5)
-        }
 
-        hostState.containerHeight = belowThreshold
-        settle()
-        hostState.model = RecallUiModel(evaluationId: eval2, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
-        settle()
-        XCTAssertEqual(emittedIds, [eval1])
+            settle()
+            XCTAssertEqual(emittedIds.count, 0)
+            let initialFrame = try XCTUnwrap(hostState.measuredCardFrame)
+            XCTAssertGreaterThan(initialFrame.height, 0)
+            XCTAssertGreaterThanOrEqual(initialFrame.minY, 595)
 
-        hostState.containerHeight = atThreshold
-        settle()
-        XCTAssertEqual(emittedIds, [eval1, eval2])
+            let belowThreshold = floor(initialFrame.minY + initialFrame.height * 0.10)
+            let atThreshold = ceil(initialFrame.minY + initialFrame.height * 0.20)
+            var cumulative = [emittedIds.count]
+            var framesByHeight: [CGRect] = []
+            for nextHeight in [belowThreshold, atThreshold, belowThreshold, atThreshold] {
+                hostState.containerHeight = nextHeight
+                settle()
+                cumulative.append(emittedIds.count)
+                if let f = hostState.measuredCardFrame {
+                    framesByHeight.append(f)
+                }
+            }
+            XCTAssertEqual(cumulative, [0, 0, 1, 1, 1])
+            XCTAssertEqual(framesByHeight.count, 4)
+            for frame in framesByHeight {
+                XCTAssertEqual(frame.minY, framesByHeight[0].minY, accuracy: 0.5)
+                XCTAssertEqual(frame.maxY, framesByHeight[0].maxY, accuracy: 0.5)
+            }
+
+            hostState.containerHeight = belowThreshold
+            settle()
+            hostState.model = RecallUiModel(evaluationId: eval2, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
+            settle()
+            XCTAssertEqual(emittedIds, [eval1])
+
+            hostState.containerHeight = atThreshold
+            settle()
+            XCTAssertEqual(emittedIds, [eval1, eval2])
+        }
 
         await coord.flushCalendarEventsNow()
         let impressions = MacCalendarMockURLProtocol.requests().compactMap { entry -> (String, String)? in
