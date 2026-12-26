@@ -610,7 +610,7 @@ class AnalyticsMetricsQueryTest {
     private UUID insertLog(UUID account, OffsetDateTime createdAt) {
         var title = UUID.randomUUID();
         var log = UUID.randomUUID();
-        jdbcTemplate.update("insert into titles (id, type, title) values (?, 'movie', 'Fixture')", title);
+        jdbcTemplate.update("insert into titles (id, type, name) values (?, 'movie', 'Fixture')", title);
         jdbcTemplate.update("insert into watch_logs (id, title_id, user_id, status, created_at) values (?, ?, ?, 'DONE', ?)",
                 log, title, account, createdAt);
         return log;

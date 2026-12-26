@@ -11,6 +11,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
@@ -807,6 +808,119 @@ class SyncDeliveryDatabaseTest {
         assertThat(snapshots(user, tombstone)).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void analyticsOriginFollowsPairingDirectionWithoutChangingTheRepresentativeOrHistory(
+            boolean sourceExcluded, boolean targetExcluded) {
+        var target = restore(OLD, "original target");
+        var separate = restore(OLD, "different source work");
+        var source = mergeSourceUser();
+        jdbc.update("update watch_logs set user_id = ? where id = ?", source, separate.log());
+        var collision = UUID.randomUUID();
+        var tombstone = UUID.randomUUID();
+        jdbc.update("""
+                insert into watch_logs (id, title_id, user_id, status, watched_at, updated_at, deleted_at)
+                values (?, ?, ?, 'DONE', ?, ?, null), (?, ?, ?, 'DONE', ?, ?, ?)
+                """, collision, target.title(), source, OLD, OLD.plusDays(1),
+                tombstone, target.title(), source, OLD, OLD.plusDays(2), OLD.plusDays(2));
+        tx.executeWithoutResult(status -> history.recordSnapshot(logs.findById(collision).orElseThrow()));
+        var sourceSnapshot = snapshots(source, collision).getFirst();
+        var targetSnapshot = snapshots(user, target.log()).getFirst();
+        var sourceEvent = insertAnalyticsEvent(source);
+        var targetEvent = insertAnalyticsEvent(user);
+        String targetCode = pairingCode();
+        String sourceCode = userCode(source);
+        var configured = List.of(sourceExcluded ? sourceCode : "", targetExcluded ? targetCode : "");
+        var service = pairingService(String.join(", ", configured));
+        boolean excludedOrigin = sourceExcluded && !targetExcluded;
+
+        tx.execute(status -> service.pair(targetCode, source, "isolated analytics merge"));
+        assertThat(jdbc.queryForObject("""
+                select excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, sourceEvent)).isEqualTo(excludedOrigin);
+        assertThat(jdbc.queryForObject("""
+                select user_id is not distinct from cast(? as uuid) from analytics_events where event_id = ?
+                """, Boolean.class, targetExcluded ? user : null, sourceEvent)).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select user_id = ? and not excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, user, targetEvent)).isTrue();
+        assertThat(analyticsOriginCount(separate.log(), tombstone)).isEqualTo(excludedOrigin ? 2 : 0);
+        assertThat(analyticsOriginCount(target.log(), collision)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from watch_logs where user_id = ? and id in (?, ?) and
+                    (id <> ? or deleted_at is not null)
+                """, Integer.class, user, separate.log(), tombstone, tombstone)).isEqualTo(2);
+        var retained = snapshots(user, target.log()).stream().map(WatchLogHistoryDto::id).toList();
+        assertThat(retained.containsAll(List.of(sourceSnapshot.id(), targetSnapshot.id()))).isTrue();
+
+        if (excludedOrigin) {
+            var third = mergeSourceUser();
+            String thirdCode = userCode(third);
+            tx.execute(status -> service.pair(thirdCode, user, "isolated analytics remerge"));
+            assertThat(analyticsOriginCount(separate.log(), tombstone)).isEqualTo(2);
+            assertThat(analyticsOriginCount(target.log(), collision)).isZero();
+            assertThat(snapshots(third, target.log()).stream().map(WatchLogHistoryDto::id).toList().equals(retained))
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void analyticsOriginAndEventOwnershipRollBackWithFailedAccountMergeAndRetry() {
+        var moved = restore(OLD, "source only");
+        var source = mergeSourceUser();
+        jdbc.update("update watch_logs set user_id = ? where id = ?", source, moved.log());
+        var event = insertAnalyticsEvent(source);
+        var service = pairingService(userCode(source));
+        var targetCode = pairingCode();
+        jdbc.execute("""
+                create function fail_after_analytics_origin() returns trigger language plpgsql as $$
+                begin
+                    if not exists (select 1 from analytics_events where user_id = old.id and excluded_origin_event) then
+                        raise exception 'analytics origin was missing before account deletion';
+                    end if;
+                    raise exception 'forced analytics merge rollback';
+                end;
+                $$
+                """);
+        jdbc.execute("""
+                create trigger fail_after_analytics_origin before delete on users for each row
+                execute function fail_after_analytics_origin()
+                """);
+        try {
+            assertThatThrownBy(() -> tx.execute(status -> service.pair(targetCode, source, "isolated rollback")))
+                    .hasStackTraceContaining("forced analytics merge rollback");
+            assertThat(analyticsOriginCount(moved.log(), moved.log())).isZero();
+            assertThat(jdbc.queryForObject("""
+                    select user_id = ? and not excluded_origin_event from analytics_events where event_id = ?
+                    """, Boolean.class, source, event)).isTrue();
+            assertThat(jdbc.queryForObject("select user_id = ? from watch_logs where id = ?",
+                    Boolean.class, source, moved.log())).isTrue();
+        } finally {
+            jdbc.execute("drop trigger fail_after_analytics_origin on users");
+            jdbc.execute("drop function fail_after_analytics_origin()");
+        }
+        tx.execute(status -> service.pair(targetCode, source, "isolated retry"));
+        tx.execute(status -> service.pair(targetCode, source, "isolated response retry"));
+        assertThat(analyticsOriginCount(moved.log(), moved.log())).isOne();
+        assertThat(jdbc.queryForObject("""
+                select user_id is null and excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, event)).isTrue();
+    }
+
+    private UUID insertAnalyticsEvent(UUID account) {
+        var event = UUID.randomUUID();
+        jdbc.update("""
+                insert into analytics_events (event_id, user_id, session_id, event_name, platform, occurred_at)
+                values (?, ?, ?, 'app_open', 'web', ?)
+                """, event, account, UUID.randomUUID().toString(), OLD);
+        return event;
+    }
+
+    private int analyticsOriginCount(UUID first, UUID second) {
+        return jdbc.queryForObject("select count(*) from analytics_excluded_watch_logs where watch_log_id in (?, ?)",
+                Integer.class, first, second);
+    }
+
     private List<WatchLogHistoryDto> snapshots(UUID owner, UUID log) {
         return tx.execute(status -> history.list(log, owner, 200).stream().map(WatchLogHistoryDto::from).toList());
     }
@@ -824,17 +938,25 @@ class SyncDeliveryDatabaseTest {
     }
 
     private String pairingCode() {
-        return jdbc.queryForObject("select pairing_code from users where id = ?", String.class, user);
+        return userCode(user);
+    }
+
+    private String userCode(UUID account) {
+        return jdbc.queryForObject("select pairing_code from users where id = ?", String.class, account);
     }
 
     private AuthService pairingService() {
+        return pairingService("");
+    }
+
+    private AuthService pairingService(String excludedCodes) {
         var repositories = new JpaRepositoryFactory(SharedEntityManagerCreator.createSharedEntityManager(factory.getObject()));
         return new AuthService(repositories.getRepository(com.watchlog.api.repo.UserRepository.class),
                 repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class), logs, history,
                 repositories.getRepository(com.watchlog.api.repo.CommentRepository.class),
                 repositories.getRepository(com.watchlog.api.repo.DiscussionReactionRepository.class),
                 mock(AndroidReminderService.class), mock(RecommendationAccountStore.class), writes,
-                new AnalyticsObservation(jdbc, "", ""));
+                new AnalyticsObservation(jdbc, excludedCodes, ""));
     }
 
     private SyncPushResponse mixedWriteRace(Row row,Runnable currentWrite) throws Exception {
