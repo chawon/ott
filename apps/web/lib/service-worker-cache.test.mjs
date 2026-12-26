@@ -281,6 +281,9 @@ test("bypasses the service worker for every admin request", () => {
   const { listeners } = createWorkerHarness();
   for (const pathname of [
     "/admin",
+    "/admin?date=2026-12-27",
+    "/admin/report?date=2026-12-27",
+    "/admin/analytics?days=28&end=2026-12-28",
     "/admin/analytics",
     "/admin/api/feedback/threads",
     "/ko/admin/analytics",
