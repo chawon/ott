@@ -1,5 +1,7 @@
 # 플랫폼별 소스와 출시 현황
 
+12월 26일 [공통 API](https://github.com/chawon/ott/actions/runs/51951915494)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/51952297185)에 같은 커밋 [`93cd1e4`](https://github.com/chawon/ott/commit/93cd1e41e4e50ee59baa05d075b114c7dbcd8531)을 배포했다. 관리자 개요에서 선택한 날짜의 활동과 현재 미답변·인프라 상태를 구분해 볼 수 있다. 보고일을 기준으로 14일·28일 분석도 열 수 있다. 매일 오전 9시(KST) 보고에 직전 7일 평균과의 비교를 추가했다. 새 텔레그램 버튼과 주간 자동 발송은 꺼 두었다. [배포와 검증 기록](changes/admin-and-telegram-operations-cockpit-2026-12-26.md#12월-26일-텔레그램-브리핑과-관리자-개요-배포)
+
 12월 26일 [공통 API](https://github.com/chawon/ott/actions/runs/51941713495)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/51942095194)에 같은 커밋 [`41bfa41`](https://github.com/chawon/ott/commit/41bfa417d536b7d2dc13dbc257d04b05a520548b)을 배포했다. 관리자는 기능·유입 분석의 ‘기록 정착·잔존’에서 첫날 묶음 등록, 월별 활동과 다음 달 잔존율을 매체별로 확인할 수 있다. [집계 기준과 운영 확인](changes/admin-retention-and-loyalty-analytics-2026-12-26.md#12월-26일-운영-반영)
 
 12월 26일 [공통 API `dc64470`](https://github.com/chawon/ott/actions/runs/51925996745)을 배포했다. 관리자 통계와 일일 보고에서 운영자 활동을 같은 기준으로 제외한다. 기록 이전율은 대상 계정 중 이전을 완료한 고유 계정의 비율로 계산한다. [집계 기준과 운영 확인](changes/admin-and-telegram-operations-cockpit-2026-12-26.md#12월-26일-운영자-활동-제외와-기록-이전율-검증)
