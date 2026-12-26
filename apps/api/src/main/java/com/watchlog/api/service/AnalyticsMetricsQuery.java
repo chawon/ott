@@ -24,7 +24,7 @@ public class AnalyticsMetricsQuery {
     static final String EXCLUDED_ADMIN_ACTOR = "u:" + EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private static final String RESOLVED_EVENTS_CTE = """
+    static final String RESOLVED_EVENTS_CTE = """
             with client_identity as (
                 select
                     client_id,
@@ -83,7 +83,7 @@ public class AnalyticsMetricsQuery {
                 count(distinct actor_key) filter (where event_name = 'login_success') as login_actors,
                 count(distinct actor_key) filter (where event_name = 'first_log_create') as first_log_create_actors,
                 count(distinct actor_key) filter (where event_name = 'log_create') as log_create_actors
-            from base
+            from analytic_events
             """;
 
     private static final String CALENDAR_SELECT = """
@@ -103,7 +103,11 @@ public class AnalyticsMetricsQuery {
                   and e.properties->>'test' is distinct from 'true'
                   and e.event_name in ('calendar_entry_impression', 'calendar_open', 'calendar_month_change',
                                        'calendar_day_select', 'recall_eligibility', 'recall_impression', 'recall_detail_open')
-            ), evaluations as (
+            )
+            """;
+
+    static final String CALENDAR_ROLLUP = """
+            , evaluations as (
                 select actor_key, evaluation_id, policy_version, eligibility, min(occurred_at) as evaluated_at
                 from calendar_events
                 where event_name = 'recall_eligibility' and evaluation_id is not null and policy_version is not null
@@ -143,9 +147,13 @@ public class AnalyticsMetricsQuery {
     }
 
     public PeriodSummary summarize(OffsetDateTime from, OffsetDateTime to) {
+        return summarize(from, to, null);
+    }
+
+    PeriodSummary summarize(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.queryForObject(
-                RESOLVED_EVENTS_CTE + ACTIVITY_AND_REACH_SELECT,
+                aggregatePrefix(review) + ACTIVITY_AND_REACH_SELECT,
                 (rs, rowNum) -> new PeriodSummary(
                         rs.getLong("events"),
                         rs.getLong("app_open_actors"),
@@ -163,16 +171,13 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                aggregateParameters(from, to, review)
         );
     }
 
     public AdminCalendarAnalyticsDto summarizeCalendar(OffsetDateTime from, OffsetDateTime to) {
         validateRange(from, to);
-        return jdbcTemplate.queryForObject(RESOLVED_EVENTS_CTE + CALENDAR_SELECT,
+        return jdbcTemplate.queryForObject(RESOLVED_EVENTS_CTE + CALENDAR_SELECT + CALENDAR_ROLLUP,
                 (row, number) -> new AdminCalendarAnalyticsDto(from, to,
                         row.getLong("entry_actors"), row.getLong("open_actors"), row.getLong("month_actors"),
                         row.getLong("day_actors"), row.getLong("eligible_actors"), row.getLong("ineligible_actors"),
@@ -181,9 +186,13 @@ public class AnalyticsMetricsQuery {
     }
 
     public List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to) {
+        return summarizeDaily(from, to, null);
+    }
+
+    List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.query(
-                RESOLVED_EVENTS_CTE + """
+                aggregatePrefix(review) + """
                         select
                             (occurred_at at time zone 'Asia/Seoul')::date as day,
                             count(*) as events,
@@ -199,7 +208,7 @@ public class AnalyticsMetricsQuery {
                             count(distinct actor_key) filter (where event_name = 'login_success') as login_actors,
                             count(distinct actor_key) filter (where event_name = 'first_log_create') as first_log_create_actors,
                             count(distinct actor_key) filter (where event_name = 'log_create') as log_create_actors
-                        from base
+                        from analytic_events
                         group by 1
                         order by 1 desc
                         """,
@@ -221,10 +230,7 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                aggregateParameters(from, to, review)
         );
     }
 
@@ -289,14 +295,18 @@ public class AnalyticsMetricsQuery {
     }
 
     public List<EventBreakdownSummary> summarizeEventBreakdown(OffsetDateTime from, OffsetDateTime to) {
+        return summarizeEventBreakdown(from, to, null);
+    }
+
+    List<EventBreakdownSummary> summarizeEventBreakdown(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.query(
-                RESOLVED_EVENTS_CTE + """
+                aggregatePrefix(review) + """
                         select
                             event_name,
                             count(*) as events,
                             count(distinct actor_key) as actors
-                        from base
+                        from analytic_events
                         group by event_name
                         order by events desc, event_name asc
                         """,
@@ -305,10 +315,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("events"),
                         rs.getLong("actors")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                aggregateParameters(from, to, review)
         );
     }
 
@@ -318,6 +325,55 @@ public class AnalyticsMetricsQuery {
 
     public CalendarWindows acquisitionCalendarWindows(int days, OffsetDateTime now) {
         return calendarWindows(days, 180, now);
+    }
+
+    public List<PlatformSummary> summarizeResolvedPlatforms(OffsetDateTime from, OffsetDateTime to, String review) {
+        validateRange(from, to);
+        return jdbcTemplate.query(aggregatePrefix(review) + """
+                , classified as (
+                    select base.*, """ + AnalyticsPlatform.CASE + """
+                        as resolved_platform from analytic_events base
+                ), ranked_starts as (
+                    select resolved_platform, row_number() over (partition by app_open_session_key
+                        """ + AnalyticsPlatform.SESSION_ORDER + """
+                        ) as representative
+                    from classified where event_name = 'app_open' and app_open_session_key is not null
+                ), sessions as (
+                    select resolved_platform, count(*) as session_count from ranked_starts
+                    where representative = 1 group by resolved_platform
+                ), counts as (
+                    select resolved_platform, count(*) as events,
+                        count(distinct actor_key) filter (where event_name = 'app_open') as actors,
+                        count(*) filter (where event_name = 'app_open') as raw_starts,
+                        count(distinct client_id) filter (where event_name = 'app_open') as active_clients,
+                        count(distinct actor_key) filter (where event_name in
+                            ('title_search', 'title_select', 'login_success', 'first_log_create', 'log_create')) as qualified
+                    from classified group by resolved_platform
+                )
+                select codes.platform, coalesce(events, 0) as events, coalesce(actors, 0) as actors,
+                    coalesce(raw_starts, 0) as raw_starts, coalesce(session_count, 0) as session_count,
+                    coalesce(active_clients, 0) as active_clients, coalesce(qualified, 0) as qualified
+                from (values ('web'), ('pwa_web'), ('pwa_unclassified'), ('android_twa'), ('android_native'),
+                    ('twa_unclassified'), ('ios_ipados_native'), ('macos_native'), ('apple_unclassified'),
+                    ('windows_native')) codes(platform)
+                left join counts on counts.resolved_platform = codes.platform
+                left join sessions on sessions.resolved_platform = codes.platform
+                """, (row, number) -> new PlatformSummary(row.getString("platform"), row.getLong("events"),
+                row.getLong("actors"), row.getLong("raw_starts"), row.getLong("session_count"),
+                row.getLong("active_clients"), row.getLong("qualified")), aggregateParameters(from, to, review));
+    }
+
+    private static String aggregatePrefix(String review) {
+        if (review == null) {
+            return RESOLVED_EVENTS_CTE + ", analytic_events as (select * from base)";
+        }
+        return RESOLVED_EVENTS_CTE + AnalyticsObservation.EXCLUSIONS
+                + ", analytic_events as (select e.* from base e where " + AnalyticsObservation.FILTER + ")";
+    }
+
+    private static Object[] aggregateParameters(OffsetDateTime from, OffsetDateTime to, String review) {
+        return review == null ? new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR}
+                : new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, review, to};
     }
 
     private CalendarWindows calendarWindows(int days, int maximumDays, OffsetDateTime now) {

@@ -33,7 +33,7 @@ public class AcquisitionAnalyticsQuery {
             "android-revisit-reminder"
     );
 
-    private static final String SESSION_BASE_CTE = """
+    private static final String RESOLVED_CTE = """
             with client_identity as (
                 select
                     client_id,
@@ -62,25 +62,29 @@ public class AcquisitionAnalyticsQuery {
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
                   and e.platform in ('web', 'pwa', 'twa')
-            ),
-            base as (
+            )
+            """;
+
+    private static final String SESSION_BASE_CTE = """
+            , base as (
                 select
-                    resolved.*,
+                    e.*,
                     coalesce(
                         nullif(btrim(session_id), ''),
                         'event:' || event_id::text
                     ) as acquisition_session_key
-                from resolved
+                from resolved e
                 where actor_key is distinct from ?
                   and (
                       event_name in ('first_log_create', 'log_create')
                       and properties->>'entryPoint' = 'story_ticket'
                       and properties->>'viewerRole' = 'sender_self'
                   ) is not true
+                  %s
             )
             """;
 
-    private static final String SESSION_ENTRIES_CTE = SESSION_BASE_CTE + """
+    private static final String SESSION_ENTRIES_CTE = """
             , session_entries as (
                 select *
                 from base
@@ -91,7 +95,7 @@ public class AcquisitionAnalyticsQuery {
             )
             """;
 
-    private static final String SESSION_QUERY = SESSION_ENTRIES_CTE + """
+    private static final String SESSION_QUERY = """
             , ranked_entries as (
                 select
                     session_entries.*,
@@ -131,7 +135,7 @@ public class AcquisitionAnalyticsQuery {
             order by opening.occurred_at asc, opening.event_id asc
             """;
 
-    private static final String ORPHAN_QUERY = SESSION_ENTRIES_CTE + """
+    private static final String ORPHAN_QUERY = """
             select count(distinct conversion.acquisition_session_key)
             from base conversion
             where conversion.event_name in (
@@ -151,9 +155,24 @@ public class AcquisitionAnalyticsQuery {
     }
 
     public Result summarize(OffsetDateTime from, OffsetDateTime to) {
+        return summarize(from, to, null);
+    }
+
+    public Result summarizeObserved(OffsetDateTime from, OffsetDateTime to, String reviewPairingCode) {
+        return summarize(from, to, Objects.requireNonNullElse(reviewPairingCode, ""));
+    }
+
+    private Result summarize(OffsetDateTime from, OffsetDateTime to, String reviewPairingCode) {
         validateRange(from, to);
+        boolean observed = reviewPairingCode != null;
+        String cte = RESOLVED_CTE + (observed ? AnalyticsObservation.EXCLUSIONS : "")
+                + SESSION_BASE_CTE.formatted(observed ? "and " + AnalyticsObservation.FILTER : "")
+                + SESSION_ENTRIES_CTE;
+        Object[] parameters = observed
+                ? new Object[]{to, from, to, AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID, reviewPairingCode, to, EXCLUDED_ADMIN_ACTOR}
+                : new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR};
         List<SessionRow> sessions = jdbcTemplate.query(
-                SESSION_QUERY,
+                cte + SESSION_QUERY,
                 (rs, rowNum) -> new SessionRow(
                         rs.getObject("opened_at", OffsetDateTime.class),
                         rs.getString("utm_source"),
@@ -167,18 +186,12 @@ public class AcquisitionAnalyticsQuery {
                         rs.getBoolean("first_log"),
                         rs.getBoolean("log_create")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                parameters
         );
         Long orphanCount = jdbcTemplate.queryForObject(
-                ORPHAN_QUERY,
+                cte + ORPHAN_QUERY,
                 Long.class,
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                parameters
         );
 
         MutableMetrics total = new MutableMetrics();
