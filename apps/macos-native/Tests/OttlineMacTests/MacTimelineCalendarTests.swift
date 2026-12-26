@@ -1,5 +1,7 @@
+import AppKit
 import CoreFoundation
 import Foundation
+import SwiftUI
 import XCTest
 @testable import OttlineCore
 @testable import OttlineMacApp
@@ -329,6 +331,225 @@ final class MacTimelineCalendarTests: XCTestCase {
         XCTAssertEqual(coord.resolveActiveReturnScrollAnchor(), "calendar-record-mac-log-30")
         coord.prepareReturnToRecord(day: "2026-12-15", logId: "mac-log-01")
         XCTAssertEqual(coord.resolveActiveReturnScrollAnchor(), "calendar-record-mac-log-01")
+    }
+
+    @MainActor
+    func testMacRecallCardScreenStateTransitionExposure() async throws {
+        XCTAssertFalse(TimelineCalendarCoordinator.defaultRemoteAnalyticsEnabled)
+
+        let suiteName = "ottline.mac.recall.vp.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let dbPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac_recall_vp_\(UUID().uuidString).db")
+            .path
+        let db = OttlineDatabase(path: dbPath)
+        defer {
+            db.close()
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: dbPath + suffix)
+            }
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let prefs = AppPreferences(
+            defaults: defaults,
+            groupDefaults: nil,
+            keychainService: "app.ottline.mac.recall.vp.\(UUID().uuidString)",
+            vault: InMemoryRecoveryVaultStore(isAvailable: true)
+        )
+        prefs.saveAuth(userId: "u-mac-vp", deviceId: "d-mac-vp", pairingCode: "MACVP001")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MacCalendarMockURLProtocol.self]
+        let api = OttlineApiClient(prefs: prefs, session: URLSession(configuration: config))
+        let seoul = try XCTUnwrap(TimeZone(identifier: "Asia/Seoul"))
+        let coord = TimelineCalendarCoordinator(
+            db: db,
+            prefs: prefs,
+            api: api,
+            isAccountProtected: { false },
+            upsertLogsFromServerPage: { _ in },
+            timeZoneProvider: { seoul },
+            nowProvider: { TimelineCalendarHelper.parseInstantDate("2026-12-23T00:00:00Z")! },
+            isOnlineProvider: { true },
+            platformProvider: { "macos_native" },
+            remoteAnalyticsEnabled: true
+        )
+
+        // 1. Unit check: fixed 600..700pt card across 0 -> 610 -> 620 -> 610 -> 620pt yields 0 -> 0 -> 1 -> 1 -> 1
+        var tracker = RecallViewportExposureTracker()
+        let evalUnit = "55555555-5555-4555-8555-555555555555"
+        var unitCumulative: [Int] = []
+        var unitEmitted = 0
+        for (idx, h) in [CGFloat(0), 610, 620, 610, 620].enumerated() {
+            if tracker.evaluate(
+                evaluationId: evalUnit,
+                isVisible: true,
+                tracksViewport: true,
+                cardFrame: idx == 0 ? CGRect(x: 0, y: 600, width: 320, height: 100) : nil,
+                viewportHeight: h
+            ) != nil {
+                unitEmitted += 1
+            }
+            unitCumulative.append(unitEmitted)
+        }
+        XCTAssertEqual(unitCumulative, [0, 0, 1, 1, 1])
+
+        // 2. Real NSHostingView + NSWindow screen state transition check
+        let eval1 = "66666666-6666-4666-8666-666666666666"
+        let eval2 = "77777777-7777-4777-8777-777777777777"
+        let sampleLog = WatchLog(
+            id: "mac-recall-ui-1",
+            title: Title(id: "mt-recall-ui-1", provider: .local, providerId: "1", type: .movie, name: "Mac 회상 테스트"),
+            status: .done,
+            watchedAt: "2025-12-23T03:00:00Z",
+            updatedAt: "2025-12-23T03:00:00Z"
+        )
+        let hostState = MacRecallTestHostState(
+            containerHeight: 0,
+            model: RecallUiModel(evaluationId: eval1, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
+        )
+        var emittedIds: [String] = []
+        let hosting = NSHostingView(
+            rootView: MacRecallViewportTestHostView(
+                state: hostState,
+                timeZone: seoul,
+                onCardAppeared: { emittedId in
+                    emittedIds.append(emittedId)
+                    coord.trackRecallImpression(evaluationId: emittedId)
+                }
+            )
+        )
+        hosting.frame = NSRect(x: 0, y: 0, width: 480, height: 900)
+        // Use a deferred offscreen NSWindow without ordering it front/back so headless macOS CI
+        // runners lacking a Metal GPU never hit MTLLoader's "Target device architecture is nil" assert.
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 900),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: true
+        )
+        window.contentView = hosting
+
+        try withExtendedLifetime(window) {
+            func settle() {
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                hosting.layoutSubtreeIfNeeded()
+            }
+
+            settle()
+            XCTAssertEqual(emittedIds.count, 0)
+            let initialFrame = try XCTUnwrap(hostState.measuredCardFrame)
+            XCTAssertGreaterThan(initialFrame.height, 0)
+            XCTAssertGreaterThanOrEqual(initialFrame.minY, 595)
+
+            let belowThreshold = floor(initialFrame.minY + initialFrame.height * 0.10)
+            let atThreshold = ceil(initialFrame.minY + initialFrame.height * 0.20)
+            var cumulative = [emittedIds.count]
+            var framesByHeight: [CGRect] = []
+            for nextHeight in [belowThreshold, atThreshold, belowThreshold, atThreshold] {
+                hostState.containerHeight = nextHeight
+                settle()
+                cumulative.append(emittedIds.count)
+                if let f = hostState.measuredCardFrame {
+                    framesByHeight.append(f)
+                }
+            }
+            XCTAssertEqual(cumulative, [0, 0, 1, 1, 1])
+            XCTAssertEqual(framesByHeight.count, 4)
+            for frame in framesByHeight {
+                XCTAssertEqual(frame.minY, framesByHeight[0].minY, accuracy: 0.5)
+                XCTAssertEqual(frame.maxY, framesByHeight[0].maxY, accuracy: 0.5)
+            }
+
+            hostState.containerHeight = belowThreshold
+            settle()
+            hostState.model = RecallUiModel(evaluationId: eval2, policyVersion: "v1", weekStart: "2026-12-21", window: .year, record: sampleLog)
+            settle()
+            XCTAssertEqual(emittedIds, [eval1])
+
+            hostState.containerHeight = atThreshold
+            settle()
+            XCTAssertEqual(emittedIds, [eval1, eval2])
+        }
+
+        await coord.flushCalendarEventsNow()
+        let impressions = MacCalendarMockURLProtocol.requests().compactMap { entry -> (String, String)? in
+            guard entry.request.url?.path.hasSuffix("/nalytic/events") == true,
+                  let body = entry.body,
+                  let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  (obj["eventName"] as? String) == "recall_impression",
+                  let platform = obj["platform"] as? String,
+                  let props = obj["properties"] as? [String: Any],
+                  let evalId = props["evaluationId"] as? String else {
+                return nil
+            }
+            return (evalId, platform)
+        }
+        XCTAssertEqual(impressions.map(\.0), [eval1, eval2])
+        XCTAssertEqual(impressions.map(\.1), ["macos_native", "macos_native"])
+    }
+}
+
+private final class MacRecallTestHostState: ObservableObject {
+    @Published var containerHeight: CGFloat
+    @Published var model: RecallUiModel
+    var measuredCardFrame: CGRect?
+
+    init(containerHeight: CGFloat, model: RecallUiModel) {
+        self.containerHeight = containerHeight
+        self.model = model
+    }
+}
+
+private struct MacTestRecallFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
+}
+
+private struct MacRecallViewportTestHostView: View {
+    @ObservedObject var state: MacRecallTestHostState
+    let timeZone: TimeZone
+    let onCardAppeared: (String) -> Void
+
+    var body: some View {
+        GeometryReader { scrollGeo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 600)
+                    TimelineRecallCardView(
+                        model: state.model,
+                        timeZone: timeZone,
+                        isVisible: true,
+                        scrollCoordinateSpaceName: TimelineCalendarCoordinateSpace.scroll,
+                        viewportHeight: scrollGeo.size.height,
+                        onCardAppeared: onCardAppeared,
+                        onOpenDetail: { _ in },
+                        onDismiss: {}
+                    )
+                    .background(
+                        GeometryReader { cardGeo in
+                            Color.clear.preference(
+                                key: MacTestRecallFramePreferenceKey.self,
+                                value: cardGeo.frame(in: .named(TimelineCalendarCoordinateSpace.scroll))
+                            )
+                        }
+                    )
+                }
+            }
+            .coordinateSpace(name: TimelineCalendarCoordinateSpace.scroll)
+            .onPreferenceChange(MacTestRecallFramePreferenceKey.self) { frame in
+                state.measuredCardFrame = frame
+            }
+        }
+        .frame(width: 440, height: state.containerHeight, alignment: .top)
+        .environment(\.ottlinePalette, OttlinePalette.light)
+        .environment(\.appLocale, "ko")
     }
 }
 
