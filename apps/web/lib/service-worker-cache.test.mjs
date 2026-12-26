@@ -155,6 +155,8 @@ test("offline account and general navigations receive their localized documents"
     ["/account/?view=copy", "account-ko"],
     ["/en/account", "account-en"],
     ["/en/accounting", "en"],
+    ["/feedback", "ko"],
+    ["/en/feedback", "en"],
   ]) {
     const response = await navigate(listeners, pathname);
     assert.equal(
@@ -163,6 +165,12 @@ test("offline account and general navigations receive their localized documents"
     );
     assert.equal(matchedPaths.at(-1), `/offline/${document}.html`);
   }
+});
+
+test("lets the browser handle redirects from the explicit Korean inbox address", () => {
+  const { listeners } = createWorkerHarness();
+  assert.equal(navigate(listeners, "/ko/feedback"), undefined);
+  assert.equal(navigate(listeners, "/ko/feedback/?source=android-alpha"), undefined);
 });
 
 test("successful account navigations return the network response without storing it", async () => {

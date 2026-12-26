@@ -114,6 +114,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // The explicit Korean inbox address sets the locale on its redirect.
+  if (event.request.mode === "navigate" && /^\/ko\/feedback\/?$/.test(url.pathname)) {
+    return;
+  }
+
   if (
     /^\/(?:(?:ko|en)\/)?(?:admin|api|og)(?:\/|$)/.test(url.pathname) ||
     url.pathname.startsWith("/_next/") ||
