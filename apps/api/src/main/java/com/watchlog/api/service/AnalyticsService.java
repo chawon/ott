@@ -145,13 +145,18 @@ public class AnalyticsService {
     }
 
     @Transactional
-    public TrackAnalyticsEventResponse trackEvent(TrackAnalyticsEventRequest req, UUID userId, UUID clientId) {
+    public TrackAnalyticsEventResponse trackEvent(TrackAnalyticsEventRequest req, UUID userId, UUID clientId,
+                                                  String clientPlatform) {
         UUID eventId = req.eventId() == null ? UUID.randomUUID() : req.eventId();
         OffsetDateTime occurredAt = req.occurredAt() == null ? OffsetDateTime.now() : req.occurredAt();
         Map<String, Object> properties = req.properties() == null ? Map.of() : req.properties();
         boolean calendarEvent = CalendarAnalytics.applies(req.eventName());
         boolean ticketEvent = !calendarEvent && StoryTicketAnalytics.applies(req.eventName(), properties);
-        if (calendarEvent) properties = CalendarAnalytics.properties(req, properties);
+        if (calendarEvent) {
+            properties = CalendarAnalytics.properties(req, properties, clientPlatform);
+        } else if (CalendarAnalytics.isNativePlatform(req.platform()) && !"ios_native".equals(req.platform())) {
+            throw new IllegalArgumentException("This platform is only supported for calendar and recall events");
+        }
         UUID safeUserId = ticketEvent ? null : resolveKnownUserId(userId);
         String incomingSession = ticketEvent ? StoryTicketAnalytics.sessionId(req.sessionId()) : req.sessionId();
         String sessionId = (incomingSession == null || incomingSession.isBlank())
@@ -676,8 +681,11 @@ public class AnalyticsService {
     }
 
     @Transactional(readOnly = true)
-    public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end) {
+    public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end, String platform) {
         verifyAdminToken(token);
+        if (platform != null && !CalendarAnalytics.isNativePlatform(platform)) {
+            throw new IllegalArgumentException("platform must be a native calendar platform");
+        }
         LocalDate today = LocalDate.now(reportClock.withZone(KST));
         LocalDate endDate = end == null ? today : end;
         if (endDate.isAfter(today)) {
@@ -685,7 +693,7 @@ public class AnalyticsService {
         }
         return analyticsMetricsQuery.summarizeCalendar(
                 endDate.minusDays(28).atStartOfDay(KST).toOffsetDateTime(),
-                endDate.atStartOfDay(KST).toOffsetDateTime());
+                endDate.atStartOfDay(KST).toOffsetDateTime(), platform);
     }
 
     @Transactional(readOnly = true)

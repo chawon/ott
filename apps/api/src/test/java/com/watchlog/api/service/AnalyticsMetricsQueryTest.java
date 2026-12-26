@@ -282,6 +282,42 @@ class AnalyticsMetricsQueryTest {
     }
 
     @Test
+    void nativeCalendarUsesOperatorEvidenceAcrossPlatformsWithoutChangingWebIdentity() {
+        OffsetDateTime from = kstDayStart();
+        UUID operator = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        UUID other = UUID.randomUUID();
+        UUID newlyLinkedClient = UUID.randomUUID();
+        UUID legacyOperatorClient = UUID.randomUUID();
+        UUID evaluationId = UUID.randomUUID();
+        String eligible = """
+                {"eligibility":"eligible","complete":true,"source":"server","policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        String detail = """
+                {"policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        insertEvent("recall_eligibility", null, newlyLinkedClient, "web", from.plusHours(1), "web", eligible);
+        insertEvent("recall_detail_open", null, newlyLinkedClient, "web", from.plusHours(2), "web", detail);
+        var webBefore = metricsQuery.summarizeCalendar(from, from.plusDays(28));
+        assertThat(webBefore.recallEligibleActors()).isEqualTo(1);
+        assertThat(webBefore.recallDetailOpenActors()).isEqualTo(1);
+
+        insertEvent("recall_eligibility", operator, newlyLinkedClient, "operator", from.plusHours(3), "android_native", eligible);
+        insertEvent("app_open", operator, legacyOperatorClient, "operator", from.minusHours(1), "ios_native", "{}");
+        insertEvent("recall_eligibility", null, newlyLinkedClient, "anonymous", from.plusHours(4), "macos_native", eligible);
+        insertEvent("recall_detail_open", null, newlyLinkedClient, "anonymous", from.plusHours(5), "macos_native", detail);
+        insertEvent("recall_eligibility", null, legacyOperatorClient, "anonymous", from.plusHours(4), "macos_native", eligible);
+        insertEvent("recall_detail_open", null, legacyOperatorClient, "anonymous", from.plusHours(5), "macos_native", detail);
+        insertEvent("recall_eligibility", other, legacyOperatorClient, "known", from.plusHours(6), "macos_native", eligible);
+        insertEvent("recall_detail_open", other, legacyOperatorClient, "known", from.plusHours(7), "macos_native", detail);
+
+        assertThat(metricsQuery.summarizeCalendar(from, from.plusDays(28))).isEqualTo(webBefore);
+        assertThat(metricsQuery.summarizeCalendar(from, from.plusDays(28), "android_native").recallEligibleActors()).isZero();
+        var mac = metricsQuery.summarizeCalendar(from, from.plusDays(28), "macos_native");
+        assertThat(mac.recallEligibleActors()).isEqualTo(1);
+        assertThat(mac.recallDetailOpenActors()).isEqualTo(1);
+    }
+
+    @Test
     void osFamilyDimensionMergesHistoricalAndNormalizedIosKeys() {
         OffsetDateTime from = kstDayStart();
         insertEvent("app_open", null, UUID.randomUUID(), "session-1", from.plusHours(1), "ios_native", "{\"osFamily\":\"iOS\"}");
