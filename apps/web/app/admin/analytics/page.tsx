@@ -1,6 +1,8 @@
 import { getTranslations } from "next-intl/server";
 
 import AdminLaunchBoard, { adminPlatformLabel, type AdminCalendarAnalytics, type AdminLaunches } from "@/components/admin/AdminLaunchBoard";
+import AdminRetentionBoard from "@/components/admin/AdminRetentionBoard";
+import { normalizeRetentionScope, retentionScope } from "@/lib/admin-retention.mjs";
 import { analyticsPeriods, calendarPeriod, completedWindow, isCompletedEnd, launchPeriods, matchesCompletedWindow, seoulDate } from "@/lib/admin-analytics.mjs";
 
 const eventPlatforms = ["web", "pwa", "twa", "ios_native", "android_native", "macos_native", "windows_native"];
@@ -150,12 +152,14 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
   const eventName = /^[a-z][a-z0-9_]{0,99}$/.test(requestedName) ? requestedName : "";
   const rawPlatform = readParam(sParams.platform) ?? "";
   const eventPlatform = eventPlatforms.includes(rawPlatform) ? rawPlatform : "";
+  const scope = normalizeRetentionScope(readParam(sParams.scope)) ?? "all";
   const supportedLaunchWindow = launchPeriods.includes(days);
 
-  function analyticsLink(period: number) {
+  function analyticsLink(period: number, medium = scope) {
     const query = new URLSearchParams({ days: String(period), end });
     if (eventName) query.set("eventName", eventName);
     if (eventPlatform) query.set("platform", eventPlatform);
+    if (medium !== "all") query.set("scope", medium);
     return `/admin/analytics?${query}`;
   }
 
@@ -342,6 +346,9 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
       <header className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">{t("completedPeriod", window)}</p>
+        <a href="#record-retention" className="inline-flex min-h-12 items-center text-sm font-semibold text-brand-navy underline underline-offset-4">
+          기록 정착·잔존 보기
+        </a>
       </header>
       <section aria-label={t("periodSelection")} className="sticky top-0 z-10 space-y-2 rounded-lg border border-border bg-card p-2.5 sm:p-3">
         <nav aria-label={t("periodDays")} className="grid grid-cols-6 gap-1 sm:flex sm:flex-wrap sm:gap-2">
@@ -358,6 +365,7 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
         </nav>
         <form action="/admin/analytics" className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="days" value={days} />
+          {scope !== "all" && <input type="hidden" name="scope" value={scope} />}
           {eventName && <input type="hidden" name="eventName" value={eventName} />}
           {eventPlatform && <input type="hidden" name="platform" value={eventPlatform} />}
           <label className="text-sm font-medium">
@@ -372,6 +380,16 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
       </section>
 
       <AdminLaunchBoard calendar={calendar} launches={launches} end={end} supported={supportedLaunchWindow} periodLink={analyticsLink} />
+
+      <AdminRetentionBoard
+        days={days}
+        end={end}
+        scope={scope}
+        scopeLinks={retentionScope.options.map((medium) => ({
+          scope: medium,
+          href: `${analyticsLink(days, medium)}#record-retention`,
+        }))}
+      />
 
       {acquisition ? (
         <section className="space-y-4">
@@ -971,6 +989,7 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
         {days > eventDays && <p className="text-sm text-muted-foreground">{t("eventsLimit")}</p>}
         <form action="/admin/analytics" className="mt-3 flex flex-wrap items-end gap-2">
           <input type="hidden" name="days" value={days} />
+          {scope !== "all" && <input type="hidden" name="scope" value={scope} />}
           <input type="hidden" name="end" value={end} />
           <label className="min-w-0 text-sm font-medium">
             <span className="mb-1 block">{t("eventNameFilter")}</span>
