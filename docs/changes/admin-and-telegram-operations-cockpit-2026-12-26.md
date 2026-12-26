@@ -295,8 +295,8 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **운영 담당 (비공개 운영 카드)** | 배포 알림 발송 격리([`PR #372`](https://github.com/chawon/ott/pull/372)) 및 운영 설정 관리; 2차에서 `ANALYTICS_EXCLUDED_PAIRING_CODES`를 승인된 비밀 저장소에만 주입 | 시크릿 원문·계정 식별자는 로그·응답·공개 이슈뿐 아니라 비공개 카드에도 적지 않고 설정 절차와 확인 결과만 기록 | **1차 선행 완료** ([`PR #372`](https://github.com/chawon/ott/pull/372)) · **2차 비밀 저장소 연동 대기** |
-| **API ([#367](https://github.com/chawon/ott/issues/367))** | 1차(배포 완료): `end` 직전 완료 KST `14·28일`(및 `overview`/`acquisition` 180일 정렬), 출시 판정 `/launches`(`14·28·30일` · 7종 분모/분자/제외 고정), 달력 고정 28일 및 `#344` 네이티브 `not_collected` 구분, 실제 송신값 10버킷(`pwa_installed`·명시 네이티브 우선·`분류 미확인`) 및 AI 모수 분리, 기존 `/threads` 배열 보존 + `/threads/page` 분리, 소유권 우선 확인·저장 후 종료 재시도 `200` vs 종료 후 신규 `409` vs 본문 불일치 `409`·`closeAfterReply` 최신 답글 확인, 최소 정보 문의 알림(격리 수신기 검증, 버튼 기본 비활성).<br>2차(**첫 순서**: **`ANALYTICS_EXCLUDED_PAIRING_CODES` 복수 연결 코드 전 내부 집계 경로(`overview` 전 요약·플랫폼·차원, `acquisition`, `launches`, `calendar`, `migration-status` 동일 집합 분자·분모 및 KST 일별 완료 건수, `events`, `curated`, `GET /internal/admin/report/daily`) 통합 제외 + `eligible_watch_logs` 공통 기준(`countCreatedLogs`·`firstSavedAccounts` 후보/이전 기록·`totalActiveUsers`) + 서버 전용 병합 제외 출처(이벤트·기록 분리, 클라이언트 `properties` 주입/기존 JSONB 혼입 차단) + `AuthService.mergeUsers` 4방향(같은 작품·다른 작품·재병합·원자적 롤백)**), 이후 `report/daily?date=` 확장·현재 상태 시각 분리·중복 발송 및 `DELIVERY_UNKNOWN` 타임아웃 자동 재발송 차단·브리핑 버튼 발송 기준 `end` 전달, `comments.hidden_at` 숨김/복구 및 공개 전 경로 일관 필터 | 1차 운영 반영 완료(`b2f0e89`). 2차 첫 순서에서 클라이언트 동명 속성 비제외, `제외→일반` 같은 작품·다른 작품·재병합·중간 실패/재시도 시 일반 사용자 첫 저장일·기록 수 및 `#358` 보존, `migration-status` 동일 집합 이전율(완료 중복·대상 밖 완료·분모 0·KST 경계) 및 일별 완료 건수 대조, 시크릿 미노출 확인 후 `Verify API` 통과 | 실행 카드 [#367](https://github.com/chawon/ott/issues/367) (**1차 배포 완료 · 2차 진행 대기**) |
+| **운영 담당 (비공개 운영 카드)** | 배포 알림 발송 격리([`PR #372`](https://github.com/chawon/ott/pull/372)) 및 운영 설정 관리; 2차에서 `ANALYTICS_EXCLUDED_PAIRING_CODES`를 승인된 비밀 저장소에만 주입 | 시크릿 원문·계정 식별자는 로그·응답·공개 이슈뿐 아니라 비공개 카드에도 적지 않고 설정 절차와 확인 결과만 기록 | **1차 선행 완료** ([`PR #372`](https://github.com/chawon/ott/pull/372)) · **2차 API 설정 연동 완료** |
+| **API ([#367](https://github.com/chawon/ott/issues/367))** | 1차(배포 완료): `end` 직전 완료 KST `14·28일`(및 `overview`/`acquisition` 180일 정렬), 출시 판정 `/launches`(`14·28·30일` · 7종 분모/분자/제외 고정), 달력 고정 28일 및 `#344` 네이티브 `not_collected` 구분, 실제 송신값 10버킷(`pwa_installed`·명시 네이티브 우선·`분류 미확인`) 및 AI 모수 분리, 기존 `/threads` 배열 보존 + `/threads/page` 분리, 소유권 우선 확인·저장 후 종료 재시도 `200` vs 종료 후 신규 `409` vs 본문 불일치 `409`·`closeAfterReply` 최신 답글 확인, 최소 정보 문의 알림(격리 수신기 검증, 버튼 기본 비활성).<br>2차(**첫 순서**: **`ANALYTICS_EXCLUDED_PAIRING_CODES` 복수 연결 코드 전 내부 집계 경로(`overview` 전 요약·플랫폼·차원, `acquisition`, `launches`, `calendar`, `migration-status` 동일 집합 분자·분모 및 KST 일별 완료 건수, `events`, `curated`, `GET /internal/admin/report/daily`) 통합 제외 + `eligible_watch_logs` 공통 기준(`countCreatedLogs`·`firstSavedAccounts` 후보/이전 기록·`totalActiveUsers`) + 서버 전용 병합 제외 출처(이벤트·기록 분리, 클라이언트 `properties` 주입/기존 JSONB 혼입 차단) + `AuthService.mergeUsers` 4방향(같은 작품·다른 작품·재병합·원자적 롤백)**), 이후 `report/daily?date=` 확장·현재 상태 시각 분리·중복 발송 및 `DELIVERY_UNKNOWN` 타임아웃 자동 재발송 차단·브리핑 버튼 발송 기준 `end` 전달, `comments.hidden_at` 숨김/복구 및 공개 전 경로 일관 필터 | 1차 운영 반영 완료(`b2f0e89`). 2차 첫 순서에서 클라이언트 동명 속성 비제외, `제외→일반` 같은 작품·다른 작품·재병합·중간 실패/재시도 시 일반 사용자 첫 저장일·기록 수 및 `#358` 보존, `migration-status` 동일 집합 이전율(완료 중복·대상 밖 완료·분모 0·KST 경계) 및 일별 완료 건수 대조, 시크릿 미노출 확인 후 `Verify API` 통과 | 실행 카드 [#367](https://github.com/chawon/ott/issues/367) (**1차와 2차 운영자 제외 배포 완료 · 브리핑과 공개 댓글 관리 대기**) |
 | **Web/PWA ([#368](https://github.com/chawon/ott/issues/368))** | 1차(배포 완료): `/admin/analytics` 완료일 `14·28일`+`end`·카드별 실제 기간·달력 고정 28일·`미측정`/`추정 불가` 표시, `/admin/feedback?thread=` 인증 후 경로·쿼리 복귀·첫 페이지 밖 단건 열기·`404` 오선택 방지·답변/답변 후 종료/종료/재개·검색/페이지 이동, 사용자 [`FeedbackInbox.tsx`](../../apps/web/components/FeedbackInbox.tsx) 한·영 추가 답글 및 `409` 작성 내용 보존.<br>2차: `/admin` 통합 개요 홈(`?date=` 현재 상태 기준 시각 분리, `사용자 기록 이전 현황` 분모 `0` 시 `대상 계정 없음 (0명)` 표시), `/admin/together` 숨김·복구, `no-store` 및 `admin-boundary.test.mjs` 4탭 확장 | 1차 운영 반영 완료(`b2f0e89`). 2차에서 360px 모바일·PC·키보드·한/영, 관리자 정보·문의 본문 캐시/분석/공유 비노출, 격리 API 결합 및 `Verify Web` 통과 | 실행 카드 [#368](https://github.com/chawon/ott/issues/368) (**1차 배포 완료 · 2차 진행 대기**) |
 | **Android ([#369](https://github.com/chawon/ott/issues/369))** | 현행 설치판(`2.0.12`) 문의·종료 상태·진단 정보 누락 호환 선확인 후, 차기 정기 업데이트에서 선택 진단 정보 전송·추가 답글·`409` 본문 보존·재시도 중복 `0건` 반영 | 이번 Web 출시 비차단, 합성 사례 기준 한·영 및 공개 댓글 숨김·개인 기록/동기화 보존 확인 | 실행 카드 [#369](https://github.com/chawon/ott/issues/369) (**보통 · 대기**) |
 | **iPhone ([#370](https://github.com/chawon/ott/issues/370))** | 현행 설치판(`2.0.5`) 호환 선확인 후 차기 정기 업데이트에서 `apple-core` 공유 문의 후속 반영 (*Apple `2.0.6` 보완 제출과 분리하여 현재 제출 상태 유지*) | 이번 Web 출시 비차단, iPhone 실기기 한·영 검증 | 실행 카드 [#370](https://github.com/chawon/ott/issues/370) (**보통 · 대기**) |
@@ -310,6 +310,15 @@
 ---
 
 ## 출시와 복구
+
+### 12월 26일 운영자 활동 제외와 기록 이전율 검증
+
+[기획 #378](https://github.com/chawon/ott/pull/378), [API 전용 설정 #379](https://github.com/chawon/ott/pull/379), [집계 변경 #380](https://github.com/chawon/ott/pull/380)을 병합했다. [main 검증](https://github.com/chawon/ott/actions/runs/51925278526)을 통과한 [`dc64470`](https://github.com/chawon/ott/commit/dc64470e807b02602e0fc7f25025f2f46197d86b)을 [공통 API에 배포](https://github.com/chawon/ott/actions/runs/51925996745)했다. 기존 Web/PWA는 `b2f0e89`를 유지했다.
+
+- [격리 검증](https://github.com/chawon/ott/pull/380#issuecomment-8089129947)에서 계정 병합 4방향과 실패 후 재시도를 확인했다. 운영자에게서 넘어온 기록은 소유권과 수정 이력을 유지하고 통계에서만 제외한다. 일반 계정에 남아 있던 같은 작품의 대표 기록은 집계한다. 다른 명시 계정의 활동은 같은 브라우저에서도 유지한다.
+- 기록 이전율은 집계 대상 기록이 2건 이상인 계정 중 이전을 완료한 계정의 비율이다. 일별 완료 건수에는 반복 완료도 포함한다. API는 대상이 없어도 이전율 0.0을 반환한다. [Web 후속 작업](https://github.com/chawon/ott/issues/368#issuecomment-8088838054)에서 대상 계정 수로 실제 0%와 구분한다.
+- [운영 확인](https://github.com/chawon/ott/issues/367#issuecomment-8089421028)에서 KST 종료일 12월 26일 직전 14일·28일 이벤트 수와 이전 현황을 읽기 전용 SQL로 대조했다. 관리자 일별 활동·도달 지표는 일일 보고와 일치했다. 소급 제외는 식별 정보나 연결 근거가 남아 있는 범위에 적용한다. 주간 보고 검증은 브리핑 작업에 남겼다.
+- V39.2는 기존 이벤트에 기본값이 `false`인 `excluded_origin_event` 열을 추가하고 기록 출처는 별도 테이블에 저장한다. [이전 API로 다시 기동](https://github.com/chawon/ott/issues/367#issuecomment-8089238273)할 때는 DB 구조를 유지한다. 이전 버전에서는 새 제외 규칙이 적용되지 않으므로 복귀 기간의 집계와 계정 병합을 따로 확인한다.
 
 ### 12월 26일 관리자 분석과 문의함 1차 운영 반영
 
@@ -326,7 +335,7 @@
   3. **동일 `main` SHA Web 배포 및 경로 검증 (`#368`)**: API 확인 뒤 **동일한 `main` SHA**로 Web을 배포하고 Cloudflare Access 인증 복귀(`/admin/feedback?thread=...`), 14·28일 완료일 판정 보드, `함께` 숨김·복구 전 경로 반영을 확인한다.
   4. **알림 버튼 · 주간 브리핑 활성화 별도 판단**: Web 대상 경로가 실제 운영에서 준비된 것을 본부가 확인한 뒤에만 새 알림 링크 버튼(발송 기준 `end` 고정 포함)과 주간 브리핑 활성화를 별도 결정한다.
 - **되돌리기(롤백) 안전성**:
-  - 모든 신규 DB 컬럼은 `NULL` 허용 additive 컬럼이고 기존 `GET /internal/admin/feedback/threads` 배열 응답이 보존되므로, Web 이미지를 이전 SHA로 되돌려도 기존 관리자 문의함과 통계 화면이 즉시 정상 동작한다.
+  - 1차 문의함은 기존 `GET /internal/admin/feedback/threads` 배열 응답을 유지하므로, Web 이미지를 이전 SHA로 되돌려도 기존 관리자 문의함과 통계 화면이 즉시 정상 동작한다.
   - 새 알림 버튼은 환경 스위치 `false` 전환만으로 코드 재배포 없이 즉시 기존 텍스트 전용 알림으로 되돌릴 수 있으며, `함께` 숨김 댓글은 `hidden=false` 복구 시 기존 `author_name` 순번과 원문이 그대로 복원된다.
 
 ---
