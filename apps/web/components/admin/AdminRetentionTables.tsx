@@ -74,7 +74,7 @@ function MetricTable({
       <h4 className="text-sm font-semibold">{title}</h4>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">이 구간에 표시할 집계가 없어요.</p> : (
         <div
-          className="max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
+          className="relative max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
           role="region"
           aria-label={title}
           tabIndex={width ? 0 : undefined}
