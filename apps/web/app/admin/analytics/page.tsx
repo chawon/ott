@@ -1,5 +1,10 @@
 import { getTranslations } from "next-intl/server";
 
+import AdminLaunchBoard, { adminPlatformLabel, type AdminCalendarAnalytics, type AdminLaunches } from "@/components/admin/AdminLaunchBoard";
+import { analyticsPeriods, calendarPeriod, completedWindow, isCompletedEnd, launchPeriods, matchesCompletedWindow, seoulDate } from "@/lib/admin-analytics.mjs";
+
+const eventPlatforms = ["web", "pwa", "twa", "ios_native", "android_native", "macos_native", "windows_native"];
+
 type Props = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
@@ -54,6 +59,7 @@ type AdminOverview = {
     last30Days: ActivityMetrics;
   };
   reach?: ReachMetrics;
+  resolvedPlatforms?: Array<{ platform: string; events: number; appOpenSessions: number; qualifiedActors: number }>;
   platforms: Array<{
     platform: "web" | "pwa" | "twa" | "ios_native";
     events: number;
@@ -131,68 +137,77 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
   const sParams = searchParams ? await searchParams : {};
   const adminToken = process.env.ADMIN_ANALYTICS_TOKEN?.trim() || null;
   const backendUrl = process.env.BACKEND_URL ?? null;
-  const daysRaw = readParam(sParams?.days);
-  const parsedDays = daysRaw ? Number(daysRaw) : 30;
-  const days = [7, 30, 90, 180].includes(parsedDays) ? parsedDays : 30;
+  const today = seoulDate(new Date());
+  const requestedEnd = readParam(sParams.end);
+  const invalidEnd = requestedEnd !== null && !isCompletedEnd(requestedEnd, today);
+  const end = requestedEnd && !invalidEnd ? requestedEnd : today;
+  const requestedDays = Number(readParam(sParams.days));
+  const days = analyticsPeriods.includes(requestedDays) ? requestedDays : 30;
+  const window = completedWindow(end, days);
+  const eventDays = Math.min(days, 90);
+  const eventWindow = completedWindow(end, eventDays);
+  const requestedName = readParam(sParams.eventName) ?? "";
+  const eventName = /^[a-z][a-z0-9_]{0,99}$/.test(requestedName) ? requestedName : "";
+  const rawPlatform = readParam(sParams.platform) ?? "";
+  const eventPlatform = eventPlatforms.includes(rawPlatform) ? rawPlatform : "";
+  const supportedLaunchWindow = launchPeriods.includes(days);
+
+  function analyticsLink(period: number) {
+    const query = new URLSearchParams({ days: String(period), end });
+    if (eventName) query.set("eventName", eventName);
+    if (eventPlatform) query.set("platform", eventPlatform);
+    return `/admin/analytics?${query}`;
+  }
 
   if (!backendUrl || !adminToken) {
     return (
       <div className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
-        <p className="text-sm text-red-500">{t("envError")}</p>
+        <p role="alert" className="text-sm">{t("envError")}</p>
       </div>
     );
   }
+  const adminHeaders = { "X-Admin-Token": adminToken };
 
-  let overview: AdminOverview | null = null;
-  let acquisition: AdminAcquisition | null = null;
-  let recentEvents: AdminEventRow[] = [];
-  let loadError: string | null = null;
-  let acquisitionLoadError: string | null = null;
-  try {
-    const safeDays = days;
-    const adminHeaders = { "X-Admin-Token": adminToken };
-    const [response, eventsResponse, acquisitionResponse] = await Promise.all([
-      fetch(
-        `${backendUrl}/internal/admin/analytics/overview?days=${safeDays}`,
-        {
-          headers: adminHeaders,
-          cache: "no-store",
-        },
-      ),
-      fetch(
-        `${backendUrl}/internal/admin/analytics/events?days=${safeDays}&limit=300`,
-        {
-          headers: adminHeaders,
-          cache: "no-store",
-        },
-      ),
-      fetch(
-        `${backendUrl}/internal/admin/analytics/acquisition?days=${safeDays}`,
-        {
-          headers: adminHeaders,
-          cache: "no-store",
-        },
-      ),
-    ]);
-    if (!response.ok || !eventsResponse.ok) {
-      loadError = t("apiError", {
-        status: response.ok ? eventsResponse.status : response.status,
+  async function get<T>(path: string) {
+    try {
+      const response = await fetch(`${backendUrl}${path}`, {
+        headers: adminHeaders,
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
       });
-    } else {
-      overview = (await response.json()) as AdminOverview;
-      recentEvents = (await eventsResponse.json()) as AdminEventRow[];
+      if (response.ok) return { data: await response.json() as T };
+      return { data: null, error: t("apiError", { status: response.status }) };
+    } catch {
+      return { data: null, error: t("callError") };
     }
-    if (acquisitionResponse.ok) {
-      acquisition = (await acquisitionResponse.json()) as AdminAcquisition;
-    } else {
-      acquisitionLoadError = t("apiError", {
-        status: acquisitionResponse.status,
-      });
-    }
-  } catch (e: unknown) {
-    loadError = e instanceof Error ? e.message : t("callError");
   }
+
+  const periodQuery = new URLSearchParams({ days: String(days), end });
+  const eventQuery = new URLSearchParams({ days: String(eventDays), end, limit: "300" });
+  if (eventName) eventQuery.set("eventName", eventName);
+  if (eventPlatform) eventQuery.set("platform", eventPlatform);
+  const [overviewResult, acquisitionResult, eventsResult, calendarResult, launchResult] = await Promise.all([
+    get<AdminOverview>(`/internal/admin/analytics/overview?${periodQuery}`),
+    get<AdminAcquisition>(`/internal/admin/analytics/acquisition?${periodQuery}`),
+    get<AdminEventRow[]>(`/internal/admin/analytics/events?${eventQuery}`),
+    get<AdminCalendarAnalytics>(`/internal/admin/analytics/calendar?end=${end}`),
+    supportedLaunchWindow
+      ? get<AdminLaunches>(`/internal/admin/analytics/launches?${periodQuery}`)
+      : null,
+  ]);
+  const overview = overviewResult.data && matchesCompletedWindow(overviewResult.data, end, days)
+    ? overviewResult.data : null;
+  const acquisition = acquisitionResult.data && matchesCompletedWindow(acquisitionResult.data, end, days)
+    ? acquisitionResult.data : null;
+  const calendar = calendarResult.data && matchesCompletedWindow(calendarResult.data, end, calendarPeriod)
+    ? calendarResult.data : null;
+  const launches = launchResult?.data && matchesCompletedWindow(launchResult.data, end, days)
+    ? launchResult.data : null;
+  const recentEvents = eventsResult.data ?? [];
+  const loadError = overview ? null : overviewResult.error ?? t("completedPeriodUnavailable");
+  const acquisitionLoadError = acquisition ? null : acquisitionResult.error ?? t("completedPeriodUnavailable");
 
   const hiddenEventNames = new Set([
     "share_action",
@@ -324,14 +339,133 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-2">
+      <header className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t("queryPeriod", {
-            days: overview?.days ?? days,
-          })}
-        </p>
+        <p className="text-sm text-muted-foreground">{t("completedPeriod", window)}</p>
+      </header>
+      <section aria-label={t("periodSelection")} className="sticky top-0 z-10 space-y-2 rounded-lg border border-border bg-card p-2.5 sm:p-3">
+        <nav aria-label={t("periodDays")} className="grid grid-cols-6 gap-1 sm:flex sm:flex-wrap sm:gap-2">
+          {analyticsPeriods.map((period) => (
+            <a
+              aria-current={period === days ? "page" : undefined}
+              className={`inline-flex min-h-12 items-center justify-center rounded-lg border px-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy sm:px-3 ${period === days ? "border-brand-navy font-semibold text-brand-navy" : "border-border"}`}
+              href={analyticsLink(period)}
+              key={period}
+            >
+              {t("dayCount", { days: period })}
+            </a>
+          ))}
+        </nav>
+        <form action="/admin/analytics" className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="days" value={days} />
+          {eventName && <input type="hidden" name="eventName" value={eventName} />}
+          {eventPlatform && <input type="hidden" name="platform" value={eventPlatform} />}
+          <label className="text-sm font-medium">
+            <span className="mb-1 block">{t("closeBoundary")}</span>
+            <input name="end" type="date" defaultValue={end} max={today} required className="min-h-12 rounded-lg border border-border bg-card px-2 text-sm"/>
+          </label>
+          <button type="submit" className="min-h-12 rounded-lg border border-border px-3 text-sm font-semibold">
+            {t("applyPeriod")}
+          </button>
+        </form>
+        {invalidEnd && <p role="alert" className="text-sm">{t("invalidEnd")}</p>}
       </section>
+
+      <AdminLaunchBoard calendar={calendar} launches={launches} end={end} supported={supportedLaunchWindow} periodLink={analyticsLink} />
+
+      {acquisition ? (
+        <section className="space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold">
+              {t("acquisitionTitle")}
+            </h2>
+            <p className="text-sm leading-6 text-muted-foreground">
+              {t("acquisitionDesc")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t("completedPeriod", window)}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {acquisitionCards.map((metric) => (
+              <article
+                key={metric.key}
+                className="rounded-lg border border-border bg-card p-4"
+              >
+                <div className="text-xs text-muted-foreground">
+                  {metric.label}
+                </div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {numberFormatter.format(metric.value)}
+                </div>
+              </article>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("acquisitionOrphanSessions", {
+              count: numberFormatter.format(
+                acquisition.orphanConversionSessions,
+              ),
+            })}
+          </p>
+          <AcquisitionDimensionTable
+            title={t("acquisitionByChannel")}
+            rows={acquisition.byChannel}
+            numberFormatter={numberFormatter}
+            labels={{
+              key: t("acquisitionDimension"),
+              sessions: t("acquisitionSessions"),
+              engaged: t("acquisitionEngagedSessions"),
+              firstLog: t("acquisitionFirstLogSessions"),
+              logCreate: t("acquisitionLogCreateSessions"),
+              empty: t("acquisitionEmpty"),
+            }}
+          />
+          <AcquisitionDimensionTable
+            title={t("acquisitionBySource")}
+            rows={acquisition.bySource}
+            numberFormatter={numberFormatter}
+            labels={{
+              key: t("acquisitionDimension"),
+              sessions: t("acquisitionSessions"),
+              engaged: t("acquisitionEngagedSessions"),
+              firstLog: t("acquisitionFirstLogSessions"),
+              logCreate: t("acquisitionLogCreateSessions"),
+              empty: t("acquisitionEmpty"),
+            }}
+          />
+          <AcquisitionDimensionTable
+            title={t("acquisitionByLandingPath")}
+            rows={acquisition.byLandingPath}
+            numberFormatter={numberFormatter}
+            labels={{
+              key: t("acquisitionDimension"),
+              sessions: t("acquisitionSessions"),
+              engaged: t("acquisitionEngagedSessions"),
+              firstLog: t("acquisitionFirstLogSessions"),
+              logCreate: t("acquisitionLogCreateSessions"),
+              empty: t("acquisitionEmpty"),
+            }}
+          />
+          <AcquisitionDimensionTable
+            title={t("acquisitionByCampaign")}
+            rows={acquisition.byCampaign}
+            numberFormatter={numberFormatter}
+            labels={{
+              key: t("acquisitionDimension"),
+              sessions: t("acquisitionSessions"),
+              engaged: t("acquisitionEngagedSessions"),
+              firstLog: t("acquisitionFirstLogSessions"),
+              logCreate: t("acquisitionLogCreateSessions"),
+              empty: t("acquisitionEmpty"),
+            }}
+          />
+        </section>
+      ) : acquisitionLoadError ? (
+        <section className="rounded-lg border border-border bg-card p-6 text-sm text-red-500">
+          {t("acquisitionLoadError", { error: acquisitionLoadError })}
+        </section>
+      ) : null}
 
       {loadError ? (
         <section className="rounded-lg border border-border bg-card p-6 text-sm text-red-500">
@@ -347,100 +481,6 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
               {t("countingRulesDesc")}
             </p>
           </section>
-
-          {acquisition ? (
-            <section className="space-y-4">
-              <div className="space-y-1">
-                <h2 className="text-base font-semibold">
-                  {t("acquisitionTitle")}
-                </h2>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  {t("acquisitionDesc")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t("queryPeriod", { days: acquisition.days })}
-                </p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {acquisitionCards.map((metric) => (
-                  <article
-                    key={metric.key}
-                    className="rounded-lg border border-border bg-card p-4"
-                  >
-                    <div className="text-xs text-muted-foreground">
-                      {metric.label}
-                    </div>
-                    <div className="mt-1 text-2xl font-semibold">
-                      {numberFormatter.format(metric.value)}
-                    </div>
-                  </article>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {t("acquisitionOrphanSessions", {
-                  count: numberFormatter.format(
-                    acquisition.orphanConversionSessions,
-                  ),
-                })}
-              </p>
-              <AcquisitionDimensionTable
-                title={t("acquisitionByChannel")}
-                rows={acquisition.byChannel}
-                numberFormatter={numberFormatter}
-                labels={{
-                  key: t("acquisitionDimension"),
-                  sessions: t("acquisitionSessions"),
-                  engaged: t("acquisitionEngagedSessions"),
-                  firstLog: t("acquisitionFirstLogSessions"),
-                  logCreate: t("acquisitionLogCreateSessions"),
-                  empty: t("acquisitionEmpty"),
-                }}
-              />
-              <AcquisitionDimensionTable
-                title={t("acquisitionBySource")}
-                rows={acquisition.bySource}
-                numberFormatter={numberFormatter}
-                labels={{
-                  key: t("acquisitionDimension"),
-                  sessions: t("acquisitionSessions"),
-                  engaged: t("acquisitionEngagedSessions"),
-                  firstLog: t("acquisitionFirstLogSessions"),
-                  logCreate: t("acquisitionLogCreateSessions"),
-                  empty: t("acquisitionEmpty"),
-                }}
-              />
-              <AcquisitionDimensionTable
-                title={t("acquisitionByLandingPath")}
-                rows={acquisition.byLandingPath}
-                numberFormatter={numberFormatter}
-                labels={{
-                  key: t("acquisitionDimension"),
-                  sessions: t("acquisitionSessions"),
-                  engaged: t("acquisitionEngagedSessions"),
-                  firstLog: t("acquisitionFirstLogSessions"),
-                  logCreate: t("acquisitionLogCreateSessions"),
-                  empty: t("acquisitionEmpty"),
-                }}
-              />
-              <AcquisitionDimensionTable
-                title={t("acquisitionByCampaign")}
-                rows={acquisition.byCampaign}
-                numberFormatter={numberFormatter}
-                labels={{
-                  key: t("acquisitionDimension"),
-                  sessions: t("acquisitionSessions"),
-                  engaged: t("acquisitionEngagedSessions"),
-                  firstLog: t("acquisitionFirstLogSessions"),
-                  logCreate: t("acquisitionLogCreateSessions"),
-                  empty: t("acquisitionEmpty"),
-                }}
-              />
-            </section>
-          ) : acquisitionLoadError ? (
-            <section className="rounded-lg border border-border bg-card p-6 text-sm text-red-500">
-              {t("acquisitionLoadError", { error: acquisitionLoadError })}
-            </section>
-          ) : null}
 
           {hasTrustworthyMetrics && activity ? (
             <>
@@ -527,6 +567,7 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
                   <p className="text-sm leading-6 text-muted-foreground">
                     {t("periodReachDesc")}
                   </p>
+                  <p className="text-xs text-muted-foreground">{t("loginAttributionLimit")}</p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   {reachItems.map((item) => (
@@ -554,26 +595,28 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
             </section>
           )}
 
-          <section className="rounded-lg border border-border bg-card p-6">
-            <div className="text-sm font-semibold">{t("byPlatform")}</div>
-            <div className="mt-3 space-y-2">
-              {overview.platforms.map((p) => (
-                <div
-                  key={p.platform}
-                  className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <span className="font-medium">{p.platform}</span>
-                  <span className="text-muted-foreground">
-                    {t("platformMetricSummary", {
-                      raw: formatOptional(p.rawAppOpenEvents),
-                      sessions: formatOptional(p.appOpenSessions),
-                      clients: formatOptional(p.activeClients),
-                      qualified: formatOptional(p.qualifiedActors),
-                    })}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <section aria-labelledby="admin-resolved-platforms" className="rounded-lg border border-border bg-card p-4 sm:p-6">
+            <h2 id="admin-resolved-platforms" className="text-base font-semibold">{t("byPlatform")}</h2>
+            {overview.resolvedPlatforms?.length ? (
+              <dl className="mt-3 space-y-2">
+                {overview.resolvedPlatforms.map((entry) => (
+                  <div key={entry.platform} className="rounded-lg border border-border px-3 py-2 text-sm">
+                    <dt className="font-medium">{adminPlatformLabel(entry.platform)}</dt>
+                    <dd className="text-muted-foreground">
+                      {t("resolvedPlatformCounts", {
+                        events: formatOptional(entry.events),
+                        sessions: formatOptional(entry.appOpenSessions),
+                        actors: formatOptional(entry.qualifiedActors),
+                      })}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t(overview.resolvedPlatforms ? "noPlatformEvents" : "metricsSchemaUnavailable")}
+              </p>
+            )}
           </section>
 
           <section className="rounded-lg border border-border bg-card p-6">
@@ -917,53 +960,80 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
             )}
           </section>
 
-          <details className="rounded-lg border border-border bg-card p-6">
-            <summary className="cursor-pointer list-none text-sm font-semibold">
-              {t("recentEvents")}
-            </summary>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-xs">
-                <thead>
-                  <tr className="border-b border-border text-left text-[11px] text-muted-foreground">
-                    <th className="py-2 pr-3">occurredAt</th>
-                    <th className="py-2 pr-3">{t("event")}</th>
-                    <th className="py-2 pr-3">platform</th>
-                    <th className="py-2 pr-3">userId</th>
-                    <th className="py-2 pr-3">sessionId</th>
-                    <th className="py-2 pr-3">clientVersion</th>
-                    <th className="py-2 pr-3">properties</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRecentEvents.map((row) => (
-                    <tr
-                      key={row.eventId}
-                      className="border-b border-border/60 align-top"
-                    >
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        {new Date(row.occurredAt).toLocaleString(
-                          locale === "ko" ? "ko-KR" : "en-US",
-                          {
-                            timeZone: "Asia/Seoul",
-                          },
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 font-medium">{row.eventName}</td>
-                      <td className="py-2 pr-3">{row.platform}</td>
-                      <td className="py-2 pr-3">{row.userId ?? "-"}</td>
-                      <td className="py-2 pr-3">{row.sessionId}</td>
-                      <td className="py-2 pr-3">{row.clientVersion ?? "-"}</td>
-                      <td className="py-2 pr-3 max-w-[440px] break-all text-muted-foreground">
-                        {row.properties}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
+
         </>
       ) : null}
+      <details open={!!eventName || !!eventPlatform} className="rounded-lg border border-border bg-card p-4 sm:p-6">
+        <summary className="cursor-pointer list-none text-sm font-semibold">
+          {t("recentEvents")}
+        </summary>
+        <p className="mt-2 text-sm text-muted-foreground">{t("completedPeriod", eventWindow)}</p>
+        {days > eventDays && <p className="text-sm text-muted-foreground">{t("eventsLimit")}</p>}
+        <form action="/admin/analytics" className="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="days" value={days} />
+          <input type="hidden" name="end" value={end} />
+          <label className="min-w-0 text-sm font-medium">
+            <span className="mb-1 block">{t("eventNameFilter")}</span>
+            <input
+              className="min-h-12 w-full max-w-52 rounded-lg border border-border bg-card px-2 text-sm"
+              name="eventName" defaultValue={eventName} maxLength={100} pattern="[a-z][a-z0-9_]{0,99}"
+              placeholder="app_open"
+            />
+          </label>
+          <label className="text-sm font-medium">
+            <span className="mb-1 block">{t("eventPlatformFilter")}</span>
+            <select className="min-h-12 rounded-lg border border-border bg-card px-2 text-sm" name="platform" defaultValue={eventPlatform}>
+              <option value="">{t("allEventPlatforms")}</option>
+              {eventPlatforms.map((platform) => <option value={platform} key={platform}>{platform}</option>)}
+            </select>
+          </label>
+          <button className="min-h-12 rounded-lg border border-border px-3 text-sm font-semibold" type="submit">
+            {t("applyEventFilters")}
+          </button>
+        </form>
+        {eventsResult.error && <p role="alert" className="mt-3 text-sm">{eventsResult.error}</p>}
+        {!eventsResult.error && !visibleRecentEvents.length && <p className="mt-3 text-sm text-muted-foreground">{t("noRawEvents")}</p>}
+        {visibleRecentEvents.length > 0 && <div tabIndex={0} className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-xs">
+            <thead>
+              <tr className="border-b border-border text-left text-[11px] text-muted-foreground">
+                <th className="py-2 pr-3">occurredAt</th>
+                <th className="py-2 pr-3">{t("event")}</th>
+                <th className="py-2 pr-3">platform</th>
+                <th className="py-2 pr-3">userId</th>
+                <th className="py-2 pr-3">sessionId</th>
+                <th className="py-2 pr-3">clientVersion</th>
+                <th className="py-2 pr-3">properties</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRecentEvents.map((row) => (
+                <tr
+                  key={row.eventId}
+                  className="border-b border-border/60 align-top"
+                >
+                  <td className="py-2 pr-3 whitespace-nowrap">
+                    {new Date(row.occurredAt).toLocaleString(
+                      locale === "ko" ? "ko-KR" : "en-US",
+                      {
+                        timeZone: "Asia/Seoul",
+                      },
+                    )}
+                  </td>
+                  <td className="py-2 pr-3 font-medium">{row.eventName}</td>
+                  <td className="py-2 pr-3">{row.platform}</td>
+                  <td className="py-2 pr-3">{row.userId ?? "-"}</td>
+                  <td className="py-2 pr-3">{row.sessionId}</td>
+                  <td className="py-2 pr-3">{row.clientVersion ?? "-"}</td>
+                  <td className="py-2 pr-3 max-w-[440px] break-all text-muted-foreground">
+                    {row.properties}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>}
+      </details>
     </div>
   );
 }

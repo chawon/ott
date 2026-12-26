@@ -19,6 +19,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(`API ${status}: ${message}`);
     this.name = "ApiError";
@@ -115,14 +116,16 @@ async function request<T>(
       throw new Error("Device access has been revoked");
     }
     let msg = res.statusText;
+    let code: string | undefined;
     try {
       const body = await res.json();
       msg = body?.message ?? JSON.stringify(body);
+      if (typeof body?.code === "string") code = body.code;
     } catch {
       const text = await res.text().catch(() => "");
       if (text) msg = text;
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, code);
   }
   const text = await res.text();
   requireCurrentDevice();

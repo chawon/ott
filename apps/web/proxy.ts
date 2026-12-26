@@ -53,7 +53,7 @@ export default async function proxy(request: NextRequest) {
   if (legacyTarget) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = legacyTarget;
-    redirectUrl.search = "";
+    redirectUrl.searchParams.delete("token");
     redirectUrl.hash = "";
     return withPrivateHeaders(NextResponse.redirect(redirectUrl, 308));
   }
@@ -61,7 +61,7 @@ export default async function proxy(request: NextRequest) {
   if (isAdminPath(pathname)) {
     if (request.nextUrl.searchParams.has("token")) {
       const cleanUrl = request.nextUrl.clone();
-      cleanUrl.search = "";
+      cleanUrl.searchParams.delete("token");
       cleanUrl.hash = "";
       return withPrivateHeaders(NextResponse.redirect(cleanUrl, 308));
     }
@@ -80,6 +80,14 @@ export default async function proxy(request: NextRequest) {
         new NextResponse("Forbidden", { status: 403 }),
       );
     }
+  }
+
+  if (/^\/(?:(?:ko|en)\/)?feedback\/?$/.test(pathname) &&
+      (request.nextUrl.searchParams.has("subject") || request.nextUrl.searchParams.has("body"))) {
+    const cleanUrl = request.nextUrl.clone();
+    cleanUrl.searchParams.delete("subject");
+    cleanUrl.searchParams.delete("body");
+    return withPrivateHeaders(NextResponse.redirect(cleanUrl, 307));
   }
 
   if (pathname === "/chatgpt" || pathname.startsWith("/chatgpt/")) {

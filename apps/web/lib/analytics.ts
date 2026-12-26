@@ -19,7 +19,7 @@ import {
 import { appleDevice } from "./store-acquisition.mjs";
 import { normalizeStoryTicketPath, storyTicketLocale } from "./story-ticket/path.mjs";
 import type { TicketLocale } from "./story-ticket/model";
-import type { Status, TitleType } from "./types";
+import type { FeedbackDiagnostics, Status, TitleType } from "./types";
 
 export {
   normalizeOwnedEntrySource,
@@ -129,6 +129,17 @@ function detectOsFamily(): OsFamily {
   if (ua.includes("cros")) return "chromeos";
   if (ua.includes("linux")) return "linux";
   return "unknown";
+}
+
+export function feedbackDiagnostics(locale: string): FeedbackDiagnostics {
+  const { platform, androidAppContext } = detectRuntimeContext();
+  const osFamily = detectOsFamily();
+  return {
+    clientPlatform: platform,
+    appVersion: platform === "twa" ? androidAppContext?.versionName : "web",
+    osFamily: osFamily === "unknown" ? undefined : osFamily,
+    locale,
+  };
 }
 
 function detectBrowserFamily(): BrowserFamily {
