@@ -20,6 +20,7 @@ import com.watchlog.api.dto.AdminEventRowDto;
 import com.watchlog.api.dto.AdminLaunchAnalyticsDto;
 import com.watchlog.api.dto.AdminPlatformSummaryDto;
 import com.watchlog.api.dto.AdminMigrationStatusDto;
+import com.watchlog.api.dto.AdminRetentionDto;
 import com.watchlog.api.dto.PersonalAnalyticsReportDto;
 import com.watchlog.api.dto.SeasonalRecapDto;
 import com.watchlog.api.dto.SeasonalRecapPosterDto;
@@ -75,6 +76,7 @@ public class AnalyticsService {
     private final OffsetDateTime yearEndRecapVisibleFrom;
     private final Clock reportClock;
     private final AdminLaunchAnalyticsQuery launchAnalytics;
+    private final AdminRetentionAnalyticsQuery retentionAnalytics;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AnalyticsService(
@@ -124,6 +126,7 @@ public class AnalyticsService {
                 : yearEndRecapVisibleFrom;
         this.reportClock = reportClock;
         this.launchAnalytics = new AdminLaunchAnalyticsQuery(jdbcTemplate, observation);
+        this.retentionAnalytics = new AdminRetentionAnalyticsQuery(jdbcTemplate, observation);
     }
 
     public AnalyticsService(
@@ -666,6 +669,13 @@ public class AnalyticsService {
             throw new AdminAnalyticsRequestException("unsupported_analytics_window");
         }
         return AdminAnalyticsWindow.completed(days, end, now);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public AdminRetentionDto adminRetention(String token, String days, String end, String scope) {
+        verifyAdminToken(token);
+        return retentionAnalytics.summarize(AdminRetentionRequest.parse(days, end, scope,
+                OffsetDateTime.now(reportClock.withZone(KST))));
     }
 
     @Transactional(readOnly = true)
