@@ -1952,6 +1952,13 @@ public struct TimelineScreen: View {
             }
             scrollProxy.scrollTo(anchor, anchor: unitPoint)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard isVisible, isCalendarMode,
+                  calendarCoordinator.resolveActiveReturnScrollAnchor() == anchor else {
+                return
+            }
+            scrollProxy.scrollTo(anchor, anchor: unitPoint)
+        }
     }
 
     private func currentListQuery() -> TimelineListQuery {

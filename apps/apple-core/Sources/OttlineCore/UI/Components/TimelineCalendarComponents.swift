@@ -818,7 +818,8 @@ public struct TimelineCalendarSectionView: View {
                             )
                         } else {
                             Color.clear
-                                .frame(maxWidth: .infinity, minHeight: cellMinHeight)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: cellMinHeight)
                         }
                     }
                 }
@@ -828,6 +829,15 @@ public struct TimelineCalendarSectionView: View {
         .background(palette.card)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: TimelineCalendarLayoutFramesPreferenceKey.self,
+                    value: ["calendar-grid-card": geo.frame(in: .global)]
+                )
+            }
+        )
     }
 
     private var coverSlotHeight: CGFloat {
@@ -1095,6 +1105,14 @@ public struct TimelineCalendarSectionView: View {
         .background(palette.card)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: TimelineCalendarLayoutFramesPreferenceKey.self,
+                    value: ["calendar-day-panel": geo.frame(in: .global)]
+                )
+            }
+        )
         .modifier(DayPanelEscapeModifier(enabled: selectedDay != nil) {
             guard let day = selectedDay else { return }
             coordinator.clearSelectedDay()
@@ -1252,6 +1270,13 @@ private struct CalendarCellKeyboardModifier: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+public struct TimelineCalendarLayoutFramesPreferenceKey: PreferenceKey {
+    public static var defaultValue: [String: CGRect] = [:]
+    public static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
 
