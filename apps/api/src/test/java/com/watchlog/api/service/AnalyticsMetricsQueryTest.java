@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -588,6 +589,15 @@ class AnalyticsMetricsQueryTest {
         assertThat(card(result, "year_end_recap").metrics().get("campaignSessions").value()).isEqualTo(1L);
         assertThat(card(result, "year_end_recap").metrics().get("campaignFirstSaveSessions").value()).isEqualTo(1L);
         assertThat(card(result, "year_end_recap").breakdowns().get("publicationPhase")).hasSize(2);
+    }
+
+    @Test
+    void ticketRedactionRetainsOnlyTheQaMarkerNeededForLaunchFiltering() {
+        assertThat(StoryTicketAnalytics.redactedProperties(Map.of(
+                "viewerRole", "recipient", "landingPath", "/t/synthetic",
+                "test", true, "title", "private test title", "ticketCode", "synthetic")))
+                .containsExactlyInAnyOrderEntriesOf(Map.of(
+                        "viewerRole", "recipient", "landingPath", "/t/[ticket]", "test", true));
     }
 
     @Test
