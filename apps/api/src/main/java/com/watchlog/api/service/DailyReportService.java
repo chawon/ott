@@ -2,15 +2,13 @@ package com.watchlog.api.service;
 
 import com.watchlog.api.dto.DailyReportDto;
 import com.watchlog.api.dto.DailyReportDto.InternalStatsDto;
-import com.watchlog.api.notify.TelegramProperties;
+import com.watchlog.api.notify.TelegramDelivery;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
 
 import java.text.NumberFormat;
 import java.time.LocalDate;
@@ -35,8 +33,7 @@ public class DailyReportService {
     private final CloudflareAnalyticsService cloudflareService;
     private final GoogleAnalyticsService ga4Service;
     private final KubernetesStatusService k8sService;
-    private final RestClient telegramRestClient;
-    private final TelegramProperties telegramProperties;
+    private final TelegramDelivery telegramDelivery;
 
     @Value("${admin.analytics.token:}")
     private String adminToken;
@@ -47,16 +44,14 @@ public class DailyReportService {
             CloudflareAnalyticsService cloudflareService,
             GoogleAnalyticsService ga4Service,
             KubernetesStatusService k8sService,
-            @Qualifier("telegramRestClient") RestClient telegramRestClient,
-            TelegramProperties telegramProperties
+            TelegramDelivery telegramDelivery
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.analyticsMetricsQuery = analyticsMetricsQuery;
         this.cloudflareService = cloudflareService;
         this.ga4Service = ga4Service;
         this.k8sService = k8sService;
-        this.telegramRestClient = telegramRestClient;
-        this.telegramProperties = telegramProperties;
+        this.telegramDelivery = telegramDelivery;
     }
 
     public DailyReportDto buildReport() {
@@ -105,24 +100,19 @@ public class DailyReportService {
     }
 
     public void sendTelegram(DailyReportDto report) {
-        if (!telegramProperties.isConfigured()) {
+        if (!telegramDelivery.isConfigured()) {
             log.info("Telegram not configured, skipping daily report");
             return;
         }
         try {
-            telegramRestClient.post()
-                    .uri("/bot{token}/sendMessage", telegramProperties.botToken())
-                    .body(Map.of(
-                            "chat_id", telegramProperties.chatId(),
-                            "text", formatMessage(report),
-                            "parse_mode", "HTML",
-                            "disable_web_page_preview", true
-                    ))
-                    .retrieve()
-                    .toBodilessEntity();
-            log.info("Daily report sent to Telegram");
-        } catch (Exception e) {
-            log.warn("Failed to send daily report to Telegram", e);
+            var outcome = telegramDelivery.send(formatMessage(report), Map.of("parse_mode", "HTML"));
+            if (outcome == TelegramDelivery.Outcome.SENT) {
+                log.info("Daily report sent to Telegram");
+            } else {
+                log.warn("Telegram daily report failed ({})", outcome);
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Telegram daily report failed (report_format)");
         }
     }
 
