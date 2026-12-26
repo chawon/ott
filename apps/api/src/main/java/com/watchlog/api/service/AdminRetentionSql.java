@@ -266,6 +266,9 @@ final class AdminRetentionSql {
             )::text
             """;
 
-    static final String REPORT = AnalyticsObservation.EXCLUDED_ACCOUNTS + AnalyticsObservation.ELIGIBLE_WATCH_LOGS
-            + POPULATION + HISTORY + HOLDINGS_AND_BATCHES + ACTIVITY_AND_COHORTS + COMPARISONS + RESULT;
+    private static final String ACTIVITY = AnalyticsObservation.EXCLUDED_ACCOUNTS + AnalyticsObservation.ELIGIBLE_WATCH_LOGS
+            + POPULATION + HISTORY + HOLDINGS_AND_BATCHES + ACTIVITY_AND_COHORTS;
+
+    static final String REPORT = ACTIVITY + COMPARISONS + RESULT;
+    static final String CONSECUTIVE_TWO_MONTHS = ACTIVITY + "select consecutive_2 from steady_summary";
 }

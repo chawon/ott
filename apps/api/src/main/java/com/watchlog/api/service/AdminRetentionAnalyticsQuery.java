@@ -45,11 +45,8 @@ final class AdminRetentionAnalyticsQuery {
     }
 
     AdminRetentionDto summarize(AdminRetentionRequest request) {
-        var window = request.window();
         var months = request.months();
-        String result = jdbc.queryForObject(AdminRetentionSql.REPORT, String.class,
-                observation.parameters(window.from(), window.to(), months.displayedCompletedMonths().getFirst().atDay(1),
-                        months.anchorCompletedMonth().atDay(1), window.end(), request.scope()));
+        String result = jdbc.queryForObject(AdminRetentionSql.REPORT, String.class, parameters(request));
         var report = JSON.readTree(result);
         var holdings = report.path("holdings");
         long users = number(holdings, "users");
@@ -60,6 +57,17 @@ final class AdminRetentionAnalyticsQuery {
                 firstDayBatch(report), periodBatch(report), monthlySeries(report, request), steadySummary(report),
                 cohorts(report, months.displayedCompletedMonths(), months.anchorCompletedMonth()), batches(report),
                 completion(report), genreMix(report), entryGenres(report));
+    }
+
+    long consecutiveTwoMonths(AdminRetentionRequest request) {
+        return jdbc.queryForObject(AdminRetentionSql.CONSECUTIVE_TWO_MONTHS, Long.class, parameters(request));
+    }
+
+    private Object[] parameters(AdminRetentionRequest request) {
+        var window = request.window();
+        var months = request.months();
+        return observation.parameters(window.from(), window.to(), months.displayedCompletedMonths().getFirst().atDay(1),
+                months.anchorCompletedMonth().atDay(1), window.end(), request.scope());
     }
 
     private static List<UserBucket> depthBuckets(JsonNode report, long total) {
