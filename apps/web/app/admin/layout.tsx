@@ -46,7 +46,7 @@ export default function AdminLayout({
                   className="text-muted-foreground hover:text-foreground"
                   href="/admin/analytics"
                 >
-                  통계
+                  기능·유입 분석
                 </a>
                 <a
                   className="text-muted-foreground hover:text-foreground"

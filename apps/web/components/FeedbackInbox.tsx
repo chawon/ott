@@ -7,23 +7,22 @@ import {
   readAndroidAppContext,
   recordAndroidAppContextFromCurrentUrl,
 } from "@/lib/androidAppContext";
-import { api, ensureAuthIds } from "@/lib/api";
+import { feedbackDiagnostics } from "@/lib/analytics";
+import { ApiError, apiForDevice, ensureAuthIds } from "@/lib/api";
+import { feedbackCategories } from "@/lib/feedback";
+import { type DeviceIdentity, isCurrentDevice, isDeviceDisconnectPending, subscribeToDeviceChanges } from "@/lib/localStore";
 import type {
   CreateFeedbackThreadRequest,
   FeedbackCategory,
   FeedbackThreadDetail,
   FeedbackThreadSummary,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
-
-const categories: FeedbackCategory[] = ["QUESTION", "BUG", "IDEA", "OTHER"];
+import { cn, safeUUID } from "@/lib/utils";
 
 export type FeedbackPreset = {
   source?: string;
   from?: string;
   category?: FeedbackCategory;
-  subject?: string;
-  body?: string;
 };
 
 const androidTestSources = new Set(["android-alpha", "android-alpha-share"]);
@@ -38,10 +37,6 @@ function formatDate(value: string, locale: string) {
   });
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 function cleanDiagnosticValue(
   value: string | null | undefined,
   fallback = "unknown",
@@ -50,6 +45,18 @@ function cleanDiagnosticValue(
   if (!normalized) return fallback;
   if (normalized.length <= diagnosticMaxLength) return normalized;
   return `${normalized.slice(0, diagnosticMaxLength)}...`;
+}
+
+function diagnosticEntryPath(value: string) {
+  try {
+    if (!value) return undefined;
+    const url = new URL(value, window.location.origin);
+    if (url.origin !== window.location.origin) return undefined;
+    const match = /^\/(?:(ko|en)(?:\/|$))?(account|feedback|public|timeline|title|record)?(?:\/|$)/.exec(url.pathname);
+    return match ? `/${[match[1], match[2]].filter(Boolean).join("/")}` : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function detectDisplayMode() {
@@ -79,8 +86,8 @@ function buildAndroidDiagnosticBlock(
       ? `${context.versionName} (${context.versionCode})`
       : context.versionName
     : unknown;
-  const currentPath = `${window.location.pathname}${window.location.search}`;
-  const entryPath = preset.from || context?.launchPath || document.referrer;
+  const currentPath = window.location.pathname;
+  const entryPath = diagnosticEntryPath(preset.from || context?.launchPath || document.referrer);
 
   const lines = [
     t("androidDiagnosticTitle"),
@@ -155,17 +162,24 @@ function resolvePreset(
           }
         : null;
 
-  if (!fallback && !preset.category && !preset.subject && !preset.body) {
+  if (!fallback && !preset.category) {
     return null;
   }
 
   return {
     category: preset.category ?? fallback?.category ?? "QUESTION",
-    subject: preset.subject?.trim() || fallback?.subject || "",
-    body: preset.body?.trim() || fallback?.body || "",
+    subject: fallback?.subject || "",
+    body: fallback?.body || "",
     notice: fallback?.notice ?? null,
   };
 }
+
+type FollowUpState = {
+  body: string;
+  attempt?: { body: string; key: string };
+  status?: "retry" | "closed" | "conflict" | "sent" | "received";
+};
+const blankFollowUp: FollowUpState = { body: "" };
 
 export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
   const t = useTranslations("Feedback");
@@ -173,52 +187,103 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
   const [threads, setThreads] = useState<FeedbackThreadSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FeedbackThreadDetail | null>(null);
+  const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [refreshDetail, setRefreshDetail] = useState(0);
   const [category, setCategory] = useState<FeedbackCategory>("QUESTION");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [followUps, setFollowUps] = useState<Record<string, FollowUpState>>({});
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<"new" | "followUp" | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
   const appliedPresetRef = useRef<string | null>(null);
+  const owner = useRef<DeviceIdentity | null>(null);
+  const activeThread = useRef<string | null>(null);
+  const sending = useRef(false);
+  const listRequest = useRef(0);
+  const threadAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const composeBody = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const unsubscribe = subscribeToDeviceChanges(() => {
+      if (!owner.current || (isCurrentDevice(owner.current) && !isDeviceDisconnectPending())) return;
+      owner.current = null;
+      activeThread.current = null;
+      threadAttempt.current = null;
+      setIdentity(null);
+      setThreads([]);
+      setSelectedId(null);
+      setDetail(null);
+      setDetailLoading(false);
+      setDetailError(null);
+      setListError(t("deviceChanged"));
+      setFollowUps({});
+      setSubject("");
+      setBody("");
+      setDiagnostics(false);
+      setStatus(null);
+      setPresetNotice(null);
+    });
 
     async function bootstrap() {
-      setLoading(true);
-      setStatus(null);
       try {
-        await ensureAuthIds({ register: true });
-        const items = await api<FeedbackThreadSummary[]>("/feedback/threads");
-        if (cancelled) return;
-        setThreads(items);
-        const initialId = items[0]?.id ?? null;
-        setSelectedId(initialId);
-        if (initialId) {
-          const next = await api<FeedbackThreadDetail>(
-            `/feedback/threads/${initialId}`,
-          );
-          if (!cancelled) setDetail(next);
-        } else {
-          setDetail(null);
-        }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          setStatus(errorMessage(error, t("loadError")));
-          setThreads([]);
-          setDetail(null);
-        }
+        const { userId, deviceId } = await ensureAuthIds({ register: true });
+        if (controller.signal.aborted) return;
+        if (!userId || !deviceId) throw new Error("Feedback requires a device");
+        const device = { userId, deviceId };
+        owner.current = device;
+        setIdentity(device);
+        const next = await apiForDevice<FeedbackThreadSummary[]>("/feedback/threads", device, { signal: controller.signal });
+        if (controller.signal.aborted || owner.current !== device) return;
+        setThreads(next);
+        activeThread.current = next[0]?.id ?? null;
+        setSelectedId(activeThread.current);
+      } catch {
+        if (!controller.signal.aborted) setListError((previous) => previous ?? t("loadError"));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
-    bootstrap();
+    void bootstrap();
     return () => {
-      cancelled = true;
+      controller.abort();
+      unsubscribe();
     };
   }, [t]);
+
+  useEffect(() => {
+    if (!selectedId || !identity) return;
+    const controller = new AbortController();
+    setDetailError(null);
+    setDetailLoading(true);
+    apiForDevice<FeedbackThreadDetail>(`/feedback/threads/${selectedId}`, identity, { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted || activeThread.current !== selectedId) return;
+        if (next.id !== selectedId) throw new Error("Unexpected feedback thread");
+        setDetail(next);
+        if (next.status !== "CLOSED") {
+          setFollowUps((previous) => previous[selectedId]?.status === "closed"
+            ? { ...previous, [selectedId]: { ...previous[selectedId], status: undefined } }
+            : previous);
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || activeThread.current !== selectedId) return;
+        if (error instanceof ApiError && error.status === 404) setDetail(null);
+        setDetailError(t(error instanceof ApiError && error.status === 404 ? "threadUnavailable" : "loadDetailError"));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && activeThread.current === selectedId) setDetailLoading(false);
+      });
+    return () => controller.abort();
+  }, [identity, refreshDetail, selectedId, t]);
 
   useEffect(() => {
     if (!preset) return;
@@ -228,66 +293,141 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
     if (!next) return;
     appliedPresetRef.current = key;
     setCategory(next.category);
-    setSubject((prev) => prev || next.subject);
-    setBody(
-      (prev) => prev || appendAndroidDiagnostics(next.body, preset, locale, t),
-    );
+    setSubject((previous) => previous || next.subject);
+    setBody((previous) => previous || appendAndroidDiagnostics(next.body, preset, locale, t));
     setPresetNotice(next.notice);
   }, [locale, preset, t]);
 
-  async function openThread(id: string) {
+  function openThread(id: string, nextDetail?: FeedbackThreadDetail) {
+    if (activeThread.current === id && !nextDetail) return;
+    activeThread.current = id;
     setSelectedId(id);
-    try {
-      const next = await api<FeedbackThreadDetail>(`/feedback/threads/${id}`);
-      setDetail(next);
-    } catch (error: unknown) {
-      setStatus(errorMessage(error, t("loadDetailError")));
-    }
+    setDetail(nextDetail ?? null);
+    setDetailError(null);
   }
 
-  async function reloadThreads(selected?: string | null) {
-    const items = await api<FeedbackThreadSummary[]>("/feedback/threads");
-    setThreads(items);
-    const nextId = selected ?? items[0]?.id ?? null;
-    setSelectedId(nextId);
-    if (nextId) {
-      const next = await api<FeedbackThreadDetail>(
-        `/feedback/threads/${nextId}`,
-      );
-      setDetail(next);
-    } else {
-      setDetail(null);
-    }
+  function reloadThreads(device: DeviceIdentity) {
+    const request = ++listRequest.current;
+    void apiForDevice<FeedbackThreadSummary[]>("/feedback/threads", device)
+      .then((next) => {
+        if (owner.current === device && listRequest.current === request) {
+          setThreads(next);
+          setListError(null);
+        }
+      })
+      .catch(() => {
+        if (owner.current === device && listRequest.current === request) setListError(t("loadError"));
+      });
   }
 
   async function submitThread() {
-    if (!body.trim() || submitting) return;
-    setSubmitting(true);
+    const device = owner.current;
+    if (!device || !body.trim() || sending.current) return;
+
+    const payload: CreateFeedbackThreadRequest = {
+      category,
+      subject: subject.trim() || null,
+      body: body.trim(),
+      ...(diagnostics ? feedbackDiagnostics(locale) : {}),
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (threadAttempt.current?.fingerprint !== fingerprint) {
+      threadAttempt.current = { fingerprint, key: safeUUID() };
+    }
+    sending.current = true;
+    setSubmitting("new");
     setStatus(null);
     try {
-      const payload: CreateFeedbackThreadRequest = {
-        category,
-        subject: subject.trim() || null,
-        body: body.trim(),
-      };
-      const created = await api<FeedbackThreadDetail>("/feedback/threads", {
+      const next = await apiForDevice<FeedbackThreadDetail>("/feedback/threads", device, {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, clientThreadId: threadAttempt.current.key }),
       });
+      if (owner.current !== device) return;
+      threadAttempt.current = null;
       setCategory("QUESTION");
       setSubject("");
       setBody("");
-      await reloadThreads(created.id);
-      setStatus(t("createSuccess"));
+      setDiagnostics(false);
+      setPresetNotice(null);
+      openThread(next.id, next);
+      reloadThreads(device);
+      setStatus({ text: t("createSuccess") });
     } catch (error: unknown) {
-      setStatus(errorMessage(error, t("createError")));
+      if (owner.current !== device) return;
+      const conflict = error instanceof ApiError && error.status === 409 && error.code === "feedback_idempotency_mismatch";
+      if (conflict) threadAttempt.current = null;
+      setStatus({ text: t(conflict ? "requestConflict" : "createError"), error: true });
     } finally {
-      setSubmitting(false);
+      sending.current = false;
+      setSubmitting(null);
     }
   }
 
+  const current = detail?.id === selectedId ? detail : null;
+  const followUp = selectedId ? followUps[selectedId] ?? blankFollowUp : blankFollowUp;
+  const normalized = followUp.body.trim();
+  const retrying = followUp.status === "retry" && followUp.attempt?.body === normalized;
+  const showClosed = current?.status === "CLOSED" || followUp.status === "closed";
+  const canSendFollowUp = !!current && !!identity && !detailError &&
+    (!showClosed || retrying) && normalized.length > 0;
+
+  async function submitFollowUp() {
+    const device = owner.current;
+    if (!device || !current || !canSendFollowUp || sending.current) return;
+    const threadId = current.id;
+    const attempt = followUp.attempt?.body === normalized
+      ? followUp.attempt
+      : { body: normalized, key: safeUUID() };
+    sending.current = true;
+    setSubmitting("followUp");
+    setFollowUps((previous) => ({ ...previous, [threadId]: { body: followUp.body, attempt } }));
+    try {
+      const next = await apiForDevice<FeedbackThreadDetail>(`/feedback/threads/${threadId}/messages`, device, {
+        method: "POST",
+        body: JSON.stringify({ body: attempt.body, clientMessageId: attempt.key }),
+      });
+      if (owner.current !== device) return;
+      if (next.id !== threadId) throw new Error("Unexpected feedback thread");
+      setFollowUps((previous) => ({
+        ...previous,
+        [threadId]: { body: "", status: next.status === "CLOSED" ? "received" : "sent" },
+      }));
+      if (activeThread.current === threadId) setDetail(next);
+      reloadThreads(device);
+    } catch (error: unknown) {
+      if (owner.current !== device) return;
+      const code = error instanceof ApiError && error.status === 409 ? error.code : null;
+      const closed = code === "feedback_thread_closed";
+      const conflict = code === "feedback_idempotency_mismatch";
+      setFollowUps((previous) => ({
+        ...previous,
+        [threadId]: {
+          body: followUp.body,
+          ...(!closed && !conflict && { attempt }),
+          status: closed ? "closed" : conflict ? "conflict" : "retry",
+        },
+      }));
+      if (error instanceof ApiError && error.status === 404 && activeThread.current === threadId) {
+        setDetail(null);
+        setDetailError(t("threadUnavailable"));
+        reloadThreads(device);
+      } else if (closed) {
+        setRefreshDetail((count) => count + 1);
+        reloadThreads(device);
+      }
+    } finally {
+      sending.current = false;
+      setSubmitting(null);
+    }
+  }
+
+  function startNewThread() {
+    if (followUp.status === "closed") setBody((previous) => previous.trim() ? previous : followUp.body);
+    composeBody.current?.focus();
+  }
+
   return (
-    <div className="v2-secondary-page space-y-6">
+    <div className="v2-secondary-page space-y-6" data-clarity-mask="True">
       <section className="space-y-2">
         <div className="flex items-center gap-2">
           <MailQuestion className="h-5 w-5" />
@@ -296,10 +436,10 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
         <p className="text-sm text-muted-foreground">{t("description")}</p>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+      <section className="rounded-lg border border-border bg-card p-4 sm:p-6">
         <div className="mb-4 flex items-center gap-2">
           <MessagesSquare className="h-4 w-4" />
-          <div className="text-sm font-semibold">{t("newThreadTitle")}</div>
+          <h2 className="text-sm font-semibold">{t("newThreadTitle")}</h2>
         </div>
 
         {presetNotice ? (
@@ -313,10 +453,11 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
             <span className="font-medium">{t("categoryLabel")}</span>
             <select
               value={category}
+              disabled={!!submitting}
               onChange={(e) => setCategory(e.target.value as FeedbackCategory)}
-              className="min-h-12 select-base w-full rounded-xl px-3 text-sm"
+              className="min-h-12 select-base w-full rounded-lg px-3 text-sm"
             >
-              {categories.map((value) => (
+              {feedbackCategories.map((value) => (
                 <option key={value} value={value}>
                   {t(`category.${value}`)}
                 </option>
@@ -328,9 +469,10 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
             <span className="font-medium">{t("subjectLabel")}</span>
             <input
               value={subject}
+              readOnly={!!submitting}
               onChange={(e) => setSubject(e.target.value)}
               placeholder={t("subjectPlaceholder")}
-              className="min-h-12 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none"
+              className="min-h-12 w-full rounded-lg border border-border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
               maxLength={120}
             />
           </label>
@@ -339,43 +481,59 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
         <label className="mt-3 block space-y-1 text-sm">
           <span className="font-medium">{t("bodyLabel")}</span>
           <textarea
+            ref={composeBody}
             value={body}
+            readOnly={!!submitting}
             onChange={(e) => setBody(e.target.value)}
             placeholder={t("bodyPlaceholder")}
-            className="min-h-36 w-full rounded-2xl border border-border bg-card px-4 py-3 text-sm outline-none"
+            className="min-h-36 w-full rounded-lg border border-border bg-card px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
             maxLength={4000}
           />
         </label>
+
+        <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-brand-navy"
+            checked={diagnostics}
+            disabled={!!submitting}
+            aria-describedby="feedback-diagnostics-hint"
+            onChange={(event) => setDiagnostics(event.target.checked)}
+          />
+          <span>{t("addDiagnostics")}</span>
+        </label>
+        <p id="feedback-diagnostics-hint" className="text-xs text-muted-foreground">{t("diagnosticsHint")}</p>
 
         <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <p className="text-xs text-muted-foreground">{t("createNotice")}</p>
           <button
             type="button"
             onClick={submitThread}
-            disabled={submitting || !body.trim()}
+            disabled={!!submitting || !identity || loading || !body.trim()}
             className={cn(
-              "inline-flex min-h-[52px] w-full items-center justify-center rounded-2xl px-4 text-sm font-semibold transition-all md:w-auto md:min-w-36",
-              "bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-40",
+              "inline-flex min-h-12 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold md:w-auto md:min-w-36",
+              "bg-foreground text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy disabled:opacity-40",
             )}
           >
-            {submitting ? t("submitting") : t("submitAction")}
+            {submitting === "new" ? t("submitting") : t("submitAction")}
           </button>
         </div>
 
         {status ? (
-          <p className="mt-3 text-xs font-medium text-blue-600">{status}</p>
+          <p role={status.error ? "alert" : "status"} className="mt-3 text-sm">{status.text}</p>
         ) : null}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-          <div className="mb-3 text-sm font-semibold">
+        <div className="min-w-0 rounded-lg border border-border bg-card p-4">
+          <h2 className="mb-3 text-sm font-semibold">
             {t("myThreadsTitle")}
-          </div>
+          </h2>
+          {listError && <p role="alert" className="mb-3 text-sm">{listError}</p>}
           {loading ? (
-            <div className="text-sm text-muted-foreground">{t("loading")}</div>
+            <p role="status" className="text-sm text-muted-foreground">{t("loading")}</p>
           ) : threads.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+            !listError && <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
               {t("empty")}
             </div>
           ) : (
@@ -384,26 +542,28 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
                 <button
                   key={thread.id}
                   type="button"
+                  disabled={!!submitting}
+                  aria-current={selectedId === thread.id ? "true" : undefined}
                   onClick={() => openThread(thread.id)}
                   className={cn(
-                    "w-full rounded-2xl border px-3 py-3 text-left transition-colors",
+                    "min-h-12 w-full rounded-lg border px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy",
                     selectedId === thread.id
-                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/20"
+                      ? "border-brand-navy bg-secondary"
                       : "border-border hover:bg-muted/60",
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-indigo-600">
+                    <span className="text-xs font-semibold text-muted-foreground">
                       {t(`category.${thread.category}`)}
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       {t(`status.${thread.status}`)}
                     </span>
                   </div>
-                  <div className="mt-1 line-clamp-1 text-sm font-semibold text-foreground">
+                  <div className="mt-1 line-clamp-1 break-words text-sm font-semibold text-foreground">
                     {thread.subject || t("untitled")}
                   </div>
-                  <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                  <div className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
                     {thread.lastMessagePreview || t("noMessages")}
                   </div>
                   <div className="mt-2 text-[11px] text-muted-foreground">
@@ -415,38 +575,37 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
           )}
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-          {detail ? (
+        <div className="min-w-0 rounded-lg border border-border bg-card p-4 sm:p-5">
+          {detailError && <p role="alert" className="mb-3 text-sm">{detailError}</p>}
+          {current ? (
             <div className="space-y-4">
               <header className="space-y-1 border-b border-border pb-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/30">
-                    {t(`category.${detail.category}`)}
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {t(`category.${current.category}`)}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {t(`status.${detail.status}`)}
+                    {t(`status.${current.status}`)}
                   </span>
                 </div>
-                <div className="text-lg font-semibold">
-                  {detail.subject || t("untitled")}
-                </div>
+                <h2 className="break-words text-lg font-semibold">{current.subject || t("untitled")}</h2>
                 <div className="text-xs text-muted-foreground">
                   {t("updatedAt", {
-                    date: formatDate(detail.updatedAt, locale),
+                    date: formatDate(current.updatedAt, locale),
                   })}
                 </div>
               </header>
 
               <div className="space-y-3">
-                {detail.messages.map((message) => {
+                {current.messages.map((message) => {
                   const mine = message.authorRole === "USER";
                   return (
                     <article
                       key={message.id}
                       className={cn(
-                        "rounded-2xl border px-4 py-3",
+                        "rounded-lg border px-4 py-3",
                         mine
-                          ? "border-indigo-100 bg-indigo-50/60 dark:bg-indigo-950/20"
+                          ? "border-border bg-secondary"
                           : "border-border bg-muted/30",
                       )}
                     >
@@ -458,17 +617,68 @@ export default function FeedbackInbox({ preset }: { preset?: FeedbackPreset }) {
                           {formatDate(message.createdAt, locale)}
                         </span>
                       </div>
-                      <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+                      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
                         {message.body}
                       </p>
                     </article>
                   );
                 })}
               </div>
+              <div className="space-y-3 border-t border-border pt-3">
+                {followUp.status === "sent" && <p role="status" className="text-sm">{t("followUpSent")}</p>}
+                {followUp.status === "received" && <p role="status" className="text-sm">{t("followUpReceived")}</p>}
+                {followUp.status === "retry" && <p role="alert" className="text-sm">{t("followUpRetry")}</p>}
+                {followUp.status === "conflict" && <p role="alert" className="text-sm">{t("requestConflict")}</p>}
+                {showClosed && (
+                  <div className="space-y-2">
+                    <p role={followUp.status === "closed" ? "alert" : undefined} className="text-sm">
+                      {t(followUp.status === "closed" ? "followUpClosed" : "closedThread")}
+                    </p>
+                    <button
+                      className="min-h-12 rounded-lg border border-border px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
+                      disabled={!!submitting}
+                      type="button"
+                      onClick={startNewThread}
+                    >
+                      {t("startNewThread")}
+                    </button>
+                  </div>
+                )}
+                {(!showClosed || followUp.body.length > 0) && (
+                  <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submitFollowUp(); }}>
+                    <label className="block space-y-1 text-sm font-semibold">
+                      <span>{t("followUpTitle")}</span>
+                      <textarea
+                        className="block min-h-28 w-full rounded-lg border border-border bg-card p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy"
+                        maxLength={4000}
+                        placeholder={t("followUpPlaceholder")}
+                        readOnly={!!submitting || showClosed}
+                        value={followUp.body}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setFollowUps((previous) => ({
+                            ...previous,
+                            [current.id]: { ...previous[current.id], body: value, status: undefined },
+                          }));
+                        }}
+                      />
+                    </label>
+                    {(!showClosed || retrying) && (
+                      <button
+                        type="submit"
+                        className="min-h-12 w-full rounded-lg bg-foreground px-4 text-sm font-semibold text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy disabled:opacity-40 sm:w-auto"
+                        disabled={!!submitting || !canSendFollowUp}
+                      >
+                        {t(submitting === "followUp" ? "followUpSending" : "followUpSend")}
+                      </button>
+                    )}
+                  </form>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="flex min-h-64 items-center justify-center rounded-2xl border border-dashed border-border text-sm text-muted-foreground">
-              {loading ? t("loading") : t("emptyDetail")}
+            !detailError && <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" role={loading || detailLoading ? "status" : undefined}>
+              {loading || detailLoading ? t("loading") : t("emptyDetail")}
             </div>
           )}
         </div>

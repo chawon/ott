@@ -1,390 +1,449 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
-import type {
-  CreateFeedbackMessageRequest,
-  FeedbackThreadDetail,
-  FeedbackThreadSummary,
-} from "@/lib/types";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+
+import { feedbackCategories, isFeedbackThreadId } from "@/lib/feedback";
+import type { FeedbackCategory, FeedbackStatus, FeedbackThreadDetail, FeedbackThreadSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type FeedbackFilter = "ALL" | "OPEN" | "ANSWERED" | "CLOSED";
+const filters = ["OPEN", "ALL", "ANSWERED", "CLOSED"] as const;
+const countsKeys = { OPEN: "open", ALL: "all", ANSWERED: "answered", CLOSED: "closed" } as const;
+const filterLabels = { OPEN: "filterOpen", ALL: "filterAll", ANSWERED: "filterAnswered", CLOSED: "filterClosed" } as const;
+type Filter = (typeof filters)[number];
+type ThreadPage = {
+  items: FeedbackThreadSummary[];
+  counts: Record<(typeof countsKeys)[Filter], number>;
+  nextCursor: string | null;
+};
+type ListState = { query: string; page?: ThreadPage };
+type DetailState = { threadId: string; detail?: FeedbackThreadDetail; missing?: boolean };
+type ThreadAction = "reply" | "replyAndClose" | "close" | "reopen";
+type Notice = { threadId: string; text: string; error?: boolean };
 
-function formatDate(value: string, locale: string) {
-  return new Date(value).toLocaleString(locale === "ko" ? "ko-KR" : "en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+const panel = "min-w-0 rounded-lg border border-border bg-card p-3 sm:p-5";
+const control = "min-h-12 rounded-lg border border-border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy disabled:opacity-50";
+const primary = "min-h-12 rounded-lg bg-foreground px-4 text-sm font-semibold text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-navy disabled:opacity-50";
 
-function hoursSince(value: string) {
-  const elapsed = Date.now() - new Date(value).getTime();
-  return Math.max(0, Math.floor(elapsed / 3_600_000));
-}
+class AdminFeedbackError extends Error {
+  constructor(readonly status: number, readonly code?: string) {
+    super("Admin feedback request failed");
+  }
 
-function formatAge(hours: number, t: ReturnType<typeof useTranslations>) {
-  if (hours < 24) return t("slaHours", { count: Math.max(1, hours) });
-  return t("slaDays", { count: Math.floor(hours / 24) });
-}
-
-function slaTone(thread: FeedbackThreadSummary) {
-  if (thread.status !== "OPEN") return "done";
-  const ageHours = hoursSince(thread.updatedAt);
-  if (ageHours >= 48) return "overdue";
-  if (ageHours >= 24) return "soon";
-  return "ok";
-}
-
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  get requiresAccess() {
+    return this.status === 401 || this.status === 403;
+  }
 }
 
 async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/admin/api/feedback${path}`, {
+  const response = await fetch(`/admin/api/feedback${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
+      Accept: "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
     },
     cache: "no-store",
+    redirect: "manual",
   });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || `HTTP ${res.status}`);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (
+    response.type === "opaqueredirect" ||
+    (response.status >= 300 && response.status < 400) ||
+    contentType.includes("text/html")
+  ) {
+    throw new AdminFeedbackError(401);
   }
+  if (!response.ok) {
+    const error = contentType.includes("application/json")
+      ? await response.json().catch(() => null)
+      : null;
+    throw new AdminFeedbackError(response.status, error?.code);
+  }
+  return response.json() as Promise<T>;
+}
 
-  return (await res.json()) as T;
+function threadHref(search: string, threadId?: string) {
+  const query = new URLSearchParams(search);
+  query.delete("thread");
+  if (threadId) query.set("thread", threadId);
+  return query.size ? `/admin/feedback?${query}` : "/admin/feedback";
+}
+
+function formatDate(value: string, locale: string) {
+  return new Date(value).toLocaleString(locale === "ko" ? "ko-KR" : "en-US", {
+    timeZone: "Asia/Seoul", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function openAge(updatedAt: string) {
+  return Math.max(0, Math.floor((Date.now() - new Date(updatedAt).getTime()) / 3_600_000));
 }
 
 export default function AdminFeedbackConsole() {
   const t = useTranslations("AdminFeedback");
   const locale = useLocale();
-  const [threads, setThreads] = useState<FeedbackThreadSummary[]>([]);
-  const [detail, setDetail] = useState<FeedbackThreadDetail | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [replyBody, setReplyBody] = useState("");
-  const [filter, setFilter] = useState<FeedbackFilter>("OPEN");
-  const [loading, setLoading] = useState(true);
+  const params = useSearchParams();
+  const ids = params.getAll("thread");
+  const requested = ids.length > 0;
+  const threadId = ids.length === 1 && isFeedbackThreadId(ids[0]) ? ids[0].toLowerCase() : null;
+  const [filter, setFilter] = useState<Filter>("OPEN");
+  const [category, setCategory] = useState<FeedbackCategory | "">("");
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [cursors, setCursors] = useState<string[]>([]);
+  const [listRevision, setListRevision] = useState(0);
+  const [detailRevision, setDetailRevision] = useState(0);
+  const [list, setList] = useState<ListState | null>(null);
+  const [detailState, setDetailState] = useState<DetailState | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  const [accessExpired, setAccessExpired] = useState(false);
+  const actionPending = useRef(false);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const focusAfterNavigation = useRef<"list" | "detail" | null>(null);
 
-  const counts = useMemo(
-    () => ({
-      ALL: threads.length,
-      OPEN: threads.filter((thread) => thread.status === "OPEN").length,
-      ANSWERED: threads.filter((thread) => thread.status === "ANSWERED").length,
-      CLOSED: threads.filter((thread) => thread.status === "CLOSED").length,
-    }),
-    [threads],
-  );
-
-  const visibleThreads = useMemo(
-    () =>
-      filter === "ALL"
-        ? threads
-        : threads.filter((thread) => thread.status === filter),
-    [filter, threads],
-  );
+  const activeCursor = cursors.at(-1);
+  const searchQuery = new URLSearchParams({ status: filter, limit: "50" });
+  if (category) searchQuery.set("category", category);
+  if (appliedSearch) searchQuery.set("q", appliedSearch);
+  if (activeCursor) searchQuery.set("cursor", activeCursor);
+  const query = searchQuery.toString();
+  const currentList = list?.query === query ? list : null;
+  const page = currentList?.page;
+  const currentDetail = threadId && detailState?.threadId === threadId ? detailState : null;
+  const detail = currentDetail?.detail;
+  const body = (threadId && drafts[threadId]) || "";
+  const detailLoading = !!threadId && !currentDetail;
+  const notFound = requested && (!threadId || currentDetail?.missing);
+  const currentNotice = notice?.threadId === threadId ? notice : null;
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      setLoading(true);
-      setStatus(null);
-      try {
-        const items =
-          await adminFetch<FeedbackThreadSummary[]>("/threads?limit=100");
-        if (cancelled) return;
-        setThreads(items);
-        const initialId =
-          items.find((item) => item.status === "OPEN")?.id ??
-          items[0]?.id ??
-          null;
-        setSelectedId(initialId);
-        if (initialId) {
-          const next = await adminFetch<FeedbackThreadDetail>(
-            `/threads/${initialId}`,
-          );
-          if (!cancelled) setDetail(next);
+    if (accessExpired) return;
+    const controller = new AbortController();
+    adminFetch<ThreadPage>(`/threads/page?${query}`, { signal: controller.signal })
+      .then((nextPage) => {
+        if (!controller.signal.aborted) setList({ query, page: nextPage });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AdminFeedbackError && error.requiresAccess) {
+          setAccessExpired(true);
         } else {
-          setDetail(null);
+          setList({ query });
         }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          setStatus(errorMessage(error, t("loadError")));
-          setThreads([]);
-          setDetail(null);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [t]);
+      });
+    return () => controller.abort();
+  }, [accessExpired, listRevision, query]);
 
   useEffect(() => {
-    if (loading) return;
-    if (visibleThreads.some((thread) => thread.id === selectedId)) return;
-    const nextId = visibleThreads[0]?.id ?? null;
-    setSelectedId(nextId);
-    if (!nextId) {
-      setDetail(null);
-      return;
-    }
-    adminFetch<FeedbackThreadDetail>(`/threads/${nextId}`)
-      .then(setDetail)
-      .catch((error: unknown) =>
-        setStatus(errorMessage(error, t("loadDetailError"))),
-      );
-  }, [loading, selectedId, t, visibleThreads]);
+    if (!threadId || accessExpired) return;
+    const controller = new AbortController();
+    adminFetch<FeedbackThreadDetail>(`/threads/${threadId}`, { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setDetailState(next.id.toLowerCase() === threadId ? { threadId, detail: next } : { threadId });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AdminFeedbackError && error.requiresAccess) setAccessExpired(true);
+        else setDetailState({ threadId, missing: error instanceof AdminFeedbackError && error.status === 404 });
+      });
+    return () => controller.abort();
+  }, [accessExpired, detailRevision, threadId]);
 
-  async function openThread(id: string) {
-    setSelectedId(id);
-    try {
-      const next = await adminFetch<FeedbackThreadDetail>(`/threads/${id}`);
-      setDetail(next);
-    } catch (error: unknown) {
-      setStatus(errorMessage(error, t("loadDetailError")));
+  useEffect(() => {
+    if (focusAfterNavigation.current === "list" && !requested) {
+      focusAfterNavigation.current = null;
+      listHeading.current?.focus();
+    } else if (focusAfterNavigation.current === "detail" && requested) {
+      focusAfterNavigation.current = null;
+      detailHeading.current?.focus();
+    }
+  }, [requested, threadId]);
+
+  function navigate(nextThread?: string) {
+    const href = threadHref(window.location.search, nextThread);
+    if (href === window.location.pathname + window.location.search) return;
+    focusAfterNavigation.current = nextThread ? "detail" : "list";
+    setDetailState(null);
+    setNotice(null);
+    window.history.pushState(null, "", href);
+  }
+
+  function reload() {
+    setList(null);
+    setListRevision((revision) => revision + 1);
+    if (threadId) {
+      setDetailState(null);
+      setDetailRevision((revision) => revision + 1);
     }
   }
 
-  async function reload(selected?: string | null) {
-    const items =
-      await adminFetch<FeedbackThreadSummary[]>("/threads?limit=100");
-    setThreads(items);
-    const nextId =
-      selected ??
-      items.find((item) => item.status === filter)?.id ??
-      items[0]?.id ??
-      null;
-    setSelectedId(nextId);
-    if (nextId) {
-      const next = await adminFetch<FeedbackThreadDetail>(`/threads/${nextId}`);
-      setDetail(next);
-    } else {
-      setDetail(null);
-    }
+  function applySearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAppliedSearch(search.trim());
+    setCursors([]);
   }
 
-  const filterOptions: Array<{ value: FeedbackFilter; label: string }> = [
-    { value: "OPEN", label: t("filterOpen") },
-    { value: "ALL", label: t("filterAll") },
-    { value: "ANSWERED", label: t("filterAnswered") },
-    { value: "CLOSED", label: t("filterClosed") },
-  ];
+  function showAllThreads() {
+    setFilter("ALL");
+    setCategory("");
+    setSearch("");
+    setAppliedSearch("");
+    setCursors([]);
+    navigate();
+  }
 
-  async function submitReply() {
-    if (!detail || !replyBody.trim() || submitting) return;
+  async function mutate(action: ThreadAction) {
+    if (!detail || !threadId || actionPending.current) return;
+    const reply = action === "reply" || action === "replyAndClose";
+    const close = action === "close" || action === "replyAndClose";
+    const lastKnownMessageId = detail.messages.at(-1)?.id;
+    if ((reply && !body.trim()) || (close && !lastKnownMessageId)) return;
+
+    actionPending.current = true;
     setSubmitting(true);
-    setStatus(null);
+    setNotice(null);
+    const payload = reply
+      ? { body: body.trim(), closeAfterReply: close, ...(close && { lastKnownMessageId }) }
+      : close ? { status: "CLOSED", lastKnownMessageId } : { status: "OPEN" };
+
     try {
-      const payload: CreateFeedbackMessageRequest = { body: replyBody.trim() };
-      await adminFetch<FeedbackThreadDetail>(`/threads/${detail.id}/reply`, {
-        method: "POST",
+      const next = await adminFetch<FeedbackThreadDetail>(`/threads/${threadId}/${reply ? "reply" : "status"}`, {
+        method: reply ? "POST" : "PATCH",
         body: JSON.stringify(payload),
       });
-      setReplyBody("");
-      await reload(detail.id);
-      setStatus(t("replySuccess"));
+      if (next.id.toLowerCase() !== threadId) throw new AdminFeedbackError(502);
+      if (reply) setDrafts((previous) => ({ ...previous, [threadId]: "" }));
+      setListRevision((revision) => revision + 1);
+      if (new URLSearchParams(window.location.search).get("thread")?.toLowerCase() === threadId) {
+        setDetailState({ threadId, detail: next });
+        setNotice({ threadId, text: t(close ? "closeSuccess" : reply ? "replySuccess" : "reopenSuccess") });
+      }
     } catch (error: unknown) {
-      setStatus(errorMessage(error, t("replyError")));
+      if (error instanceof AdminFeedbackError && error.requiresAccess) {
+        setAccessExpired(true);
+      } else if (new URLSearchParams(window.location.search).get("thread")?.toLowerCase() === threadId) {
+        if (error instanceof AdminFeedbackError && error.status === 409 && error.code === "feedback_new_message_arrived") {
+          setDetailState(null);
+          setDetailRevision((revision) => revision + 1);
+          setListRevision((revision) => revision + 1);
+          setNotice({ threadId, text: t("newMessageArrived"), error: true });
+        } else if (error instanceof AdminFeedbackError && error.status === 404) {
+          setDetailState({ threadId, missing: true });
+        } else {
+          setNotice({ threadId, text: t(reply ? "replyError" : "statusError"), error: true });
+        }
+      }
     } finally {
+      actionPending.current = false;
       setSubmitting(false);
     }
   }
 
-  return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5" />
-          <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">{t("description")}</p>
-        <div className="flex flex-wrap gap-2 pt-2">
-          {filterOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setFilter(option.value)}
-              className={cn(
-                "min-h-10 rounded-full border px-3 text-xs font-semibold transition-colors",
-                filter === option.value
-                  ? "border-neutral-900 bg-neutral-900 text-white"
-                  : "border-border bg-card text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {option.label} {counts[option.value]}
-            </button>
-          ))}
-        </div>
-        {status ? (
-          <p className="text-xs font-medium text-blue-600">{status}</p>
-        ) : null}
-      </section>
+  if (accessExpired) {
+    return (
+      <div className="space-y-3">
+        <h1 className="text-2xl font-bold">{t("title")}</h1>
+        <p role="alert">{t("accessExpired")}</p>
+        <a className={cn(control, "inline-flex items-center")} href={params.size ? `/admin/feedback?${params}` : "/admin/feedback"}>
+          {t("authenticateAgain")}
+        </a>
+      </div>
+    );
+  }
 
-      <section className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-          <div className="mb-3 text-sm font-semibold">{t("allThreads")}</div>
-          {loading ? (
-            <div className="text-sm text-muted-foreground">{t("loading")}</div>
-          ) : visibleThreads.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
-              {t("empty")}
+  return (
+    <div className="space-y-5">
+      <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
+      <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1.8fr)]">
+        <section className={cn(panel, "space-y-4", requested && "hidden md:block")} aria-labelledby="feedback-list-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="feedback-list-heading" ref={listHeading} tabIndex={-1} className="text-base font-semibold">
+              {t("allThreads")}
+            </h2>
+            <button className={control} type="button" onClick={reload} disabled={submitting}>{t("refresh")}</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2" aria-label={t("filterStatus")} role="group">
+            {filters.map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={filter === option}
+                disabled={submitting}
+                onClick={() => { setFilter(option); setCursors([]); }}
+                className={cn(control, filter === option && "border-brand-navy font-semibold text-brand-navy")}
+              >
+                {t(filterLabels[option])}{page && ` ${page.counts[countsKeys[option]]}`}
+              </button>
+            ))}
+          </div>
+          <form className="space-y-2" onSubmit={applySearch}>
+            <label className="block space-y-1 text-sm font-medium">
+              <span>{t("filterCategory")}</span>
+              <select
+                className={cn(control, "block w-full")}
+                value={category}
+                disabled={submitting}
+                onChange={(event) => {
+                  setCategory(event.target.value as FeedbackCategory | "");
+                  setCursors([]);
+                }}
+              >
+                <option value="">{t("allCategories")}</option>
+                {feedbackCategories.map((value) => <option value={value} key={value}>{t(`category.${value}`)}</option>)}
+              </select>
+            </label>
+            <label htmlFor="admin-feedback-search" className="block text-sm font-medium">{t("searchLabel")}</label>
+            <div className="flex gap-2">
+              <input
+                className={cn(control, "min-w-0 flex-1")}
+                id="admin-feedback-search"
+                type="search"
+                maxLength={120}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <button className={control} type="submit" disabled={submitting}>{t("search")}</button>
             </div>
+          </form>
+          {!currentList ? (
+            <p role="status" className="text-sm text-muted-foreground">{t("loading")}</p>
+          ) : !page ? (
+            <p role="alert" className="text-sm">{t("loadError")}</p>
+          ) : !page.items.length ? (
+            <p className="text-sm text-muted-foreground">{t("empty")}</p>
           ) : (
-            <div className="space-y-2">
-              {visibleThreads.map((thread) => {
-                const tone = slaTone(thread);
+            <ul className="space-y-2">
+              {page.items.map((entry) => {
+                const age = openAge(entry.updatedAt);
                 return (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    onClick={() => openThread(thread.id)}
-                    className={cn(
-                      "w-full rounded-2xl border px-3 py-3 text-left transition-colors",
-                      selectedId === thread.id
-                        ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/20"
-                        : "border-border hover:bg-muted/60",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-indigo-600">
-                        {t(`category.${thread.category}`)}
+                  <li key={entry.id}>
+                    <button
+                      aria-current={entry.id.toLowerCase() === threadId ? "true" : undefined}
+                      className={cn(control, "w-full space-y-1 py-2 text-left", entry.id.toLowerCase() === threadId && "border-brand-navy")}
+                      disabled={submitting}
+                      onClick={() => navigate(entry.id)}
+                      type="button"
+                    >
+                      <span className="block text-xs text-muted-foreground">
+                        {t(`category.${entry.category}`)} · {t(`status.${entry.status}`)}
+                        {entry.status === "OPEN" && age >= 24 && ` · ${t("waitingHours", { count: age })}`}
                       </span>
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                          tone === "overdue" &&
-                            "bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-200",
-                          tone === "soon" &&
-                            "bg-amber-100 text-amber-800 dark:bg-amber-950/30 dark:text-amber-100",
-                          tone === "ok" &&
-                            "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-100",
-                          tone === "done" && "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        {thread.status === "OPEN"
-                          ? t(`sla.${tone}`, {
-                              age: formatAge(hoursSince(thread.updatedAt), t),
-                            })
-                          : t(`status.${thread.status}`)}
-                      </span>
-                    </div>
-                    <div className="mt-1 line-clamp-1 text-sm font-semibold text-foreground">
-                      {thread.subject || t("untitled")}
-                    </div>
-                    <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {thread.lastMessagePreview || t("noMessages")}
-                    </div>
-                    <div className="mt-2 text-[11px] text-muted-foreground">
-                      {thread.userId.slice(0, 8)} ·{" "}
-                      {formatDate(thread.updatedAt, locale)}
-                    </div>
-                  </button>
+                      <span className="block break-words font-semibold">{entry.subject || t("untitled")}</span>
+                      <span className="line-clamp-2 break-words text-xs text-muted-foreground">{entry.lastMessagePreview || t("noMessages")}</span>
+                      <time dateTime={entry.updatedAt} className="block text-xs text-muted-foreground">{formatDate(entry.updatedAt, locale)}</time>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
-        </div>
+          {page && (cursors.length > 0 || page.nextCursor) ? (
+            <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label={t("pagination")}>
+              <button className={control} type="button" disabled={submitting || !cursors.length} onClick={() => {
+                setCursors(cursors.slice(0, -1));
+                listHeading.current?.focus();
+              }}>{t("previousPage")}</button>
+              <span className="text-sm" aria-live="polite">{t("pageNumber", { count: cursors.length + 1 })}</span>
+              <button className={control} type="button" disabled={submitting || !page.nextCursor} onClick={() => {
+                if (page.nextCursor) {
+                  setCursors([...cursors, page.nextCursor]);
+                  listHeading.current?.focus();
+                }
+              }}>{t("nextPage")}</button>
+            </div>
+          ) : null}
+        </section>
 
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-          {detail ? (
-            <div className="space-y-4">
-              <header className="space-y-1 border-b border-border pb-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/30">
-                    {t(`category.${detail.category}`)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {t(`status.${detail.status}`)}
-                  </span>
-                  {detail.status === "OPEN" ? (
-                    <span className="text-xs font-semibold text-amber-700">
-                      {t("detailOpenAge", {
-                        age: formatAge(hoursSince(detail.updatedAt), t),
-                      })}
-                    </span>
-                  ) : null}
-                  <span className="text-xs text-muted-foreground">
-                    user {detail.userId.slice(0, 8)}
-                  </span>
-                </div>
-                <div className="text-lg font-semibold">
-                  {detail.subject || t("untitled")}
-                </div>
-              </header>
-
-              <div className="space-y-3">
-                {detail.messages.map((message) => {
-                  const isAdmin = message.authorRole === "ADMIN";
-                  return (
-                    <article
-                      key={message.id}
-                      className={cn(
-                        "rounded-2xl border px-4 py-3",
-                        isAdmin
-                          ? "border-emerald-100 bg-emerald-50/70 dark:bg-emerald-950/20"
-                          : "border-border bg-muted/30",
-                      )}
-                    >
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <span className="text-xs font-semibold">
-                          {isAdmin
-                            ? t("messageRoleAdmin")
-                            : t("messageRoleUser")}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {formatDate(message.createdAt, locale)}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-                        {message.body}
-                      </p>
-                    </article>
-                  );
-                })}
+        <section className={cn(panel, "space-y-4", !requested && "hidden md:block")} aria-labelledby="feedback-detail-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="feedback-detail-heading" ref={detailHeading} tabIndex={-1} className="min-w-0 break-words text-lg font-semibold">
+              {detail ? detail.subject || t("untitled") : t("detailTitle")}
+            </h2>
+            {requested && !notFound && (
+              <button className={control} type="button" disabled={submitting} onClick={() => navigate()}>{t("backToList")}</button>
+            )}
+          </div>
+          {currentNotice && <p role={currentNotice.error ? "alert" : "status"} className="text-sm">{currentNotice.text}</p>}
+          {notFound ? (
+            <div className="space-y-3">
+              <p role="alert" className="text-sm">{t("requestedNotFound")}</p>
+              <button type="button" className={control} onClick={showAllThreads}>{t("showAllThreads")}</button>
+            </div>
+          ) : detailLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">{t("loading")}</p>
+          ) : requested && !detail ? (
+            <div className="space-y-3">
+              <p role="alert" className="text-sm">{t("loadDetailError")}</p>
+              <button type="button" className={control} onClick={reload}>{t("refresh")}</button>
+            </div>
+          ) : detail ? (
+            <>
+              <div className="space-y-2 border-b border-border pb-3 text-sm">
+                <p className="text-muted-foreground">
+                  {t(`category.${detail.category}`)} · {filter !== "ALL" && detail.status !== filter
+                    ? t("outsideFilter", { status: t(`status.${detail.status}`) })
+                    : t(`status.${detail.status}`)}
+                </p>
+                {detail.closedAt && <p>{t("closedAt", { date: formatDate(detail.closedAt, locale) })}</p>}
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                  {([
+                    ["environmentPlatform", detail.clientPlatform],
+                    ["environmentVersion", detail.appVersion],
+                    ["environmentOs", detail.osFamily],
+                    ["environmentLanguage", detail.locale],
+                  ] as const).filter(([, value]) => !!value).map(([label, value]) => (
+                    <div className="min-w-0 break-words" key={label}>
+                      <dt className="text-muted-foreground">{t(label)}</dt><dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
-
-              <section className="rounded-2xl border border-border bg-muted/20 p-4">
-                <div className="mb-2 text-sm font-semibold">
-                  {t("replyTitle")}
-                </div>
-                <textarea
-                  value={replyBody}
-                  onChange={(e) => setReplyBody(e.target.value)}
-                  placeholder={t("replyPlaceholder")}
-                  className="min-h-32 w-full rounded-2xl border border-border bg-card px-4 py-3 text-sm outline-none"
-                />
-                <div className="mt-3 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={submitReply}
-                    disabled={submitting || !replyBody.trim()}
-                    className="rounded-2xl bg-neutral-900 px-4 py-3 text-sm font-semibold text-white transition-all hover:bg-neutral-800 disabled:opacity-40"
-                  >
-                    {submitting ? t("replying") : t("replyAction")}
-                  </button>
-                </div>
-              </section>
-            </div>
+              <ol className="space-y-2">
+                {detail.messages.map((message) => (
+                  <li className="rounded-lg border border-border p-3" key={message.id}>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold">{t(message.authorRole === "USER" ? "messageRoleUser" : "messageRoleAdmin")}</span>
+                      <time className="text-muted-foreground" dateTime={message.createdAt}>{formatDate(message.createdAt, locale)}</time>
+                    </div>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.body}</p>
+                  </li>
+                ))}
+              </ol>
+              {detail.status === "CLOSED" ? (
+                <button className={control} type="button" disabled={submitting} onClick={() => mutate("reopen")}>{t("reopen")}</button>
+              ) : (
+                <form className="space-y-3 border-t border-border pt-3" onSubmit={(event) => { event.preventDefault(); void mutate("reply"); }}>
+                  <label className="block space-y-1 text-sm font-semibold">
+                    <span>{t("replyTitle")}</span>
+                    <textarea
+                      className={cn(control, "block min-h-28 w-full py-2")}
+                      maxLength={4000}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDrafts((previous) => ({ ...previous, [detail.id.toLowerCase()]: value }));
+                      }}
+                      readOnly={submitting}
+                      value={body}
+                    />
+                  </label>
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
+                    <button className={primary} type="submit" disabled={submitting || !body.trim()}>{t("replyAction")}</button>
+                    <button className={control} type="button" disabled={submitting || !body.trim() || !detail.messages.length} onClick={() => mutate("replyAndClose")}>{t("replyAndClose")}</button>
+                    <button className={control} type="button" disabled={submitting || !detail.messages.length} onClick={() => mutate("close")}>{t("close")}</button>
+                  </div>
+                </form>
+              )}
+            </>
           ) : (
-            <div className="flex min-h-64 items-center justify-center rounded-2xl border border-dashed border-border text-sm text-muted-foreground">
-              {loading ? t("loading") : t("emptyDetail")}
-            </div>
+            <p className="text-sm text-muted-foreground">{t("emptyDetail")}</p>
           )}
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

@@ -91,6 +91,14 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      ...["/:locale(ko|en)?/feedback", "/api/feedback/:path*"].map((source) => ({
+        source,
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      })),
       {
         source: "/:locale(ko|en)/(account|timeline)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],

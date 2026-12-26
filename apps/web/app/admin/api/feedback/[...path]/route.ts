@@ -4,6 +4,7 @@ import {
   CloudflareAccessConfigurationError,
   verifyCloudflareAccessRequest,
 } from "@/lib/cloudflare-access.mjs";
+import { isFeedbackThreadId } from "@/lib/feedback";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,14 +13,15 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type AdminFeedbackMethod = "GET" | "POST" | "PATCH";
+const threadsEndpoint = "/internal/admin/feedback/threads";
 
 function privateResponse(body: string, status: number) {
   return new NextResponse(body, {
     status,
     headers: {
       "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
       "X-Robots-Tag": "noindex, nofollow",
     },
   });
@@ -39,7 +41,7 @@ async function authorize(request: Request) {
 }
 
 function feedbackEndpoint(
-  method: "GET" | "POST",
+  method: AdminFeedbackMethod,
   path: string[],
   requestUrl: URL,
 ) {
@@ -48,29 +50,26 @@ function feedbackEndpoint(
     const limit = Number.isFinite(parsedLimit)
       ? Math.min(200, Math.max(1, Math.floor(parsedLimit)))
       : 100;
-    return `/internal/admin/feedback/threads?limit=${limit}`;
+    return `${threadsEndpoint}?limit=${limit}`;
+  }
+
+  if (method === "GET" && path.length === 2 && path[0] === "threads" && path[1] === "page") {
+    const query = new URLSearchParams();
+    for (const field of ["status", "category", "q", "cursor", "limit"]) {
+      const value = requestUrl.searchParams.get(field);
+      if (value) query.set(field, value);
+    }
+    return `${threadsEndpoint}/page?${query}`;
   }
 
   const threadId = path[1];
-  if (
-    method === "GET" &&
-    path.length === 2 &&
-    path[0] === "threads" &&
-    threadId &&
-    UUID_PATTERN.test(threadId)
-  ) {
-    return `/internal/admin/feedback/threads/${encodeURIComponent(threadId)}`;
-  }
+  if (path[0] !== "threads" || !isFeedbackThreadId(threadId)) return null;
 
-  if (
-    method === "POST" &&
-    path.length === 3 &&
-    path[0] === "threads" &&
-    threadId &&
-    UUID_PATTERN.test(threadId) &&
-    path[2] === "reply"
-  ) {
-    return `/internal/admin/feedback/threads/${encodeURIComponent(threadId)}/reply`;
+  const thread = `${threadsEndpoint}/${threadId}`;
+  if (method === "GET" && path.length === 2) return thread;
+  if (path.length === 3) {
+    if (method === "POST" && path[2] === "reply") return `${thread}/reply`;
+    if (method === "PATCH" && path[2] === "status") return `${thread}/status`;
   }
 
   return null;
@@ -79,12 +78,12 @@ function feedbackEndpoint(
 async function forward(
   request: Request,
   context: RouteContext,
-  method: "GET" | "POST",
+  method: AdminFeedbackMethod,
 ) {
   const unauthorized = await authorize(request);
   if (unauthorized) return unauthorized;
 
-  if (method === "POST") {
+  if (method !== "GET") {
     const validationError = validateAdminMutationRequest(request);
     if (validationError) {
       return privateResponse(validationError.body, validationError.status);
@@ -104,7 +103,7 @@ async function forward(
   }
 
   let body: string | undefined;
-  if (method === "POST") {
+  if (method !== "GET") {
     body = await request.text();
     if (new TextEncoder().encode(body).byteLength > 16_384) {
       return privateResponse("Request body is too large", 413);
@@ -122,12 +121,14 @@ async function forward(
       },
       cache: "no-store",
       redirect: "manual",
+      signal: request.signal,
     });
     const responseBody = await response.text();
     return new NextResponse(responseBody, {
       status: response.status,
       headers: {
         "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
         "Content-Type":
           response.headers.get("Content-Type") ?? "application/json",
         "X-Robots-Tag": "noindex, nofollow",
@@ -144,4 +145,8 @@ export function GET(request: Request, context: RouteContext) {
 
 export function POST(request: Request, context: RouteContext) {
   return forward(request, context, "POST");
+}
+
+export function PATCH(request: Request, context: RouteContext) {
+  return forward(request, context, "PATCH");
 }

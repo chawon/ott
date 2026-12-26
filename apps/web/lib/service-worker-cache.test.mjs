@@ -165,6 +165,18 @@ test("offline account and general navigations receive their localized documents"
   }
 });
 
+test("feedback navigations use the network and keep only the localized offline notice", async () => {
+  for (const [pathname, locale] of [["/feedback", "ko"], ["/ko/feedback", "ko"], ["/en/feedback", "en"]]) {
+    const online = createWorkerHarness();
+    assert.equal(await (await navigate(online.listeners, pathname)).text(), "current-network-entry");
+    assert.deepEqual(online.storedPaths, []);
+    const offline = createWorkerHarness({ offline: true });
+    assert.equal(await (await navigate(offline.listeners, pathname)).text(), `offline notice: /offline/${locale}.html`);
+    assert.deepEqual(offline.matchedPaths, [`/offline/${locale}.html`]);
+    assert.deepEqual(offline.storedPaths, []);
+  }
+});
+
 test("successful account navigations return the network response without storing it", async () => {
   const { listeners, matchedPaths, storedPaths, pendingTimers } = createWorkerHarness();
   assert.equal(await (await navigate(listeners, "/en/account")).text(), "current-network-entry");
