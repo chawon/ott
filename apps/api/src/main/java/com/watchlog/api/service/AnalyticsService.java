@@ -17,6 +17,7 @@ import com.watchlog.api.dto.AdminDailyAnalyticsDto;
 import com.watchlog.api.dto.AdminDimensionSummaryDto;
 import com.watchlog.api.dto.AdminEventBreakdownDto;
 import com.watchlog.api.dto.AdminEventRowDto;
+import com.watchlog.api.dto.AdminLaunchAnalyticsDto;
 import com.watchlog.api.dto.AdminPlatformSummaryDto;
 import com.watchlog.api.dto.AdminMigrationStatusDto;
 import com.watchlog.api.dto.PersonalAnalyticsReportDto;
@@ -74,6 +75,10 @@ public class AnalyticsService {
     private final String adminAnalyticsToken;
     private final OffsetDateTime yearEndRecapVisibleFrom;
     private final Clock reportClock;
+    private final AdminLaunchAnalyticsQuery launchAnalytics;
+
+    @Value("${chatgpt.review-pairing-code:}")
+    private String analyticsReviewPairingCode = "";
 
     @org.springframework.beans.factory.annotation.Autowired
     public AnalyticsService(
@@ -122,6 +127,7 @@ public class AnalyticsService {
                 ? YEAR_END_RECAP_EARLIEST_START
                 : yearEndRecapVisibleFrom;
         this.reportClock = reportClock;
+        this.launchAnalytics = new AdminLaunchAnalyticsQuery(jdbcTemplate);
     }
 
     public AnalyticsService(
@@ -487,20 +493,21 @@ public class AnalyticsService {
     }
 
     @Transactional(readOnly = true)
-    public AdminAnalyticsOverviewDto adminOverview(String token, int days) {
+    public AdminAnalyticsOverviewDto adminOverview(String token, int days, LocalDate end) {
         verifyAdminToken(token);
+        var now = OffsetDateTime.now(reportClock.withZone(KST));
+        var windows = analyticsMetricsQuery.acquisitionCalendarWindows(days, now);
+        var completed = end == null ? null : completedWindow(days, end, now);
+        var from = completed == null ? windows.periodFrom() : completed.from();
+        var to = completed == null ? windows.to() : completed.to();
 
-        AnalyticsMetricsQuery.CalendarWindows windows = analyticsMetricsQuery.calendarWindows(
-                days,
-                OffsetDateTime.now(ZoneId.of("Asia/Seoul"))
-        );
-        OffsetDateTime from = windows.periodFrom();
-        OffsetDateTime to = windows.to();
-
-        AnalyticsMetricsQuery.PeriodSummary period = analyticsMetricsQuery.summarize(from, to);
-        AnalyticsMetricsQuery.PeriodSummary today = analyticsMetricsQuery.summarize(windows.todayFrom(), to);
-        AnalyticsMetricsQuery.PeriodSummary last7Days = analyticsMetricsQuery.summarize(windows.last7DaysFrom(), to);
-        AnalyticsMetricsQuery.PeriodSummary last30Days = analyticsMetricsQuery.summarize(windows.last30DaysFrom(), to);
+        String review = completed == null ? null : analyticsReviewPairingCode;
+        AnalyticsMetricsQuery.PeriodSummary period = analyticsMetricsQuery.summarize(from, to, review);
+        AnalyticsMetricsQuery.PeriodSummary today = analyticsMetricsQuery.summarize(windows.todayFrom(), windows.to(), review);
+        var from7Days = completed == null ? windows.last7DaysFrom() : to.minusDays(7);
+        var from30Days = completed == null ? windows.last30DaysFrom() : to.minusDays(30);
+        AnalyticsMetricsQuery.PeriodSummary last7Days = analyticsMetricsQuery.summarize(from7Days, to, review);
+        AnalyticsMetricsQuery.PeriodSummary last30Days = analyticsMetricsQuery.summarize(from30Days, to, review);
 
         List<AdminPlatformSummaryDto> platforms = analyticsMetricsQuery.summarizePlatforms(from, to).stream()
                 .map(summary -> new AdminPlatformSummaryDto(
@@ -544,14 +551,14 @@ public class AnalyticsService {
                 analyticsMetricsQuery.summarizeAndroidAppOpenDimension("androidTwaSignal", from, to)
         );
 
-        List<AdminEventBreakdownDto> eventBreakdown = analyticsMetricsQuery.summarizeEventBreakdown(from, to).stream()
+        List<AdminEventBreakdownDto> eventBreakdown = analyticsMetricsQuery.summarizeEventBreakdown(from, to, review).stream()
                 .map(summary -> new AdminEventBreakdownDto(
                         summary.eventName(),
                         summary.events(),
                         summary.actors()
                 ))
                 .toList();
-        List<AdminDailyAnalyticsDto> daily = analyticsMetricsQuery.summarizeDaily(from, to).stream()
+        List<AdminDailyAnalyticsDto> daily = analyticsMetricsQuery.summarizeDaily(from, to, review).stream()
                 .map(summary -> new AdminDailyAnalyticsDto(
                         summary.day(),
                         summary.events(),
@@ -601,33 +608,36 @@ public class AnalyticsService {
                 eventBreakdown,
                 daily,
                 activity,
-                period.reach()
+                period.reach(),
+                analyticsMetricsQuery.summarizeResolvedPlatforms(from, to, review).stream()
+                        .map(summary -> new AdminPlatformSummaryDto(summary.platform(), summary.events(), summary.activeUsers(),
+                                summary.rawAppOpenEvents(), summary.appOpenSessions(), summary.activeClients(),
+                                summary.qualifiedActors())).toList(),
+                windows.todayFrom(),
+                windows.to()
         );
     }
 
     @Transactional(readOnly = true)
     public AdminAcquisitionAnalyticsDto adminAcquisition(String token, int days) {
-        verifyAdminToken(token);
-        if (!Set.of(7, 30, 90, 180).contains(days)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "days must be one of 7, 30, 90, or 180"
-            );
-        }
+        return adminAcquisition(token, days, null);
+    }
 
-        AnalyticsMetricsQuery.CalendarWindows windows = analyticsMetricsQuery.acquisitionCalendarWindows(
-                days,
-                OffsetDateTime.now(ZoneId.of("Asia/Seoul"))
-        );
-        AcquisitionAnalyticsQuery.Result result = acquisitionAnalyticsQuery.summarize(
-                windows.periodFrom(),
-                windows.to()
-        );
+    @Transactional(readOnly = true)
+    public AdminAcquisitionAnalyticsDto adminAcquisition(String token, int days, LocalDate end) {
+        verifyAdminToken(token);
+        var now = OffsetDateTime.now(reportClock.withZone(KST));
+        var window = completedWindow(days, end, now);
+        var legacy = end == null ? analyticsMetricsQuery.acquisitionCalendarWindows(days, now) : null;
+        var from = legacy == null ? window.from() : legacy.periodFrom();
+        var to = legacy == null ? window.to() : legacy.to();
+        var result = legacy == null ? acquisitionAnalyticsQuery.summarizeObserved(from, to, analyticsReviewPairingCode)
+                : acquisitionAnalyticsQuery.summarize(from, to);
 
         return new AdminAcquisitionAnalyticsDto(
-                windows.days(),
-                windows.periodFrom(),
-                windows.to(),
+                days,
+                from,
+                to,
                 mapAcquisitionSummary(result.summary()),
                 mapAcquisitionDimensions(result.byChannel()),
                 mapAcquisitionDimensions(result.bySource()),
@@ -645,6 +655,23 @@ public class AnalyticsService {
                         .toList(),
                 result.orphanConversionSessions()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public AdminLaunchAnalyticsDto adminLaunches(String token, int days, LocalDate end) {
+        verifyAdminToken(token);
+        if (!Set.of(14, 28, 30).contains(days)) {
+            throw new AdminAnalyticsRequestException("unsupported_launch_window");
+        }
+        var window = AdminAnalyticsWindow.completed(days, end, OffsetDateTime.now(reportClock.withZone(KST)));
+        return launchAnalytics.summarize(window, analyticsReviewPairingCode);
+    }
+
+    private AdminAnalyticsWindow completedWindow(int days, LocalDate end, OffsetDateTime now) {
+        if (!Set.of(7, 14, 28, 30, 90, 180).contains(days)) {
+            throw new AdminAnalyticsRequestException("unsupported_analytics_window");
+        }
+        return AdminAnalyticsWindow.completed(days, end, now);
     }
 
     @Transactional(readOnly = true)
@@ -678,14 +705,13 @@ public class AnalyticsService {
     @Transactional(readOnly = true)
     public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end) {
         verifyAdminToken(token);
-        LocalDate today = LocalDate.now(reportClock.withZone(KST));
-        LocalDate endDate = end == null ? today : end;
-        if (endDate.isAfter(today)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Calendar analytics use completed KST days");
-        }
-        return analyticsMetricsQuery.summarizeCalendar(
-                endDate.minusDays(28).atStartOfDay(KST).toOffsetDateTime(),
-                endDate.atStartOfDay(KST).toOffsetDateTime());
+        var window = AdminAnalyticsWindow.completed(28, end, OffsetDateTime.now(reportClock.withZone(KST)));
+        var legacy = end == null ? analyticsMetricsQuery.summarizeCalendar(window.from(), window.to())
+                : launchAnalytics.calendarSummary(window, analyticsReviewPairingCode);
+        return new AdminCalendarAnalyticsDto(legacy.from(), legacy.to(), legacy.calendarEntryActors(),
+                legacy.calendarOpenActors(), legacy.calendarMonthChangeActors(), legacy.calendarDaySelectActors(),
+                legacy.recallEligibleActors(), legacy.recallIneligibleActors(), legacy.recallUnknownActors(),
+                legacy.recallImpressionActors(), legacy.recallDetailOpenActors(), AdminLaunchAnalyticsQuery.nativeCalendar());
     }
 
     @Transactional(readOnly = true)
@@ -694,18 +720,18 @@ public class AnalyticsService {
             int days,
             int limit,
             String eventName,
-            String platform
+            String platform,
+            LocalDate end
     ) {
         verifyAdminToken(token);
 
         int safeDays = Math.max(1, Math.min(days, 90));
         int safeLimit = Math.max(1, Math.min(limit, 500));
-        AnalyticsMetricsQuery.CalendarWindows windows = analyticsMetricsQuery.calendarWindows(
-                safeDays,
-                OffsetDateTime.now(ZoneId.of("Asia/Seoul"))
-        );
-        OffsetDateTime from = windows.periodFrom();
-        OffsetDateTime to = windows.to();
+        var now = OffsetDateTime.now(reportClock.withZone(KST));
+        var legacy = end == null ? analyticsMetricsQuery.calendarWindows(safeDays, now) : null;
+        var window = AdminAnalyticsWindow.completed(safeDays, end, now);
+        var from = legacy == null ? window.from() : legacy.periodFrom();
+        var to = legacy == null ? window.to() : legacy.to();
         String normalizedEventName = eventName == null || eventName.isBlank() ? null : eventName.trim();
         String normalizedPlatform = platform == null || platform.isBlank() ? null : platform.trim();
 

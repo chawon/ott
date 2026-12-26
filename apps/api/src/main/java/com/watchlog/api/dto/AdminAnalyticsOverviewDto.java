@@ -31,5 +31,8 @@ public record AdminAnalyticsOverviewDto(
         List<AdminEventBreakdownDto> eventBreakdown,
         List<AdminDailyAnalyticsDto> daily,
         AdminActivitySummaryDto activity,
-        AdminReachSummaryDto reach
+        AdminReachSummaryDto reach,
+        List<AdminPlatformSummaryDto> resolvedPlatforms,
+        OffsetDateTime todayFrom,
+        OffsetDateTime todayTo
 ) {}
