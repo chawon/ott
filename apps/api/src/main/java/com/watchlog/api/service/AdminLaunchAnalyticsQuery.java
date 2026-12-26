@@ -306,7 +306,7 @@ final class AdminLaunchAnalyticsQuery {
                 Map.of("storePlacement", placement, "storeTargetDevice", devices));
     }
 
-    private Card ai(AdminAnalyticsWindow window) {
+    Card ai(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, AI_RETURN_FROM);
         var prompt = new Coverage(window, AI_RETURN_FROM);
         var returns = query(coverage, """

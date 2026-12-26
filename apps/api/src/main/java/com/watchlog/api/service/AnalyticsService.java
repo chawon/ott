@@ -909,7 +909,7 @@ public class AnalyticsService {
                 observation.parameters(AdminAnalyticsWindow.midnight(firstRecentDay), now));
 
         double rate = totals.total() == 0 ? 0.0 : Math.round(totals.migrated() * 1000.0 / totals.total()) / 10.0;
-        return new AdminMigrationStatusDto(totals.total(), totals.migrated(), totals.total() - totals.migrated(), rate, recent);
+        return new AdminMigrationStatusDto(totals.total(), totals.migrated(), totals.total() - totals.migrated(), rate, recent, now);
     }
 
     private record MigrationTotals(long total, long migrated) {}

@@ -64,8 +64,8 @@ public class KubernetesStatusService {
             enrichWithMetrics(client, pods);
             return new K8sStatusDto(pods, null);
         } catch (Exception e) {
-            log.warn("Kubernetes API call failed", e);
-            return new K8sStatusDto(List.of(), e.getMessage());
+            log.warn("Kubernetes report request failed ({})", e.getClass().getSimpleName());
+            return new K8sStatusDto(List.of(), "K8s 상태 조회 실패");
         }
     }
 
@@ -89,7 +89,10 @@ public class KubernetesStatusService {
             String phase = (String) status.get("phase");
             String imageTag = extractImageTag(spec);
 
-            result.add(new PodStatusDto(name, phase, imageTag, null, null));
+            var conditions = (List<Map<String, Object>>) status.get("conditions");
+            boolean ready = conditions != null && conditions.stream()
+                    .anyMatch(condition -> "Ready".equals(condition.get("type")) && "True".equals(condition.get("status")));
+            result.add(new PodStatusDto(name, phase, imageTag, null, null, ready));
         }
         return result;
     }
@@ -119,13 +122,13 @@ public class KubernetesStatusService {
                     if (pods.get(i).name().startsWith(metricName.substring(0, Math.min(metricName.length(), 15)))) {
                         pods.set(i, new PodStatusDto(
                                 pods.get(i).name(), pods.get(i).phase(), pods.get(i).imageTag(),
-                                formatCpu(cpu), formatMem(mem)
+                                formatCpu(cpu), formatMem(mem), pods.get(i).ready()
                         ));
                     }
                 }
             }
         } catch (Exception e) {
-            log.debug("Metrics server not available: {}", e.getMessage());
+            log.debug("Kubernetes metrics unavailable ({})", e.getClass().getSimpleName());
         }
     }
 

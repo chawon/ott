@@ -75,7 +75,9 @@ class FeedbackWorkflowDatabaseTest {
                     }
                     status = 503;
                 }
-                var body = "synthetic-sensitive-receiver-text".getBytes(StandardCharsets.UTF_8);
+                var body = (status == 200 ? "{\"ok\":true}" : "synthetic-sensitive-receiver-text")
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
                 exchange.getResponseBody().write(body);
             }

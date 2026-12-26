@@ -4,9 +4,11 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -42,7 +44,13 @@ public class TelegramDelivery {
                     .body(body)
                     .exchange((request, response) -> {
                         var status = response.getStatusCode();
-                        if (status.is2xxSuccessful()) return Outcome.SENT;
+                        if (status.is2xxSuccessful()) {
+                            var acknowledgment = response.bodyTo(JsonNode.class);
+                            if (acknowledgment == null || !acknowledgment.path("ok").isBoolean()) {
+                                return Outcome.TRANSPORT_ERROR;
+                            }
+                            return acknowledgment.path("ok").asBoolean() ? Outcome.SENT : Outcome.REJECTED;
+                        }
                         if (status.is5xxServerError()) return Outcome.RECEIVER_ERROR;
                         return Outcome.REJECTED;
                     });
@@ -50,11 +58,11 @@ public class TelegramDelivery {
             // The HTTP exception can contain the bot token and the receiver's response.
             // Report only bounded outcomes to every caller.
             for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
+                if (cause instanceof HttpConnectTimeoutException || cause instanceof ConnectException) {
+                    return Outcome.CONNECTION_FAILED;
+                }
                 if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
                     return Outcome.TIMEOUT;
-                }
-                if (cause instanceof ConnectException) {
-                    return Outcome.CONNECTION_FAILED;
                 }
             }
             return Outcome.TRANSPORT_ERROR;

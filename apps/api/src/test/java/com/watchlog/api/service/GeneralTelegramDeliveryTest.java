@@ -1,7 +1,7 @@
 package com.watchlog.api.service;
 
 import com.watchlog.api.domain.*;
-import com.watchlog.api.dto.*;
+import com.watchlog.api.notify.TelegramAdminLinks;
 import com.watchlog.api.notify.TelegramDelivery;
 import com.watchlog.api.notify.TelegramProperties;
 import org.junit.jupiter.api.Test;
@@ -11,7 +11,6 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.net.SocketTimeoutException;
@@ -39,8 +38,8 @@ class GeneralTelegramDeliveryTest {
                 .andExpect(jsonPath("$.text").value(containsString("환경 미상\n미답변 문의 2건")))
                 .andExpect(jsonPath("$.text").value(not(containsString(threadId.toString()))))
                 .andExpect(jsonPath("$.reply_markup").doesNotExist())
-                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-        new FeedbackTelegramNotifier(delivery, false, "https://admin.example")
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+        new FeedbackTelegramNotifier(delivery, new TelegramAdminLinks(false, "https://admin.example"))
                 .notifyUserMessage(notice(threadId, false));
 
         server.verify();
@@ -53,8 +52,9 @@ class GeneralTelegramDeliveryTest {
                 .andExpect(jsonPath("$.text").value(containsString("추가 문의 도착")))
                 .andExpect(jsonPath("$.reply_markup.inline_keyboard[0][0].url")
                         .value("https://admin.example/admin/feedback?thread=" + threadId))
-                .andRespond(withSuccess());
-        new FeedbackTelegramNotifier(delivery, true, "https://admin.example/").notifyUserMessage(notice(threadId, true));
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+        new FeedbackTelegramNotifier(delivery, new TelegramAdminLinks(true, "https://admin.example/"))
+                .notifyUserMessage(notice(threadId, true));
         server.verify();
     }
 
@@ -71,21 +71,13 @@ class GeneralTelegramDeliveryTest {
     }
 
     @Test
-    void dailyReportStillUsesTheGeneralSendMessageClient() {
+    void aSuccessStatusWithoutAClearBotAcknowledgementIsUnconfirmed() {
         server.expect(requestTo("https://telegram.invalid/bottest-token/sendMessage"))
-                .andExpect(method(HttpMethod.POST)).andExpect(jsonPath("$.chat_id").value("test-chat"))
-                .andExpect(jsonPath("$.parse_mode").value("HTML"))
-                .andExpect(jsonPath("$.text").value(containsString("2026-11-21")))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-        var report = new DailyReportDto("2026-11-21", OffsetDateTime.parse("2026-11-22T09:00:00+09:00"),
-                new DailyReportDto.CloudflareStatsDto(10, 2, 3, null),
-                new DailyReportDto.Ga4StatsDto(2, 2, 3, 0, null),
-                new DailyReportDto.InternalStatsDto(2, 1, 1, 1, 1, 1, 1,
-                        new AdminActivityWindowDto(2, 2, 2, 2), new AdminReachSummaryDto(1, 1, 1, 1, 1)),
-                new DailyReportDto.K8sStatusDto(List.of(), null));
-
-        new DailyReportService(null, null, null, null, null, delivery).sendTelegram(report);
-
+        server.expect(requestTo("https://telegram.invalid/bottest-token/sendMessage"))
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+        assertThat(delivery.send("synthetic", Map.of())).isEqualTo(TelegramDelivery.Outcome.TRANSPORT_ERROR);
+        assertThat(delivery.send("synthetic", Map.of())).isEqualTo(TelegramDelivery.Outcome.SENT);
         server.verify();
     }
 
