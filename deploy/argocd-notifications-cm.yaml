@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/part-of: argocd
 data:
   service.webhook.telegram: |
-    url: https://api.telegram.org/bot8534035669:AAEPytmEGna90BdUCDQs6aIhKniOl4jXF0U/sendMessage
+    url: http://127.0.0.1:18083/notify
     headers:
     - name: Content-Type
       value: application/json
@@ -19,7 +19,6 @@ data:
         method: POST
         body: |
           {
-            "chat_id": "8470328903",
             "text": "✅ [{{.app.metadata.name}}] 배포 성공\n\n🔄 컴포넌트:{{range .app.status.operationState.syncResult.resources}}{{if eq .kind "Deployment"}}\n• {{.name}}: {{if contains "unchanged" .message}}unchanged{{else}}✨ updated{{end}}{{end}}{{end}}\n\n🏷️ 앱 ID:{{range .app.status.summary.images}}\n• {{. | splitList "/" | last | splitList ":" | first}}: {{. | splitList ":" | last | substr 0 7}}{{end}}\n\n🕐 {{dateInZone "2006-01-02 15:04:05 KST" (toDate "2006-01-02T15:04:05Z" .app.status.operationState.finishedAt) "Asia/Seoul"}}"
           }
   template.app-sync-failed-webhook: |
@@ -28,7 +27,6 @@ data:
         method: POST
         body: |
           {
-            "chat_id": "8470328903",
             "text": "❌ [{{.app.metadata.name}}] 배포 실패\n\n🔄 컴포넌트:{{range .app.status.operationState.syncResult.resources}}{{if eq .kind "Deployment"}}\n• {{.name}}: {{if contains "unchanged" .message}}unchanged{{else}}❌ failed{{end}}{{end}}{{end}}\n\n오류: {{.app.status.operationState.message}}\n🕐 {{dateInZone "2006-01-02 15:04:05 KST" (toDate "2006-01-02T15:04:05Z" .app.status.operationState.finishedAt) "Asia/Seoul"}}"
           }
   trigger.on-sync-succeeded: |
