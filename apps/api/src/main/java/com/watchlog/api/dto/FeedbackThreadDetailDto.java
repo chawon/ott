@@ -14,9 +14,15 @@ public record FeedbackThreadDetailDto(
         String subject,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt,
-        List<FeedbackMessageDto> messages
+        List<FeedbackMessageDto> messages,
+        OffsetDateTime closedAt,
+        String clientPlatform,
+        String appVersion,
+        String osFamily,
+        String locale
 ) {
     public static FeedbackThreadDetailDto from(FeedbackThreadEntity thread, List<FeedbackMessageDto> messages) {
+        var environment = thread.getEnvironment();
         return new FeedbackThreadDetailDto(
                 thread.getId(),
                 thread.getUserId(),
@@ -25,7 +31,12 @@ public record FeedbackThreadDetailDto(
                 thread.getSubject(),
                 thread.getCreatedAt(),
                 thread.getUpdatedAt(),
-                messages
+                messages,
+                thread.getClosedAt(),
+                environment.clientPlatform(),
+                environment.appVersion(),
+                environment.osFamily(),
+                environment.locale()
         );
     }
 }
