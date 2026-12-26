@@ -96,6 +96,7 @@ export const dailyReportSchema = z.object({
     asOf: timestamp,
     openFeedbackCount: count,
     openFeedbackOver24hCount: count,
+    apiVersion: z.string().nullish(),
   }).optional().catch(undefined),
 });
 

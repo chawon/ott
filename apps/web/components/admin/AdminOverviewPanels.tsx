@@ -252,11 +252,13 @@ export function AdminOpenFeedback({ date, report }: { date: string; report: Dail
 
 export function AdminInfrastructure({ date, report }: { date: string; report: DailyReport | null }) {
   const cluster = report?.kubernetes;
+  const apiVersion = report?.currentStatus?.apiVersion;
 
   return (
     <section className={surface} aria-labelledby="admin-infrastructure-heading">
       <h2 className="text-lg font-semibold" id="admin-infrastructure-heading">인프라 상태</h2>
       <SnapshotTime asOf={report?.currentStatus?.asOf ?? report?.generatedAt} reportDate={date} />
+      {apiVersion && <p className="text-sm text-muted-foreground">API 버전 <span className="font-mono wrap-anywhere">{apiVersion}</span></p>}
       {cluster && !cluster.error ? (
         cluster.pods.length ? (
           <ul className="space-y-2">

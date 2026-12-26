@@ -71,10 +71,10 @@ export default async function AdminOverviewPage({
         </p>
       </header>
       <section aria-label="일일 보고 날짜와 연결" className="space-y-3 rounded-lg border border-border bg-card p-4 sm:p-5">
-        <form action="/admin" method="get" className="flex flex-wrap items-end gap-2">
+        <form action="/admin" method="get" autoComplete="off" className="flex flex-wrap items-end gap-2">
           <label className="text-sm font-semibold">
             <span className="mb-1 block">보고일 (KST)</span>
-            <input name="date" type="date" defaultValue={date} max={latestDate} required
+            <input name="date" type="date" autoComplete="off" defaultValue={date} max={latestDate} required
               className="min-h-12 rounded-lg border border-border bg-card px-3 text-sm" />
           </label>
           <button type="submit" className={control}>보고 조회</button>
