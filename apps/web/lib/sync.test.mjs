@@ -1070,13 +1070,15 @@ test("only a successful explicit account merge resumes the known source outbox i
   );
 });
 
-for (const [label, legacy, lostResponse, sourceSpoiler, destinationSpoiler] of [
+for (const [label, legacy, lostResponse, sourceSpoiler, destinationSpoiler, destinationRating = 4.5] of [
   ["normal response", false, false, true, true],
   ["lost response", false, true, true, true],
   ["legacy detail edit", true, false, true, true],
   ["legacy detail edit after a lost response", true, true, true, true],
   ["legacy detail restores the source spoiler over a newer destination", true, true, true, false],
   ["legacy detail preserves a source without spoilers over a newer destination", true, false, false, true],
+  ["memo edit keeps the newer destination rating", false, false, true, false, 3],
+  ["memo retry keeps the newer destination rating", false, true, true, false, 3],
 ]) {
   test(`paired offline edit settles on the server ID (${label})`, async () => {
     const series = { ...title, type: "series" };
@@ -1091,7 +1093,7 @@ for (const [label, legacy, lostResponse, sourceSpoiler, destinationSpoiler] of [
     const bookLog = serverRow({ id: "untouched-book", titleId: book.id, note: "book note" });
     // Sort the representative after the alias to exercise the complete title lookup.
     let canonical = {
-      ...source, id: "representative", spoiler: destinationSpoiler,
+      ...source, id: "representative", spoiler: destinationSpoiler, rating: destinationRating,
       updatedAt: sourceSpoiler === destinationSpoiler ? source.updatedAt : "2026-11-03T17:00:00Z",
     };
     let paired = false;
@@ -1188,11 +1190,12 @@ for (const [label, legacy, lostResponse, sourceSpoiler, destinationSpoiler] of [
     assert.equal(await h.db.logs.get(source.id), undefined);
     const current = await h.db.logs.get(canonical.id);
     assert.deepEqual([current.note, current.spoiler, current.rating, current.seasonNumber, current.episodeNumber],
-      [edit.note, sourceSpoiler, 4.5, 4, 17]);
+      [edit.note, sourceSpoiler, destinationRating, 4, 17]);
     assert.equal((await h.db.logs.get(bookLog.id)).note, bookLog.note);
     const localHistory = await h.db.history.get(revision.id);
     assert.equal(localHistory.logId, canonical.id);
     assert.equal(localHistory.spoiler, sourceSpoiler);
+    assert.equal(localHistory.rating, 4.5);
     const remoteHistory = [
       { ...canonical, id: "server-edit", logId: canonical.id, recordedAt: serverAt },
       { ...canonical, id: "destination-history", note: "destination note", logId: canonical.id, recordedAt: source.updatedAt },
@@ -1309,6 +1312,25 @@ test("an exact cached history ID cannot consume another recovered edit with the 
   assert.deepEqual(ids(await h.store.listHistoryWithRecoveredLocal(fields.logId, server, 10)), expected);
   assert.deepEqual(ids(await h.store.listHistoryLocal(fields.logId, 10)), expected);
   assert.equal(await h.db.history.count(), 4);
+});
+
+test("only the acknowledged memo uses the verified remote rating to deduplicate", async () => {
+  const h = await harness();
+  const fields = { ...history("acknowledged", "same content"), watchedAt: sentAt, spoiler: false, rating: 4.5 };
+  await h.db.history.bulkPut([
+    { ...fields, cachedFor: "user", recoveredFor: "user",
+      acknowledgedEdit: { userId: "user", version: sentAt, serverRating: 3 } },
+    { ...fields, id: "unacknowledged", cachedFor: "user", recoveredFor: "user" },
+    { ...fields, id: "local-only", rating: 3, recordedAt: "2026-11-03T19:00:00Z",
+      cachedFor: "user", recoveredFor: "user" },
+  ]);
+  const server = [{ ...fields, id: "server-edit", rating: 3, recordedAt: serverAt }];
+  await h.store.upsertHistoryLocal(server, "user", "device", "server");
+  const ids = (rows) => Array.from(rows, ({ id }) => id).sort();
+  const expected = ["local-only", "server-edit", "unacknowledged"];
+  assert.deepEqual(ids(await h.store.listHistoryWithRecoveredLocal(fields.logId, server, 10)), expected);
+  assert.deepEqual(ids(await h.store.listHistoryLocal(fields.logId, 10)), expected);
+  assert.equal((await h.db.history.get("acknowledged")).rating, 4.5);
 });
 
 test("an unowned legacy operation with a different known checkpoint owner stays with that account", async () => {

@@ -1,6 +1,7 @@
 import { normalizeBookIsbn13 } from "./bookshelf";
 import { db, type DetachedRecord, type LocalWatchLog, type LocalWatchLogHistory, type OutboxItem } from "./db";
 import { LocalDataUnavailable, waitForLocalData } from "./localDataDeadline";
+import { compareRecordVersions } from "./recordDate";
 import type { Title, UserProfile, WatchLog, WatchLogHistory } from "./types";
 import { type FeelingScore, safeUUID } from "./utils";
 
@@ -357,7 +358,7 @@ export function resolveLogLocal(logId: string, title: Title) {
   }, undefined);
 }
 
-function newestHistory(items: WatchLogHistory[], limit: number) {
+function newestHistory<T extends WatchLogHistory>(items: T[], limit: number) {
   return items.sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt)).slice(0, limit);
 }
 
@@ -384,7 +385,7 @@ function historySnapshot(history: WatchLogHistory | WatchLog) {
   ]);
 }
 
-function historyWithoutServerCopies(recovered: WatchLogHistory[], server: WatchLogHistory[]) {
+function historyWithoutServerCopies(recovered: LocalWatchLogHistory[], server: WatchLogHistory[]) {
   const serverIds = new Set(server.map(({ id }) => id));
   const recoveredIds = new Set(recovered.map(({ id }) => id));
   const snapshots = new Map<string, number>();
@@ -394,14 +395,19 @@ function historyWithoutServerCopies(recovered: WatchLogHistory[], server: WatchL
     snapshots.set(key, (snapshots.get(key) ?? 0) + 1);
   }
   // The server timestamps a replay at receipt and assigns a new history ID.
-  // Match each remaining server snapshot once after accounting for exact IDs.
-  return newestHistory(recovered, recovered.length).filter((entry) => {
+  // Give exact acknowledgements priority over other recovered snapshots.
+  const candidates = newestHistory(recovered, recovered.length).map((entry) => {
+    const edit = entry.acknowledgedEdit;
+    return { entry, serverRating: edit && edit.userId === entry.recoveredFor ? edit.serverRating : undefined };
+  });
+  candidates.sort((a, b) => Number(b.serverRating !== undefined) - Number(a.serverRating !== undefined));
+  return candidates.filter(({ entry, serverRating }) => {
     if (serverIds.has(entry.id)) return false;
-    const key = historySnapshot(entry);
+    const key = historySnapshot(serverRating === undefined ? entry : { ...entry, rating: serverRating });
     const count = snapshots.get(key) ?? 0;
     if (count) snapshots.set(key, count - 1);
     return count === 0;
-  });
+  }).map(({ entry }) => entry);
 }
 
 export function listHistoryWithRecoveredLocal(
@@ -490,7 +496,7 @@ export async function deleteLog(id: string) {
 
 export async function removeLogsByTitleExcept(
   titleId: string,
-  keepId: string,
+  representative: Pick<WatchLog, "id" | "updatedAt" | "rating">,
   pendingIds: ReadonlySet<string>,
 ) {
   const userId = getUserId();
@@ -499,21 +505,21 @@ export async function removeLogsByTitleExcept(
     const aliases = await db.logs.where("titleId").equals(titleId)
       .filter(
         (l) =>
-          l.id !== keepId &&
+          l.id !== representative.id &&
           l.cachedFor === userId &&
           !l.deletedAt &&
           !pendingIds.has(l.id) &&
           l.syncStatus !== "pending",
       )
       .toArray();
-    await mergeLocalLogAliases(aliases, keepId, userId);
+    await mergeLocalLogAliases(aliases, representative, userId);
   });
 }
 
 /** The caller has verified the representative and holds the local sync transaction. */
 export async function mergeLocalLogAliases(
   aliases: LocalWatchLog[],
-  keepId: string,
+  representative: Pick<WatchLog, "id" | "updatedAt" | "rating">,
   userId: string,
 ) {
   if (!aliases.length) return;
@@ -522,10 +528,16 @@ export async function mergeLocalLogAliases(
   await db.history.where("logId").anyOf(ids).modify((revision) => {
     const owner = revision.recoveredFor ?? revision.cachedFor;
     if (owner && owner !== userId && owner !== owners.get(revision.logId)) return;
-    revision.logId = keepId;
+    revision.logId = representative.id;
     revision.cachedFor = userId;
     revision.recoveredFor = userId;
     delete revision.cachedFromServer;
+    const edit = revision.acknowledgedEdit;
+    if (edit?.userId === userId && compareRecordVersions(edit.version, representative.updatedAt) === 0) {
+      // Omitted feeling stays at the destination's value. Keep the original
+      // snapshot and use the verified server value only to compare this edit.
+      revision.acknowledgedEdit = { ...edit, serverRating: representative.rating ?? null };
+    }
   });
   await db.logs.bulkDelete(ids);
 }
@@ -1114,10 +1126,10 @@ async function withPairedTitle(
     // The old detail screen copied false into its local history even when the
     // edit retained the spoiler flag. Match only the snapshot of this draft.
     const draftSnapshot = historySnapshot(cached);
-    const revisions = await db.history.where("logId").equals(cached.id)
+    const revisions = await db.history.where("recordedAt").equals(change.updatedAt)
       .filter((revision) =>
+        revision.logId === cached.id &&
         !revision.cachedFromServer && !revision.spoiler &&
-        revision.recordedAt === change.updatedAt &&
         (revision.recoveredFor ?? revision.cachedFor ?? legacyOwner) === oldUserId &&
         historySnapshot({ ...revision, spoiler: true }) === draftSnapshot,
       )

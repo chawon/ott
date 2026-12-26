@@ -12,6 +12,7 @@ export type LocalWatchLogHistory = WatchLogHistory & {
   cachedFor?: string;
   recoveredFor?: string;
   cachedFromServer?: boolean;
+  acknowledgedEdit?: { userId: string; version: string; serverRating?: number | null };
 };
 export type DetachedRecord = {
   userId: string;
