@@ -18,12 +18,12 @@ spec:
         - name: ocir-pull-vault
       containers:
         - name: web
-          image: yny.ocir.io/axvqyylkrvmi/ott-web:41bfa417d536b7d2dc13dbc257d04b05a520548b
+          image: yny.ocir.io/axvqyylkrvmi/ott-web:93cd1e41e4e50ee59baa05d075b114c7dbcd8531
           ports:
             - containerPort: 3000
           env:
             - name: APP_VERSION
-              value: "41bfa41"
+              value: "93cd1e4"
           envFrom:
             - configMapRef:
                 name: ott-web-config
