@@ -50,6 +50,12 @@ spec:
                   optional: true
             - name: TELEGRAM_NOTIFY_ENABLED
               value: "true"
+            - name: TELEGRAM_ADMIN_BASE_URL
+              value: "https://ottline.app"
+            - name: TELEGRAM_ADMIN_LINKS_ENABLED
+              value: "true"
+            - name: WEEKLY_REPORT_SCHEDULE_ENABLED
+              value: "true"
             - name: TELEGRAM_SERVICE_NAME
               value: "ottline"
             # Also stop curator jobs while the previous API image is still running.
