@@ -25,7 +25,6 @@ import com.watchlog.api.dto.SeasonalRecapDto;
 import com.watchlog.api.dto.SeasonalRecapPosterDto;
 import com.watchlog.api.dto.TrackAnalyticsEventRequest;
 import com.watchlog.api.dto.TrackAnalyticsEventResponse;
-import com.watchlog.api.repo.UserRepository;
 import com.watchlog.api.repo.WatchLogRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -49,7 +48,6 @@ import java.util.stream.Stream;
 public class AnalyticsService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final String EXCLUDED_ADMIN_ID = "2777a431-5ccb-4761-9c8a-2b17a34ff566";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final LocalDate H1_RECAP_VISIBLE_FROM = LocalDate.of(2026, 7, 1);
     private static final LocalDate H1_RECAP_VISIBLE_UNTIL = LocalDate.of(2026, 8, 1);
@@ -72,14 +70,11 @@ public class AnalyticsService {
     private final AcquisitionAnalyticsQuery acquisitionAnalyticsQuery;
     private final CuratedAnalyticsQuery curatedAnalyticsQuery;
     private final WatchLogRepository watchLogRepository;
-    private final UserRepository userRepository;
+    private final AnalyticsObservation observation;
     private final String adminAnalyticsToken;
     private final OffsetDateTime yearEndRecapVisibleFrom;
     private final Clock reportClock;
     private final AdminLaunchAnalyticsQuery launchAnalytics;
-
-    @Value("${chatgpt.review-pairing-code:}")
-    private String analyticsReviewPairingCode = "";
 
     @org.springframework.beans.factory.annotation.Autowired
     public AnalyticsService(
@@ -88,7 +83,7 @@ public class AnalyticsService {
             AcquisitionAnalyticsQuery acquisitionAnalyticsQuery,
             CuratedAnalyticsQuery curatedAnalyticsQuery,
             WatchLogRepository watchLogRepository,
-            UserRepository userRepository,
+            AnalyticsObservation observation,
             @Value("${admin.analytics.token:}") String adminAnalyticsToken,
             @Value("${YEAR_END_RECAP_VISIBLE_FROM:" + DEFAULT_YEAR_END_RECAP_VISIBLE_FROM + "}")
             String yearEndRecapVisibleFrom
@@ -99,7 +94,7 @@ public class AnalyticsService {
                 acquisitionAnalyticsQuery,
                 curatedAnalyticsQuery,
                 watchLogRepository,
-                userRepository,
+                observation,
                 adminAnalyticsToken,
                 OffsetDateTime.parse(yearEndRecapVisibleFrom),
                 Clock.systemUTC()
@@ -112,7 +107,7 @@ public class AnalyticsService {
             AcquisitionAnalyticsQuery acquisitionAnalyticsQuery,
             CuratedAnalyticsQuery curatedAnalyticsQuery,
             WatchLogRepository watchLogRepository,
-            UserRepository userRepository,
+            AnalyticsObservation observation,
             String adminAnalyticsToken,
             OffsetDateTime yearEndRecapVisibleFrom,
             Clock reportClock
@@ -122,13 +117,13 @@ public class AnalyticsService {
         this.acquisitionAnalyticsQuery = acquisitionAnalyticsQuery;
         this.curatedAnalyticsQuery = curatedAnalyticsQuery;
         this.watchLogRepository = watchLogRepository;
-        this.userRepository = userRepository;
+        this.observation = observation;
         this.adminAnalyticsToken = adminAnalyticsToken;
         this.yearEndRecapVisibleFrom = yearEndRecapVisibleFrom.isBefore(YEAR_END_RECAP_EARLIEST_START)
                 ? YEAR_END_RECAP_EARLIEST_START
                 : yearEndRecapVisibleFrom;
         this.reportClock = reportClock;
-        this.launchAnalytics = new AdminLaunchAnalyticsQuery(jdbcTemplate);
+        this.launchAnalytics = new AdminLaunchAnalyticsQuery(jdbcTemplate, observation);
     }
 
     public AnalyticsService(
@@ -136,7 +131,7 @@ public class AnalyticsService {
             AnalyticsMetricsQuery analyticsMetricsQuery,
             AcquisitionAnalyticsQuery acquisitionAnalyticsQuery,
             WatchLogRepository watchLogRepository,
-            UserRepository userRepository,
+            AnalyticsObservation observation,
             String adminAnalyticsToken
     ) {
         this(
@@ -145,7 +140,7 @@ public class AnalyticsService {
                 acquisitionAnalyticsQuery,
                 null,
                 watchLogRepository,
-                userRepository,
+                observation,
                 adminAnalyticsToken,
                 DEFAULT_YEAR_END_RECAP_VISIBLE_FROM
         );
@@ -159,7 +154,7 @@ public class AnalyticsService {
         boolean calendarEvent = CalendarAnalytics.applies(req.eventName());
         boolean ticketEvent = !calendarEvent && StoryTicketAnalytics.applies(req.eventName(), properties);
         if (calendarEvent) properties = CalendarAnalytics.properties(req, properties);
-        UUID safeUserId = ticketEvent ? null : resolveKnownUserId(userId);
+        UUID eventUserId = ticketEvent ? null : userId;
         String incomingSession = ticketEvent ? StoryTicketAnalytics.sessionId(req.sessionId()) : req.sessionId();
         String sessionId = (incomingSession == null || incomingSession.isBlank())
                 ? "anon-" + eventId
@@ -180,11 +175,11 @@ public class AnalyticsService {
         int inserted = jdbcTemplate.update("""
                 insert into analytics_events (
                     event_id, user_id, client_id, session_id, event_name, platform, client_version, properties, occurred_at, created_at
-                ) values (?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, now())
+                ) values (?, (select id from users where id = ? for key share), ?, ?, ?, ?, ?, cast(? as jsonb), ?, now())
                 on conflict (event_id) do nothing
                 """,
                 eventId,
-                safeUserId,
+                eventUserId,
                 ticketEvent ? null : clientId,
                 sessionId,
                 req.eventName(),
@@ -502,13 +497,12 @@ public class AnalyticsService {
         var from = completed == null ? windows.periodFrom() : completed.from();
         var to = completed == null ? windows.to() : completed.to();
 
-        String review = completed == null ? null : analyticsReviewPairingCode;
-        AnalyticsMetricsQuery.PeriodSummary period = analyticsMetricsQuery.summarize(from, to, review);
-        AnalyticsMetricsQuery.PeriodSummary today = analyticsMetricsQuery.summarize(windows.todayFrom(), windows.to(), review);
+        AnalyticsMetricsQuery.PeriodSummary period = analyticsMetricsQuery.summarize(from, to);
+        AnalyticsMetricsQuery.PeriodSummary today = analyticsMetricsQuery.summarize(windows.todayFrom(), windows.to());
         var from7Days = completed == null ? windows.last7DaysFrom() : to.minusDays(7);
         var from30Days = completed == null ? windows.last30DaysFrom() : to.minusDays(30);
-        AnalyticsMetricsQuery.PeriodSummary last7Days = analyticsMetricsQuery.summarize(from7Days, to, review);
-        AnalyticsMetricsQuery.PeriodSummary last30Days = analyticsMetricsQuery.summarize(from30Days, to, review);
+        AnalyticsMetricsQuery.PeriodSummary last7Days = analyticsMetricsQuery.summarize(from7Days, to);
+        AnalyticsMetricsQuery.PeriodSummary last30Days = analyticsMetricsQuery.summarize(from30Days, to);
 
         List<AdminPlatformSummaryDto> platforms = analyticsMetricsQuery.summarizePlatforms(from, to).stream()
                 .map(summary -> new AdminPlatformSummaryDto(
@@ -552,14 +546,14 @@ public class AnalyticsService {
                 analyticsMetricsQuery.summarizeAndroidAppOpenDimension("androidTwaSignal", from, to)
         );
 
-        List<AdminEventBreakdownDto> eventBreakdown = analyticsMetricsQuery.summarizeEventBreakdown(from, to, review).stream()
+        List<AdminEventBreakdownDto> eventBreakdown = analyticsMetricsQuery.summarizeEventBreakdown(from, to).stream()
                 .map(summary -> new AdminEventBreakdownDto(
                         summary.eventName(),
                         summary.events(),
                         summary.actors()
                 ))
                 .toList();
-        List<AdminDailyAnalyticsDto> daily = analyticsMetricsQuery.summarizeDaily(from, to, review).stream()
+        List<AdminDailyAnalyticsDto> daily = analyticsMetricsQuery.summarizeDaily(from, to).stream()
                 .map(summary -> new AdminDailyAnalyticsDto(
                         summary.day(),
                         summary.events(),
@@ -610,7 +604,7 @@ public class AnalyticsService {
                 daily,
                 activity,
                 period.reach(),
-                analyticsMetricsQuery.summarizeResolvedPlatforms(from, to, review).stream()
+                analyticsMetricsQuery.summarizeResolvedPlatforms(from, to).stream()
                         .map(summary -> new AdminPlatformSummaryDto(summary.platform(), summary.events(), summary.activeUsers(),
                                 summary.rawAppOpenEvents(), summary.appOpenSessions(), summary.activeClients(),
                                 summary.qualifiedActors())).toList(),
@@ -632,8 +626,7 @@ public class AnalyticsService {
         var legacy = end == null ? analyticsMetricsQuery.acquisitionCalendarWindows(days, now) : null;
         var from = legacy == null ? window.from() : legacy.periodFrom();
         var to = legacy == null ? window.to() : legacy.to();
-        var result = legacy == null ? acquisitionAnalyticsQuery.summarizeObserved(from, to, analyticsReviewPairingCode)
-                : acquisitionAnalyticsQuery.summarize(from, to);
+        var result = acquisitionAnalyticsQuery.summarize(from, to);
 
         return new AdminAcquisitionAnalyticsDto(
                 days,
@@ -665,7 +658,7 @@ public class AnalyticsService {
             throw new AdminAnalyticsRequestException("unsupported_launch_window");
         }
         var window = AdminAnalyticsWindow.completed(days, end, OffsetDateTime.now(reportClock.withZone(KST)));
-        return launchAnalytics.summarize(window, analyticsReviewPairingCode);
+        return launchAnalytics.summarize(window);
     }
 
     private AdminAnalyticsWindow completedWindow(int days, LocalDate end, OffsetDateTime now) {
@@ -708,7 +701,7 @@ public class AnalyticsService {
         verifyAdminToken(token);
         var window = AdminAnalyticsWindow.completed(28, end, OffsetDateTime.now(reportClock.withZone(KST)));
         var legacy = end == null ? analyticsMetricsQuery.summarizeCalendar(window.from(), window.to())
-                : launchAnalytics.calendarSummary(window, analyticsReviewPairingCode);
+                : launchAnalytics.calendarSummary(window);
         return new AdminCalendarAnalyticsDto(legacy.from(), legacy.to(), legacy.calendarEntryActors(),
                 legacy.calendarOpenActors(), legacy.calendarMonthChangeActors(), legacy.calendarDaySelectActors(),
                 legacy.recallEligibleActors(), legacy.recallIneligibleActors(), legacy.recallUnknownActors(),
@@ -736,7 +729,7 @@ public class AnalyticsService {
         String normalizedEventName = eventName == null || eventName.isBlank() ? null : eventName.trim();
         String normalizedPlatform = platform == null || platform.isBlank() ? null : platform.trim();
 
-        return jdbcTemplate.query("""
+        return jdbcTemplate.query(AnalyticsObservation.EVENT_EXCLUSIONS + """
                 select
                     event_id,
                     user_id,
@@ -747,12 +740,13 @@ public class AnalyticsService {
                     properties::text as properties,
                     occurred_at,
                     created_at
-                from analytics_events
+                from analytics_events e
                 where occurred_at >= ?
                   and occurred_at < ?
                   and (cast(? as text) is null or event_name = cast(? as text))
                   and (cast(? as text) is null or platform = cast(? as text))
-                  and (user_id is null or user_id::text != ?)
+                  and
+                """ + AnalyticsObservation.EVENT_FILTER + """
                 order by occurred_at desc
                 limit ?
                 """,
@@ -767,20 +761,9 @@ public class AnalyticsService {
                         rs.getObject("occurred_at", OffsetDateTime.class),
                         rs.getObject("created_at", OffsetDateTime.class)
                 ),
-                from,
-                to,
-                normalizedEventName,
-                normalizedEventName,
-                normalizedPlatform,
-                normalizedPlatform,
-                EXCLUDED_ADMIN_ID,
-                safeLimit
+                observation.parameters(from, to, normalizedEventName, normalizedEventName,
+                        normalizedPlatform, normalizedPlatform, safeLimit)
         );
-    }
-
-    private long queryLong(String sql, Object... args) {
-        Long value = jdbcTemplate.queryForObject(sql, Long.class, args);
-        return value == null ? 0L : value;
     }
 
     private List<AdminDimensionSummaryDto> mapDimensionSummaries(
@@ -827,11 +810,6 @@ public class AnalyticsService {
         if (!adminAnalyticsToken.equals(token)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-    }
-
-    private UUID resolveKnownUserId(UUID userId) {
-        if (userId == null) return null;
-        return userRepository.existsById(userId) ? userId : null;
     }
 
     private double pct(int numerator, int denominator) {
@@ -889,41 +867,41 @@ public class AnalyticsService {
     private record TopCount(String label, int count) {}
 
     private record Streak(int currentDays, int longestDays) {}
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminMigrationStatusDto adminMigrationStatus(String token) {
         verifyAdminToken(token);
+        var now = OffsetDateTime.now(reportClock.withZone(KST));
+        var totals = jdbcTemplate.queryForObject(
+                AnalyticsObservation.EVENT_EXCLUSIONS + AnalyticsObservation.ELIGIBLE_WATCH_LOGS + """
+                , eligible_active_users as (
+                    select user_id from eligible_watch_logs
+                    where user_id is not null group by user_id having count(*) >= 2
+                ), completed_accounts as (
+                    select distinct e.user_id from analytics_events e join eligible_active_users eligible using (user_id)
+                    where e.event_name = 'migration_complete' and e.occurred_at < ? and
+                """ + AnalyticsObservation.EVENT_FILTER + """
+                )
+                select count(*) as total, count(completed.user_id) as migrated
+                from eligible_active_users eligible
+                left join completed_accounts completed using (user_id)
+                """, (row, index) -> new MigrationTotals(row.getLong("total"), row.getLong("migrated")),
+                observation.parameters(now));
 
-        long totalActiveUsers = queryLong("""
-                select count(*) from (
-                    select user_id from watch_logs
-                    where user_id is not null
-                    group by user_id having count(*) >= 2
-                ) t
-                """);
+        LocalDate firstRecentDay = now.toLocalDate().minusDays(13);
+        List<AdminMigrationStatusDto.DailyCount> recent = jdbcTemplate.query(AnalyticsObservation.EVENT_EXCLUSIONS + """
+                select (e.occurred_at at time zone 'Asia/Seoul')::date as day, count(*) as cnt
+                from analytics_events e
+                where e.event_name = 'migration_complete' and e.occurred_at >= ? and e.occurred_at < ? and
+                """ + AnalyticsObservation.EVENT_FILTER + """
+                group by 1 order by day desc
+                """, (row, index) -> new AdminMigrationStatusDto.DailyCount(row.getObject("day", LocalDate.class),
+                        row.getLong("cnt")),
+                observation.parameters(AdminAnalyticsWindow.midnight(firstRecentDay), now));
 
-        long migratedUsers = queryLong("""
-                select count(distinct user_id) from analytics_events
-                where event_name = 'migration_complete'
-                  and user_id is not null
-                """);
-
-        long notMigratedUsers = Math.max(0, totalActiveUsers - migratedUsers);
-        double migrationRate = totalActiveUsers == 0 ? 0.0
-                : Math.round(migratedUsers * 1000.0 / totalActiveUsers) / 10.0;
-
-        List<AdminMigrationStatusDto.DailyCount> recentMigrations = jdbcTemplate.query("""
-                select date(occurred_at) as day, count(*) as cnt
-                from analytics_events
-                where event_name = 'migration_complete'
-                group by date(occurred_at)
-                order by day desc
-                limit 14
-                """,
-                (rs, i) -> new AdminMigrationStatusDto.DailyCount(
-                        rs.getDate("day").toLocalDate(),
-                        rs.getLong("cnt")
-                ));
-
-        return new AdminMigrationStatusDto(totalActiveUsers, migratedUsers, notMigratedUsers, migrationRate, recentMigrations);
+        double rate = totals.total() == 0 ? 0.0 : Math.round(totals.migrated() * 1000.0 / totals.total()) / 10.0;
+        return new AdminMigrationStatusDto(totals.total(), totals.migrated(), totals.total() - totals.migrated(), rate, recent);
     }
+
+    private record MigrationTotals(long total, long migrated) {}
 
 }

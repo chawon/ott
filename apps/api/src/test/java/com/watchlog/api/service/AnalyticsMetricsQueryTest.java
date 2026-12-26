@@ -1,6 +1,7 @@
 package com.watchlog.api.service;
 
 import com.watchlog.api.dto.AdminLaunchAnalyticsDto;
+import com.watchlog.api.dto.AdminMigrationStatusDto;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,6 +13,7 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.OffsetDateTime;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -30,6 +32,7 @@ class AnalyticsMetricsQueryTest {
     private static JdbcTemplate jdbcTemplate;
     private static AnalyticsMetricsQuery metricsQuery;
     private static AcquisitionAnalyticsQuery acquisitionQuery;
+    private static AnalyticsObservation observation;
 
     @BeforeAll
     static void setUpDatabase() {
@@ -55,8 +58,9 @@ class AnalyticsMetricsQueryTest {
                 .load()
                 .migrate();
         jdbcTemplate = new JdbcTemplate(dataSource);
-        metricsQuery = new AnalyticsMetricsQuery(jdbcTemplate);
-        acquisitionQuery = new AcquisitionAnalyticsQuery(jdbcTemplate);
+        observation = new AnalyticsObservation(jdbcTemplate, "", "");
+        metricsQuery = new AnalyticsMetricsQuery(jdbcTemplate, observation);
+        acquisitionQuery = new AcquisitionAnalyticsQuery(jdbcTemplate, observation);
     }
 
     @AfterAll
@@ -68,6 +72,7 @@ class AnalyticsMetricsQueryTest {
     @BeforeEach
     void clearAnalyticsEvents() {
         jdbcTemplate.update("delete from analytics_events");
+        jdbcTemplate.update("delete from watch_logs");
     }
 
     @Test
@@ -262,7 +267,7 @@ class AnalyticsMetricsQueryTest {
     @Test
     void uniquelyMappedAdminClientIsExcludedAfterActorResolution() {
         OffsetDateTime from = kstDayStart();
-        UUID adminId = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        UUID adminId = AnalyticsObservation.EXCLUDED_ADMIN_ID;
         UUID clientId = UUID.randomUUID();
         insertEvent("identity_link", adminId, clientId, "identity", from.minusHours(1), "web", "{}");
         insertEvent("app_open", null, clientId, "session-1", from.plusHours(1), "web", "{}");
@@ -278,7 +283,7 @@ class AnalyticsMetricsQueryTest {
     @Test
     void calendarExcludesOperatorLinkedAnonymousEventsOnSharedClientsAndKeepsTheOtherKnownAccount() {
         OffsetDateTime from = kstDayStart();
-        UUID operator = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        UUID operator = AnalyticsObservation.EXCLUDED_ADMIN_ID;
         UUID other = UUID.randomUUID();
         UUID client = UUID.randomUUID();
         String evaluationId = UUID.randomUUID().toString();
@@ -437,7 +442,7 @@ class AnalyticsMetricsQueryTest {
             insertEvent(name, null, null, "web-session", from, "web", "web", "{}");
             insertEvent(name, null, null, "installed-session", from, "pwa", "web", "{}");
         }
-        var first = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1), "");
+        var first = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1));
         assertThat(first.stream().mapToLong(AnalyticsMetricsQuery.PlatformSummary::events).sum()).isEqualTo(12);
         assertThat(first.stream().mapToLong(AnalyticsMetricsQuery.PlatformSummary::appOpenSessions).sum()).isEqualTo(2);
         for (String platform : List.of("web", "pwa_web")) {
@@ -451,7 +456,7 @@ class AnalyticsMetricsQueryTest {
                 "{\"windowsRuntime\":\"native\",\"installState\":\"ms_store_native\"}");
         insertEvent("story_ticket_open", null, null, "ticket-standalone", from.plusHours(1), "web",
                 "{\"viewerRole\":\"recipient\",\"landingPath\":\"/t/[ticket]\"}");
-        var later = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1), "");
+        var later = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1));
         assertThat(later.stream().mapToLong(AnalyticsMetricsQuery.PlatformSummary::events).sum()).isEqualTo(15);
         assertThat(later.stream().mapToLong(AnalyticsMetricsQuery.PlatformSummary::appOpenSessions).sum()).isEqualTo(2);
         assertThat(later).filteredOn(row -> row.platform().equals("pwa_web")).singleElement()
@@ -465,7 +470,7 @@ class AnalyticsMetricsQueryTest {
     @Test
     void completedScopeDropsTestAndOwnerLinkedAnonymousRowsButKeepsOtherExplicitAccounts() {
         var from = kstDayStart();
-        var owner = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        var owner = AnalyticsObservation.EXCLUDED_ADMIN_ID;
         var client = UUID.randomUUID();
         var explicit = UUID.randomUUID();
         insertEvent("app_open", owner, client, "operator", from.minusDays(1), "web", "{}");
@@ -473,11 +478,142 @@ class AnalyticsMetricsQueryTest {
         insertEvent("app_open", null, null, "test", from, "web", "{\"test\":true}");
         insertEvent("app_open", explicit, client, "explicit", from, "web", "{}");
         insertEvent("app_open", null, null, "on-boundary", from.plusDays(1), "web", "{}");
-        assertThat(acquisitionQuery.summarizeObserved(from, from.plusDays(1), "").summary().sessions()).isOne();
-        assertThat(acquisitionQuery.summarize(from, from.plusDays(1)).summary().sessions()).isEqualTo(3);
-        assertThat(metricsQuery.summarize(from, from.plusDays(1), "").activity().appOpenSessions()).isOne();
-        assertThat(metricsQuery.summarizeDaily(from, from.plusDays(1), "")).singleElement()
+        assertThat(acquisitionQuery.summarize(from, from.plusDays(1)).summary().sessions()).isOne();
+        assertThat(metricsQuery.summarize(from, from.plusDays(1)).activity().appOpenSessions()).isOne();
+        assertThat(metricsQuery.summarizeDaily(from, from.plusDays(1))).singleElement()
                 .satisfies(day -> assertThat(day.events()).isOne());
+    }
+
+    @Test
+    void curatedUsesRetainedEvidenceAfterEndAndPreservesTheDifferentExplicitAccount() {
+        var from = kstDayStart();
+        var end = from.plusDays(1);
+        var operator = UUID.randomUUID();
+        var review = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        var client = UUID.randomUUID();
+        String operatorCode = createAccount(operator);
+        String reviewCode = createAccount(review);
+        var scope = new AnalyticsObservation(jdbcTemplate,
+                " \n" + operatorCode + ", " + operatorCode + "  missing-fixture\t", reviewCode);
+        var curated = new CuratedAnalyticsQuery(jdbcTemplate, scope);
+        insertEvent("curated_open", operator, null, "excluded-explicit", from, "web", "{}");
+        insertEvent("curated_open", review, null, "excluded-review", from, "web", "{}");
+        insertEvent("app_open", operator, client, "later-evidence", end.plusHours(1), "web", "{}");
+        insertEvent("curated_impression", null, client, "earlier-anonymous-client", from, "web", "{}");
+        insertEvent("curated_impression", null, null, "later-evidence", from, "web", "{}");
+        insertEvent("curated_impression", null, null, "independent-anonymous", from, "web", "{}");
+        insertEvent("curated_human_action", other, client, "later-evidence", from, "web",
+                "{\"excluded_origin_event\":true}");
+        insertEvent("curated_human_action", other, null, "synthetic-qa", from, "web", "{\"test\":true}");
+        insertEvent("curated_open", other, null, "end-boundary", end, "web", "{}");
+        assertThat(curated.summarize(from, end)).isEqualTo(new CuratedAnalyticsQuery.Summary(1, 0, 1, 1));
+    }
+
+    @Test
+    void retentionOnlyDropsHistoricalLinkExclusionsWhenTheirLastEvidenceExpires() {
+        var from = kstDayStart();
+        var end = from.plusDays(1);
+        var now = end.plusDays(7);
+        var client = UUID.randomUUID();
+        insertEvent("app_open", null, client, "old-origin", end.plusHours(1), "web", "{}");
+        jdbcTemplate.update("""
+                update analytics_events set excluded_origin_event = true, created_at = ?
+                where session_id = 'old-origin'
+                """, now.minusDays(181));
+        insertEvent("app_open", null, client, "earlier-visit", from, "web", "{}");
+        assertThat(metricsQuery.summarize(from, end).activity().appOpenSessions()).isZero();
+        assertThat(new AnalyticsRetentionService(jdbcTemplate).purgeExpiredEvents(now)).isOne();
+        assertThat(metricsQuery.summarize(from, end).activity().appOpenSessions()).isOne();
+    }
+
+    @Test
+    void dailyCountFirstSaveAndMigrationUseTheSameEligibleWatchLogs() {
+        var at = OffsetDateTime.parse("2026-12-16T14:59:59Z");
+        var nextDay = at.plusSeconds(1);
+        var reader = UUID.randomUUID();
+        var administrator = UUID.randomUUID();
+        createAccount(reader);
+        String code = createAccount(administrator);
+        var scope = new AnalyticsObservation(jdbcTemplate, code, "");
+        var launch = new AdminLaunchAnalyticsQuery(jdbcTemplate, scope);
+        // This is the resulting domain state after an excluded record moved into a general account.
+        UUID moved = insertLog(reader, at);
+        jdbcTemplate.update("insert into analytics_excluded_watch_logs (watch_log_id) values (?)", moved);
+        insertLog(administrator, at);
+        insertLog(reader, nextDay);
+        assertThat(scope.countCreatedLogs(at.minusHours(1), nextDay)).isZero();
+        assertThat(scope.countCreatedLogs(nextDay, nextDay.plusDays(1))).isOne();
+        var window = new AdminAnalyticsWindow(14, LocalDate.of(2026, 12, 31));
+        var acquired = launch.summarize(window);
+        assertThat(card(acquired, "home").metrics().get("firstSaveDbAccounts").value()).isEqualTo(1L);
+        var movedOnly = UUID.randomUUID();
+        createAccount(movedOnly);
+        jdbcTemplate.update("insert into analytics_excluded_watch_logs (watch_log_id) values (?)",
+                insertLog(movedOnly, nextDay));
+        assertThat(card(launch.summarize(window), "home").metrics().get("firstSaveDbAccounts").value()).isEqualTo(1L);
+        var service = migrationService(scope);
+        assertThat(service.adminMigrationStatus("synthetic-admin").totalActiveUsers()).isZero();
+    }
+
+    @Test
+    void migrationCountsDistinctEligibleAccountsAndKeepsKstDailyCompletionsSeparate() {
+        var beforeMidnight = OffsetDateTime.parse("2026-12-25T14:59:59Z");
+        var afterMidnight = beforeMidnight.plusSeconds(1);
+        var eligible = UUID.randomUUID();
+        var belowThreshold = UUID.randomUUID();
+        var excluded = UUID.randomUUID();
+        createAccount(eligible);
+        createAccount(belowThreshold);
+        String code = createAccount(excluded);
+        var scope = new AnalyticsObservation(jdbcTemplate, code, "");
+        var service = migrationService(scope);
+        assertThat(service.adminMigrationStatus("synthetic-admin").totalActiveUsers()).isZero();
+        insertLog(eligible, beforeMidnight.minusDays(1));
+        insertLog(eligible, beforeMidnight.minusDays(1));
+        insertLog(belowThreshold, beforeMidnight.minusDays(1));
+        insertLog(excluded, beforeMidnight.minusDays(1));
+        insertLog(excluded, beforeMidnight.minusDays(1));
+        var incomplete = service.adminMigrationStatus("synthetic-admin");
+        assertThat(incomplete.totalActiveUsers()).isOne();
+        assertThat(incomplete.migratedUsers()).isZero();
+        assertThat(incomplete.notMigratedUsers()).isOne();
+        assertThat(incomplete.migrationRate()).isZero();
+        insertEvent("migration_complete", eligible, null, "eligible-first", beforeMidnight, "web", "{}");
+        insertEvent("migration_complete", eligible, null, "eligible-repeat", afterMidnight, "web", "{}");
+        insertEvent("migration_complete", belowThreshold, null, "one-log", afterMidnight, "web", "{}");
+        insertEvent("migration_complete", excluded, null, "excluded", afterMidnight, "web", "{}");
+        insertEvent("migration_complete", eligible, null, "marked-qa", afterMidnight, "web", "{\"test\":true}");
+        insertEvent("migration_complete", eligible, null, "out-of-range", afterMidnight.minusDays(14), "web", "{}");
+        var complete = service.adminMigrationStatus("synthetic-admin");
+        assertThat(complete.totalActiveUsers()).isOne();
+        assertThat(complete.migratedUsers()).isOne();
+        assertThat(complete.notMigratedUsers()).isZero();
+        assertThat(complete.migrationRate()).isEqualTo(100.0);
+        assertThat(complete.recentMigrations()).containsExactly(
+                new AdminMigrationStatusDto.DailyCount(LocalDate.of(2026, 12, 26), 2),
+                new AdminMigrationStatusDto.DailyCount(LocalDate.of(2026, 12, 25), 1));
+    }
+
+    private AnalyticsService migrationService(AnalyticsObservation scope) {
+        return new AnalyticsService(jdbcTemplate, metricsQuery, acquisitionQuery, null, null, scope,
+                "synthetic-admin", OffsetDateTime.parse("2026-12-01T00:00:00+09:00"),
+                Clock.fixed(OffsetDateTime.parse("2026-12-26T10:00:00+09:00").toInstant(), ZoneOffset.UTC));
+    }
+
+    private String createAccount(UUID account) {
+        String code = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        jdbcTemplate.update("insert into users (id, pairing_code) values (?, ?)", account, code);
+        return code;
+    }
+
+    private UUID insertLog(UUID account, OffsetDateTime createdAt) {
+        var title = UUID.randomUUID();
+        var log = UUID.randomUUID();
+        jdbcTemplate.update("insert into titles (id, type, name) values (?, 'movie', 'Fixture')", title);
+        jdbcTemplate.update("insert into watch_logs (id, title_id, user_id, status, created_at) values (?, ?, ?, 'DONE', ?)",
+                log, title, account, createdAt);
+        return log;
     }
 
     @Test
@@ -495,7 +631,7 @@ class AnalyticsMetricsQueryTest {
         insertEvent("app_open", null, null, "ipados", from, "ios_native", "{\"osFamily\":\"iPadOS\"}");
         insertEvent("app_open", null, null, "mac", from, "ios_native", "{\"osFamily\":\"macOS\"}");
         insertEvent("app_open", null, null, "unknown-apple", from, "ios_native", "{\"deviceType\":\"desktop\"}");
-        var platforms = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1), "");
+        var platforms = metricsQuery.summarizeResolvedPlatforms(from, from.plusDays(1));
         assertThat(platforms).extracting(AnalyticsMetricsQuery.PlatformSummary::platform).containsExactlyInAnyOrder(
                 "web", "pwa_web", "pwa_unclassified", "windows_native", "android_twa", "android_native",
                 "twa_unclassified", "ios_ipados_native", "macos_native", "apple_unclassified");
@@ -507,12 +643,12 @@ class AnalyticsMetricsQueryTest {
 
     @Test
     void launchWindowsUseThirteenThenFourteenHomeDaysAndFixedTwentyEightCalendarDays() {
-        var query = new AdminLaunchAnalyticsQuery(jdbcTemplate);
+        var query = new AdminLaunchAnalyticsQuery(jdbcTemplate, observation);
         var end30 = LocalDate.of(2026, 12, 30);
         var now = OffsetDateTime.parse("2026-12-30T16:00:00Z");
         var end31 = end30.plusDays(1);
-        var partial = query.summarize(AdminAnalyticsWindow.completed(14, end30, now), "");
-        var full = query.summarize(AdminAnalyticsWindow.completed(14, end31, now), "");
+        var partial = query.summarize(AdminAnalyticsWindow.completed(14, end30, now));
+        var full = query.summarize(AdminAnalyticsWindow.completed(14, end31, now));
         assertThat(partial.from().toLocalDate()).isEqualTo(LocalDate.of(2026, 12, 16));
         assertThat(partial.cards()).hasSize(7);
         var homePartial = card(partial, "home");
@@ -525,7 +661,7 @@ class AnalyticsMetricsQueryTest {
         assertThat(homeFull.metrics().get("togetherRate").availability()).isEqualTo("not_estimable");
         assertThat(homeFull.metrics().get("togetherRate").value()).isNull();
         assertThat(card(partial, "calendar").days()).isEqualTo(28);
-        assertThat(query.calendarSummary(new AdminAnalyticsWindow(28, end30), "").from().toLocalDate())
+        assertThat(query.calendarSummary(new AdminAnalyticsWindow(28, end30)).from().toLocalDate())
                 .isEqualTo(LocalDate.of(2026, 12, 2));
         assertThat(card(partial, "calendar").breakdowns().get("platform")).hasSize(4).allSatisfy(row -> {
             assertThat(row.metrics().get("openActors").value()).isNull();
@@ -572,8 +708,8 @@ class AnalyticsMetricsQueryTest {
         web("year_end_recap_first_record", "recap", at.plusSeconds(1), "{\"recapKey\":\"2026-YEAR\"}");
         web("app_open", "before-publication", OffsetDateTime.parse("2026-12-06T11:00:00+09:00"),
                 "{\"utmCampaign\":\"recap_2026_card_share\"}");
-        var result = new AdminLaunchAnalyticsQuery(jdbcTemplate)
-                .summarize(new AdminAnalyticsWindow(28, LocalDate.of(2026, 12, 26)), "");
+        var result = new AdminLaunchAnalyticsQuery(jdbcTemplate, observation)
+                .summarize(new AdminAnalyticsWindow(28, LocalDate.of(2026, 12, 26)));
         var tickets = card(result, "story_ticket").metrics();
         assertThat(tickets.get("recipientSessions").value()).isEqualTo(2L);
         assertThat(tickets.get("reachedSessions").value()).isEqualTo(1L);
@@ -607,7 +743,7 @@ class AnalyticsMetricsQueryTest {
         var reconnect = UUID.randomUUID();
         var test = UUID.randomUUID();
         var demo = UUID.randomUUID();
-        var owner = UUID.fromString(AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID);
+        var owner = AnalyticsObservation.EXCLUDED_ADMIN_ID;
         for (UUID account : List.of(first, reconnect, demo, owner, test)) {
             insertEvent("app_open", account, null, "session-" + account, at, "web",
                     account.equals(test) ? "{\"test\":true}" : "{}");
@@ -622,8 +758,8 @@ class AnalyticsMetricsQueryTest {
         approval(demo, at, "chatgpt", true);
         approval(owner, at, "chatgpt", true);
         approval(UUID.randomUUID(), at, "public", true);
-        var result = new AdminLaunchAnalyticsQuery(jdbcTemplate)
-                .summarize(new AdminAnalyticsWindow(14, LocalDate.of(2026, 12, 26)), demoCode);
+        var result = new AdminLaunchAnalyticsQuery(jdbcTemplate, new AnalyticsObservation(jdbcTemplate, "", demoCode))
+                .summarize(new AdminAnalyticsWindow(14, LocalDate.of(2026, 12, 26)));
         var ai = card(result, "ai").metrics();
         assertThat(ai.get("oauthAccounts").value()).isEqualTo(1L);
         assertThat(ai.get("oauthNewEmptyAccounts").value()).isNull();

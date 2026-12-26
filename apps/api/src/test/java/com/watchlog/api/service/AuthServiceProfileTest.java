@@ -56,7 +56,8 @@ class AuthServiceProfileTest {
                 repositoryProxy(DiscussionReactionRepository.class, this::defaultRepositoryReturn),
                 null,
                 org.mockito.Mockito.mock(RecommendationAccountStore.class),
-                org.mockito.Mockito.mock(AccountWriteLock.class)
+                org.mockito.Mockito.mock(AccountWriteLock.class),
+                org.mockito.Mockito.mock(AnalyticsObservation.class)
         );
     }
 

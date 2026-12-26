@@ -25,16 +25,14 @@ import java.util.Set;
 @Component
 public class AcquisitionAnalyticsQuery {
 
-    private static final String EXCLUDED_ADMIN_ACTOR =
-            "u:" + AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final Set<String> OWNED_ENTRY_SOURCES = Set.of(
             "android-watch-reminder",
             "android-revisit-reminder"
     );
 
-    private static final String RESOLVED_CTE = """
-            with client_identity as (
+    private static final String SESSION_BASE_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + """
+            , client_identity as (
                 select
                     client_id,
                     case
@@ -62,11 +60,7 @@ public class AcquisitionAnalyticsQuery {
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
                   and e.platform in ('web', 'pwa', 'twa')
-            )
-            """;
-
-    private static final String SESSION_BASE_CTE = """
-            , base as (
+            ), base as (
                 select
                     e.*,
                     coalesce(
@@ -74,13 +68,13 @@ public class AcquisitionAnalyticsQuery {
                         'event:' || event_id::text
                     ) as acquisition_session_key
                 from resolved e
-                where actor_key is distinct from ?
-                  and (
+                where (
                       event_name in ('first_log_create', 'log_create')
                       and properties->>'entryPoint' = 'story_ticket'
                       and properties->>'viewerRole' = 'sender_self'
                   ) is not true
-                  %s
+                  and
+            """ + AnalyticsObservation.EVENT_FILTER + """
             )
             """;
 
@@ -149,28 +143,16 @@ public class AcquisitionAnalyticsQuery {
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
 
-    public AcquisitionAnalyticsQuery(JdbcTemplate jdbcTemplate) {
+    public AcquisitionAnalyticsQuery(JdbcTemplate jdbcTemplate, AnalyticsObservation observation) {
         this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
     }
 
     public Result summarize(OffsetDateTime from, OffsetDateTime to) {
-        return summarize(from, to, null);
-    }
-
-    public Result summarizeObserved(OffsetDateTime from, OffsetDateTime to, String reviewPairingCode) {
-        return summarize(from, to, Objects.requireNonNullElse(reviewPairingCode, ""));
-    }
-
-    private Result summarize(OffsetDateTime from, OffsetDateTime to, String reviewPairingCode) {
         validateRange(from, to);
-        boolean observed = reviewPairingCode != null;
-        String cte = RESOLVED_CTE + (observed ? AnalyticsObservation.EXCLUSIONS : "")
-                + SESSION_BASE_CTE.formatted(observed ? "and " + AnalyticsObservation.FILTER : "")
-                + SESSION_ENTRIES_CTE;
-        Object[] parameters = observed
-                ? new Object[]{to, from, to, AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID, reviewPairingCode, to, EXCLUDED_ADMIN_ACTOR}
-                : new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR};
+        String cte = SESSION_BASE_CTE + SESSION_ENTRIES_CTE;
         List<SessionRow> sessions = jdbcTemplate.query(
                 cte + SESSION_QUERY,
                 (rs, rowNum) -> new SessionRow(
@@ -186,12 +168,12 @@ public class AcquisitionAnalyticsQuery {
                         rs.getBoolean("first_log"),
                         rs.getBoolean("log_create")
                 ),
-                parameters
+                observation.parameters(to, from, to)
         );
         Long orphanCount = jdbcTemplate.queryForObject(
                 cte + ORPHAN_QUERY,
                 Long.class,
-                parameters
+                observation.parameters(to, from, to)
         );
 
         MutableMetrics total = new MutableMetrics();

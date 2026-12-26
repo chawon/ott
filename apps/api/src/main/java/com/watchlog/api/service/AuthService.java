@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -54,6 +55,7 @@ public class AuthService {
     private final AndroidReminderService androidReminderService;
     private final RecommendationAccountStore recommendationAccounts;
     private final AccountWriteLock writeLock;
+    private final AnalyticsObservation analyticsObservation;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(
@@ -65,7 +67,8 @@ public class AuthService {
             DiscussionReactionRepository discussionReactionRepository,
             AndroidReminderService androidReminderService,
             RecommendationAccountStore recommendationAccounts,
-            AccountWriteLock writeLock
+            AccountWriteLock writeLock,
+            AnalyticsObservation analyticsObservation
     ) {
         this.userRepository = userRepository;
         this.userDeviceRepository = userDeviceRepository;
@@ -76,6 +79,7 @@ public class AuthService {
         this.androidReminderService = androidReminderService;
         this.recommendationAccounts = recommendationAccounts;
         this.writeLock = writeLock;
+        this.analyticsObservation = analyticsObservation;
     }
 
     @Transactional
@@ -244,16 +248,18 @@ public class AuthService {
 
     private void mergeUsers(java.util.UUID fromUserId, java.util.UUID toUserId) {
         writeLock.acquire(fromUserId, toUserId);
+        var analyticsOrigin = analyticsObservation.beginMerge(fromUserId, toUserId);
+        var movedLogs = new ArrayList<UUID>();
         recommendationAccounts.merge(fromUserId, toUserId);
         var fromLogs = watchLogRepository.findByUserId(fromUserId);
         for (var log : fromLogs) {
             if (log.getDeletedAt() != null) {
-                log.setUserId(toUserId);
+                moveLog(log, toUserId, movedLogs);
                 continue;
             }
             var existing = watchLogRepository.findByTitle_IdAndUserIdAndDeletedAtIsNull(log.getTitle().getId(), toUserId);
             if (existing.isEmpty()) {
-                log.setUserId(toUserId);
+                moveLog(log, toUserId, movedLogs);
                 continue;
             }
             var target = existing.get();
@@ -266,7 +272,13 @@ public class AuthService {
         discussionReactionRepository.deleteDuplicatesForMerge(fromUserId, toUserId);
         discussionReactionRepository.assignUser(fromUserId, toUserId);
         userDeviceRepository.deleteByUser_Id(fromUserId);
+        analyticsObservation.recordMerge(analyticsOrigin, fromUserId, toUserId, movedLogs);
         userRepository.deleteById(fromUserId);
+    }
+
+    private static void moveLog(WatchLogEntity log, UUID targetUserId, java.util.List<UUID> movedLogs) {
+        log.setUserId(targetUserId);
+        movedLogs.add(log.getId());
     }
 
     private static void applyNewerVersion(WatchLogEntity source, WatchLogEntity target) {
