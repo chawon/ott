@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { completedWindow, isCompletedEnd, matchesCompletedWindow, reportedWindow, seoulDate } from "./admin-analytics.mjs";
+import { isFeedbackWorkerNavigation } from "./feedback.ts";
 
 const webRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -126,6 +127,19 @@ test("server-reported home coverage changes from 13 to 14 days without changing 
   assert.equal(matchesCompletedWindow({ from, to }, "2026-12-30", 14), false);
   assert.equal(matchesCompletedWindow({ from, to: "2026-12-31T00:00:00+09:00" }, "2026-12-31", 14), true);
   assert.equal(reportedWindow(from, "2026-12-30T01:00:00+09:00"), null);
+});
+
+test("only inbox document navigations from the worker receive locale-cookie handling", () => {
+  const headers = { accept: "text/html", "sec-fetch-dest": "empty", "sec-fetch-mode": "navigate" };
+  const request = (route, extra) => new Request(`https://ottline.app${route}`, { headers: { ...headers, ...extra } });
+  for (const route of ["/feedback", "/ko/feedback", "/en/feedback"]) {
+    assert.equal(isFeedbackWorkerNavigation(request(route)), true);
+  }
+  assert.equal(isFeedbackWorkerNavigation(request("/ko/feedback?_rsc=fragment")), false);
+  assert.equal(isFeedbackWorkerNavigation(request("/ko/feedback", { RSC: "1" })), false);
+  assert.equal(isFeedbackWorkerNavigation(request("/ko/feedback", { "Next-Router-Prefetch": "1" })), false);
+  assert.equal(isFeedbackWorkerNavigation(request("/ko/feedback", { "sec-fetch-mode": "cors" })), false);
+  assert.equal(isFeedbackWorkerNavigation(request("/ko/about")), false);
 });
 
 test("legacy admin pages redirect without reading query tokens", () => {

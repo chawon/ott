@@ -1,9 +1,10 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import createMiddleware from "next-intl/middleware";
 
 import { routing } from "./i18n/routing";
 import { AI_APPROVAL_LOCALE_HEADER } from "./lib/ai/approvalLocale";
 import { resolveChatGptLocale } from "./lib/chatgpt/copy";
+import { isFeedbackPage, isFeedbackWorkerNavigation } from "./lib/feedback";
 import { storyTicketLocale } from "./lib/story-ticket/path.mjs";
 import {
   CloudflareAccessConfigurationError,
@@ -82,7 +83,7 @@ export default async function proxy(request: NextRequest) {
     }
   }
 
-  if (/^\/(?:(?:ko|en)\/)?feedback\/?$/.test(pathname) &&
+  if (isFeedbackPage(pathname) &&
       (request.nextUrl.searchParams.has("subject") || request.nextUrl.searchParams.has("body"))) {
     const cleanUrl = request.nextUrl.clone();
     cleanUrl.searchParams.delete("subject");
@@ -123,6 +124,15 @@ export default async function proxy(request: NextRequest) {
       /^\/(ko|en)\/og\/share-card\/?$/.test(pathname))
   ) {
     return NextResponse.next();
+  }
+
+  if (isFeedbackWorkerNavigation(request)) {
+    // The forwarded navigation has an empty destination. Give next-intl the
+    // document destination it uses to set the locale cookie on redirects.
+    const headers = new Headers(request.headers);
+    headers.set("sec-fetch-dest", "document");
+    const navigation = new NextRequest(request, { headers });
+    return protectLocaleCookie(navigation, handleI18n(navigation));
   }
 
   return protectLocaleCookie(request, handleI18n(request));
