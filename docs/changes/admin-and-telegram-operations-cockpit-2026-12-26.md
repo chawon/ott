@@ -270,6 +270,15 @@
 
 ## 출시와 복구
 
+### 12월 26일 관리자 분석과 문의함 1차 운영 반영
+
+[문의·알림 #375](https://github.com/chawon/ott/pull/375), [완료일·출시 분석 #376](https://github.com/chawon/ott/pull/376), [Web #377](https://github.com/chawon/ott/pull/377)을 순서대로 병합했다. 최종 커밋 [`b2f0e894f7b1b78a9202b60792f482d93e482ad3`](https://github.com/chawon/ott/commit/b2f0e894f7b1b78a9202b60792f482d93e482ad3)의 전체 트리가 [격리 검증본](https://github.com/chawon/ott/issues/368#issuecomment-8087751699)과 일치했고 [API CI](https://github.com/chawon/ott/actions/runs/51916540516)와 [Web CI](https://github.com/chawon/ott/actions/runs/51916538939)를 통과했다.
+
+- [API 배포](https://github.com/chawon/ott/actions/runs/51917221638) 후 V39.1 적용을 확인했다. 이전 Web에서 기존 문의 배열과 7일 개요를 조회했다. 종료일 12월 26일 기준 14일(12월 12~25일)·28일(11월 28일~12월 25일)의 플랫폼별 합계와 전체 집계를 대조했다. [문의 목록·출시 7종·달력·AI 검증](https://github.com/chawon/ott/issues/367#issuecomment-8087947014)
+- 같은 커밋으로 [Web을 배포](https://github.com/chawon/ott/actions/runs/51917493403)했다. 두 서비스의 이미지 태그와 `APP_VERSION`이 각각 전체 SHA, 짧은 SHA와 일치했다. Argo CD는 `Synced/Healthy`였고 각 서비스는 준비 1/1, 재시작 0회였다. [한·영 문의함과 관리자 경로 확인](https://github.com/chawon/ott/issues/368#issuecomment-8087997869)
+- 운영에서 기능을 확인할 때는 조회만 했다. Cloudflare Access 로그인으로 이동할 때 원래 경로와 쿼리를 유지했다. 인증 후 문의 복귀와 권한 만료, 종료 경합 시 초안 보존, 답글 재전송은 [격리 환경](https://github.com/chawon/ott/issues/368#issuecomment-8087739058)에서 확인했다. 운영 계정의 로그인 후 복귀와 정식 설치판 실기기 확인은 남아 있다.
+- 신규 텔레그램 문의 버튼과 주간 발송은 꺼 두었다. 관리자 통합 개요, 공개 댓글 숨김·복구, 브리핑은 2차에서 다룬다.
+
 - **단계별 검증 · 배포 · 활성화 분리 절차**:
   1. **선행 작업 상태**: 배포 알림 발송 격리 선행 작업([`PR #372`](https://github.com/chawon/ott/pull/372))은 운영 수신 확인까지 완료되었다. 기획안 보완 검증, 구현 착수, 운영 배포, 실제 알림 활성화, 네이티브 스토어 제출은 각각 별도로 판단한다.
   2. **API 선배포 및 격리 검증 (`#367`)**: 새 알림 버튼 스위치(`TELEGRAM_ADMIN_LINKS_ENABLED=false`)와 주간 스케줄(`WEEKLY_REPORT_SCHEDULE_ENABLED=false`)을 끈 상태로 검증된 `main` 전체 SHA의 API를 먼저 배포한다. 실제 운영 수신처 발송 없이 기존 Web(`/admin/feedback` 배열 목록 포함)과 현행 설치 앱(`Android 2.0.12`, `Apple 2.0.5`, `Windows 2.0.7.0`)의 하위 호환 및 완료일 집계 응답을 확인한다.
