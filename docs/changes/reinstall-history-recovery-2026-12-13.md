@@ -224,6 +224,20 @@
   - **데이터 보존**: 읽기 전용 신규 엔드포인트와 검증된 추가 인덱스만 도입하며 기존 `watch_logs`·`watch_log_history` 행을 변경하지 않는다. 구 설치판은 계속 기존 `sync/pull`과 `/api/logs/{id}/history`를 문제없이 사용한다.
   - **되돌리는 조건과 방법**: API 배포 직후 대용량 계정 조회 지연·오류가 확인되면 Web/클라이언트 백필을 중단하고 API를 검증된 직전 `main` SHA로 재배포한다(구 API와 호환을 확인한 추가 인덱스는 유지한다). 특정 클라이언트에서 백필 오류나 중복 표시가 발생하면 해당 클라이언트의 백그라운드 백필 트리거만 비활성화한 패치로 안전하게 되돌릴 수 있으며 기존 기록·로컬 이력·`outbox`는 보존된다.
 
+### 12월 26일 계정 연결과 재시도 검증
+
+[계정 병합 이력 보존 #358](https://github.com/chawon/ott/issues/358)과 [Web 중복 방지 #360](https://github.com/chawon/ott/issues/360)을 먼저 반영했다. 재설치 후 전체 이력을 가져오는 [#280](https://github.com/chawon/ott/issues/280)은 별도 작업이다. 이번 배포로 과거에 삭제된 이력이 복구되지는 않는다.
+
+[API #361](https://github.com/chawon/ott/pull/361)과 [Web #362](https://github.com/chawon/ott/pull/362)를 병합한 [`3afdfe4f9ded753f05c23c07b91c2bf5ef1ebf47`](https://github.com/chawon/ott/commit/3afdfe4f9ded753f05c23c07b91c2bf5ef1ebf47)에서 [API CI](https://github.com/chawon/ott/actions/runs/51900683988)와 [Web CI](https://github.com/chawon/ott/actions/runs/51900667491)를 통과했다. [API 운영 배포](https://github.com/chawon/ott/actions/runs/51901425043) 후 준비 상태와 버전, 기록·이력·동기화의 인증 처리를 확인하고 같은 커밋으로 [Web을 배포](https://github.com/chawon/ott/actions/runs/51901758447)했다. 운영 계정에 테스트 기록을 쓰지 않았다.
+
+| 검증 환경 | 확인 결과 |
+| --- | --- |
+| 배포 전후 운영 Pod에서 각각 가져온 API 실행 파일과 격리 PostgreSQL 16 | 같은 작품을 양쪽에서 세 번씩 저장했다. 원본 최신·대상 최신·동률 모두 기존 버전에서 이력 3개만 남았고 새 버전에서 기존 이력 6개의 ID·시각·값을 모두 보존했다. 병합 실패 시 두 계정이 그대로 남았다. |
+| 운영 Web에서 제공하는 화면과 격리 API, Chromium 한·영 390px | 오프라인에서 메모를 수정하고 코드로 연결했다. 서버가 편집을 수락한 직후 응답을 끊고 브라우저를 재실행했다. 재전송 후 같은 작품 1건, 별도 도서 1건, 이력 7건과 미전송 0건을 확인했다. 메모 수정 전 평점 4.5와 3을 각각 유지했다. |
+| 공개 사이트와 운영 클러스터 | 한·영 내 공간과 타임라인이 열렸다. 두 이미지 태그와 `APP_VERSION`을 대조하고 Pod 준비 상태 및 Argo CD 동기화를 확인했다. |
+
+서버에 이력 210건이 남은 합성 계정에서 기존 상세 API는 최대 200건을 반환했다. [기존 연결 계약](../product-contracts.md)에 따라 연결 요청 자체가 두 번 성공하면 일반 기기도 두 개 발급된다. 같은 편집의 재전송으로 기록이나 이력이 늘어나지는 않는다.
+
 ## 출시 후 개선 판단
 
 - **확인 구간과 집계 한계**
