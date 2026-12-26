@@ -7,9 +7,12 @@ import com.watchlog.api.dto.AdminCuratedAnalyticsDto;
 import com.watchlog.api.dto.AdminEventRowDto;
 import com.watchlog.api.dto.AdminLaunchAnalyticsDto;
 import com.watchlog.api.dto.AdminMigrationStatusDto;
+import com.watchlog.api.dto.AdminRetentionDto;
 import com.watchlog.api.service.AdminAnalyticsRequestException;
 import com.watchlog.api.service.AnalyticsService;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -65,6 +68,18 @@ public class AdminAnalyticsController {
             @RequestParam(value = "days", defaultValue = "30") int days
     ) {
         return analyticsService.adminCuratedAnalytics(token, days);
+    }
+
+    @GetMapping("/retention")
+    public AdminRetentionDto retention(
+            @RequestHeader(value = "X-Admin-Token", required = false) String token,
+            @RequestParam(required = false) String days,
+            @RequestParam(required = false) String end,
+            @RequestParam(required = false) String scope,
+            HttpServletResponse response
+    ) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return analyticsService.adminRetention(token, days, end, scope);
     }
 
     @GetMapping("/calendar")
