@@ -171,8 +171,12 @@ class BriefingWorkflowDatabaseTest {
         assertThat(week.consecutiveTwoMonthRecorders()).isEqualTo(2);
         assertThat(week.last14Signals()).hasSize(7);
         assertThat(week.last28Signals()).hasSize(7);
-        assertThat(week.last14Signals().getFirst().from()).isEqualTo(kst("2026-11-30"));
-        assertThat(BriefingMessage.weekly(week)).contains("2개월 연속 기록자 2명 (2026-10 · 2026-11 완료월)");
+        var calendar = week.last14Signals().getFirst();
+        assertThat(calendar.days()).isEqualTo(28);
+        assertThat(calendar.from()).isEqualTo(kst("2026-12-22"));
+        assertThat(calendar.availability()).isEqualTo("partial_window");
+        assertThat(BriefingMessage.weekly(week)).contains("2026-11-30 ~ 2026-12-27",
+                "2개월 연속 기록자 2명 (2026-10 · 2026-11 완료월)");
     }
 
     @Test
