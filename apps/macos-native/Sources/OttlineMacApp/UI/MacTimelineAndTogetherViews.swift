@@ -344,6 +344,12 @@ public struct MacTimelineSpreadView: View {
                 )
             }
         }
+        .task(id: BookshelfBuilder.classificationPrefetchKey(locale: locale, titles: repository.logs.map(\.title))) {
+            let books = repository.logs.map(\.title).filter { $0.type == .book }
+            if !books.isEmpty {
+                await repository.ensureBookClassificationsCached(titles: books)
+            }
+        }
         .onChange(of: locale) { _, nextLocale in
             if futureMode {
                 Task { await recCoordinator.loadState(locale: nextLocale) }

@@ -358,7 +358,7 @@ public struct TimelineScreen: View {
                 )
             }
         }
-        .task {
+        .task(id: BookshelfBuilder.classificationPrefetchKey(locale: locale, titles: repository.logs.map(\.title))) {
             let books = repository.logs.map(\.title).filter { $0.type == .book }
             if !books.isEmpty {
                 await repository.ensureBookClassificationsCached(titles: books)

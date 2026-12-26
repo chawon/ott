@@ -788,11 +788,25 @@ public struct MacBookshelfView: View {
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
 
+    @State private var selectedMajor: Int? = nil
+    @State private var loadingClassifications: Bool = false
+    @State private var retrying: Bool = false
+
     public var body: some View {
-        let (sections, unclassified) = BookshelfBuilder.buildShelfGrid(
+        let bookTitles = repository.logs.map(\.title).filter { $0.type == .book }
+        let bookResolveKey = BookshelfBuilder.classificationPrefetchKey(locale: locale, titles: bookTitles)
+        let (gridShelves, unclassified) = BookshelfBuilder.buildShelfGrid(
             logs: repository.logs,
             classificationsByIsbn: repository.bookClassifications
         )
+        let totalBooks = gridShelves.reduce(0) { $0 + $1.books.count } + unclassified.count
+        let visibleShelves: [BookshelfSection] = {
+            if let selectedMajor {
+                return gridShelves.filter { $0.major == selectedMajor }
+            }
+            return gridShelves.filter { !$0.books.isEmpty }
+        }()
+
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
@@ -818,11 +832,69 @@ public struct MacBookshelfView: View {
                     .buttonStyle(.plain)
                 }
 
-                Text(OttlineStrings.tr("내 서가 (KDC)", "My Bookshelf", locale: locale))
-                    .font(OttlineFont.bold(24))
-                    .foregroundStyle(palette.ink)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(OttlineStrings.tr("내 서가 (KDC 000~900)", "My Bookshelf (KDC 000-900)", locale: locale))
+                        .font(OttlineFont.bold(24))
+                        .foregroundStyle(palette.ink)
 
-                if sections.isEmpty && unclassified.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(OttlineStrings.tr(
+                            "한국십진분류법(KDC) 대분류 기준으로 정리한 \(totalBooks)권의 책이에요.",
+                            "\(totalBooks) books organized by Korean Decimal Classification (000–900).",
+                            locale: locale
+                        ))
+                        .font(OttlineFont.regular(13.5))
+                        .foregroundStyle(palette.mutedInk)
+
+                        if loadingClassifications {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                }
+
+                // KDC 000~900 overview filter grid (5 columns on macOS desktop spread)
+                let kdcColumns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+                LazyVGrid(columns: kdcColumns, spacing: 10) {
+                    ForEach(gridShelves) { shelf in
+                        let isSelected = (selectedMajor != nil && selectedMajor == shelf.major)
+                        Button {
+                            selectedMajor = isSelected ? nil : shelf.major
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(shelf.codeLabel)
+                                    .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(isSelected ? palette.onBrandNavy : palette.primaryAccent)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 4)
+                                    .background(isSelected ? palette.brandNavy : palette.paperStrong)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                                Text(locale == "en" ? shelf.titleEn : shelf.titleKo)
+                                    .font(isSelected ? OttlineFont.semiBold(13.5) : OttlineFont.medium(13.5))
+                                    .foregroundStyle(palette.ink)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 4)
+
+                                Text("\(shelf.books.count)")
+                                    .font(OttlineFont.semiBold(13))
+                                    .foregroundStyle(shelf.books.isEmpty ? palette.subtleInk : palette.primaryAccent)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 46)
+                            .background(isSelected ? palette.paperStrong : palette.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(isSelected ? palette.primaryAccent : palette.border, lineWidth: isSelected ? 1.5 : 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if totalBooks == 0 {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(OttlineStrings.tr(
                             "아직 서가에 꽂힌 책이 없어요. 첫 책 기록을 남겨보세요.",
@@ -852,49 +924,173 @@ public struct MacBookshelfView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
                 } else {
-                    ForEach(sections) { sec in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("\(sec.codeLabel) · \(locale == "en" ? sec.titleEn : sec.titleKo) (\(sec.books.count))")
-                                .font(OttlineFont.bold(16))
-                                .foregroundStyle(palette.ink)
-
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                                ForEach(sec.books, id: \.representativeLog.id) { item in
-                                    Button {
-                                        onOpenTitleDetail(item.representativeLog.title.id)
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            PosterImage(
-                                                posterUrl: item.representativeLog.title.posterUrl,
-                                                titleName: item.representativeLog.title.name,
-                                                titleType: .book,
-                                                width: 120,
-                                                height: 174,
-                                                cornerRadius: 4
-                                            )
-                                            Text(item.representativeLog.title.name)
-                                                .font(OttlineFont.semiBold(13.5))
-                                                .foregroundStyle(palette.ink)
-                                                .lineLimit(2)
-                                        }
-                                        .padding(10)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(palette.card)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
+                    if selectedMajor != nil {
+                        Button {
+                            selectedMajor = nil
+                        } label: {
+                            Text(OttlineStrings.tr("모든 책칸 보기", "Show all shelves", locale: locale))
+                                .font(OttlineFont.semiBold(13))
+                                .foregroundStyle(palette.primaryAccent)
                         }
+                        .buttonStyle(.plain)
+                    }
+
+                    ForEach(visibleShelves) { sec in
+                        macShelfSectionCard(
+                            codeLabel: sec.codeLabel,
+                            title: locale == "en" ? sec.titleEn : sec.titleKo,
+                            books: sec.books
+                        )
+                    }
+
+                    if selectedMajor == nil && !unclassified.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(BookshelfBuilder.waitingCopy(locale: locale))
+                                        .font(OttlineFont.semiBold(15.5))
+                                        .foregroundStyle(palette.ink)
+                                    Text(OttlineStrings.tr(
+                                        "분류 정보가 확인되면 해당 KDC 책칸으로 자동 이동해요.",
+                                        "Once classification resolves, these move to their KDC shelf automatically.",
+                                        locale: locale
+                                    ))
+                                    .font(OttlineFont.regular(12.5))
+                                    .foregroundStyle(palette.mutedInk)
+                                }
+                                Spacer()
+                                Button {
+                                    Task { await retryClassifications() }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if retrying {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            OttlineLucideIcon(kind: .rotateCcw, size: 13.5, color: palette.primaryAccent)
+                                        }
+                                        Text(OttlineStrings.tr("분류 다시 확인", "Recheck", locale: locale))
+                                            .font(OttlineFont.semiBold(13))
+                                    }
+                                    .foregroundStyle(palette.primaryAccent)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 36)
+                                    .background(palette.paperStrong)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(retrying)
+                            }
+
+                            macShelfBooksGrid(unclassified)
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
                     }
                 }
+
+                OttlineAppFooter(bottomPadding: 0)
+                    .padding(.top, 8)
             }
-            .frame(maxWidth: 1280)
+            .frame(maxWidth: 1280, alignment: .leading)
             .padding(.horizontal, 32)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
+        .onAppear {
+            if selectedMajor == nil {
+                selectedMajor = initialKdcMajor
+            }
+            repository.trackEvent("bookshelf_open")
+        }
+        .task(id: bookResolveKey) {
+            guard bookTitles.contains(where: { BookshelfBuilder.normalizeBookIsbn13($0) != nil }) else { return }
+            loadingClassifications = true
+            defer { loadingClassifications = false }
+            await repository.ensureBookClassificationsCached(titles: bookTitles)
+        }
+    }
+
+    private func macShelfSectionCard(codeLabel: String, title: String, books: [BookshelfBookItem]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(codeLabel)
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(palette.primaryAccent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(palette.paperStrong)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                Text(title)
+                    .font(OttlineFont.bold(17))
+                    .foregroundStyle(palette.ink)
+
+                Spacer()
+
+                Text("\(books.count)")
+                    .font(OttlineFont.medium(13))
+                    .foregroundStyle(palette.mutedInk)
+            }
+
+            if books.isEmpty {
+                Text(OttlineStrings.tr("이 책칸에는 아직 책이 없어요.", "No books in this shelf yet.", locale: locale))
+                    .font(OttlineFont.regular(13.5))
+                    .foregroundStyle(palette.subtleInk)
+                    .padding(.vertical, 8)
+            } else {
+                macShelfBooksGrid(books)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+    }
+
+    private func macShelfBooksGrid(_ books: [BookshelfBookItem]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
+            ForEach(books) { item in
+                Button {
+                    onOpenTitleDetail(item.representativeLog.title.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        PosterImage(
+                            posterUrl: item.representativeLog.title.posterUrl,
+                            titleName: item.representativeLog.title.name,
+                            titleType: .book,
+                            width: 112,
+                            height: 162,
+                            cornerRadius: 6
+                        )
+                        Text(item.representativeLog.title.name)
+                            .font(OttlineFont.semiBold(13.5))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(palette.paperStrong.opacity(0.45))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func retryClassifications() async {
+        guard !retrying else { return }
+        retrying = true
+        defer { retrying = false }
+        let books = repository.logs.map(\.title).filter { $0.type == .book }
+        await repository.ensureBookClassificationsCached(titles: books, forceRetryNotFound: true)
     }
 }
 
