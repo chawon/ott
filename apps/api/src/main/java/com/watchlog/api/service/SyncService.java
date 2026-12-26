@@ -330,6 +330,12 @@ public class SyncService {
             }
 
             if (payload != null) {
+                // A retained tombstone can coexist with an active record for the same title after pairing.
+                if (existing.getDeletedAt() != null && watchLogRepository
+                        .findByTitle_IdAndUserIdAndDeletedAtIsNull(existing.getTitle().getId(), reqUserId).isPresent()) {
+                    rejected.add(new SyncReject(change.id(), "stale"));
+                    return;
+                }
                 existing.setUpdatedAt(change.updatedAt());
                 existing.setDeletedAt(null);
                 if (payload.status() != null) existing.setStatus(payload.status());
