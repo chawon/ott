@@ -1,5 +1,7 @@
 # 플랫폼별 소스와 출시 현황
 
+12월 26일 [공통 API](https://github.com/chawon/ott/actions/runs/51941713495)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/51942095194)에 같은 커밋 [`41bfa41`](https://github.com/chawon/ott/commit/41bfa417d536b7d2dc13dbc257d04b05a520548b)을 배포했다. 관리자는 기능·유입 분석의 ‘기록 정착·잔존’에서 첫날 묶음 등록, 월별 활동과 다음 달 잔존율을 매체별로 확인할 수 있다. [집계 기준과 운영 확인](changes/admin-retention-and-loyalty-analytics-2026-12-26.md#12월-26일-운영-반영)
+
 12월 26일 [공통 API `dc64470`](https://github.com/chawon/ott/actions/runs/51925996745)을 배포했다. 관리자 통계와 일일 보고에서 운영자 활동을 같은 기준으로 제외한다. 기록 이전율은 대상 계정 중 이전을 완료한 고유 계정의 비율로 계산한다. [집계 기준과 운영 확인](changes/admin-and-telegram-operations-cockpit-2026-12-26.md#12월-26일-운영자-활동-제외와-기록-이전율-검증)
 
 12월 26일 [API](https://github.com/chawon/ott/actions/runs/51917221638)와 [Web/PWA](https://github.com/chawon/ott/actions/runs/51917493403)에 같은 커밋 [`b2f0e89`](https://github.com/chawon/ott/commit/b2f0e894f7b1b78a9202b60792f482d93e482ad3)를 배포했다. 관리자는 종료일 직전의 완료된 14일·28일 지표를 확인하고 문의를 바로 열어 답변·종료·재개할 수 있다. 사용자는 한국어·영어 문의함에서 기존 문의에 답글을 남길 수 있다. [검증 결과와 남은 확인](changes/admin-and-telegram-operations-cockpit-2026-12-26.md#12월-26일-관리자-분석과-문의함-1차-운영-반영)

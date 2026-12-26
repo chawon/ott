@@ -45,9 +45,9 @@
   5. **`180일` 이벤트 정리와 무관한 장기 제외 일관성 및 개인정보 비노출**: 장기 기록 제외는 [`PR #380`](https://github.com/chawon/ott/pull/380)의 영구 기준(`EXCLUDED_ACCOUNTS` ∪ `ELIGIBLE_WATCH_LOGS`)만 사용하므로 `analytics_events`가 `180일` 만료로 정리된 뒤에도 과거 완료월 수치가 변하지 않는다. 응답과 로그에는 코드·계정·기기·메모 원문이 일절 포함되지 않는다.
 
 - **담당 및 배정된 실행 카드**:
-  - **기획 담당**: 제품 기획 담당 ([#381](https://github.com/chawon/ott/issues/381), **보통 · 검증**)
-  - **API**: [#383](https://github.com/chawon/ott/issues/383) (**보통 · 대기** — 기획 확정 후 읽기 전용 집계 및 정상·빈 집합·미도래·판정 불가 합성 응답 예시를 `#384`에 선공유)
-  - **Web/PWA**: [#384](https://github.com/chawon/ott/issues/384) (**보통 · 대기** — `#383` 예시 확정 후 `/admin/analytics` 연결 및 부분 실패 격리 검증; 주간 브리핑 반영은 운영 검증 후 별도 판단)
+  - **기획 담당** — [#381 기획 검토 완료](https://github.com/chawon/ott/issues/381#issuecomment-8090910564)
+  - **API** — [#383 집계 배포 및 운영 응답 확인](https://github.com/chawon/ott/issues/383#issuecomment-8092001341)
+  - **Web/PWA** — [#384 관리자 보드 배포 및 접근 확인](https://github.com/chawon/ott/issues/384#issuecomment-8092058195)
 
 ---
 
@@ -176,8 +176,8 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **API ([#383](https://github.com/chawon/ott/issues/383))** | `GET /internal/admin/analytics/retention`(`days`, `end`, `scope`) 읽기 전용 집계 서비스·컨트롤러·DTO 신설 ([`AdminAnalyticsController.java`](../../apps/api/src/main/java/com/watchlog/api/web/AdminAnalyticsController.java), [`AnalyticsObservation.java`](../../apps/api/src/main/java/com/watchlog/api/service/AnalyticsObservation.java) `#380` 기준 재사용; 스키마 변경·쓰기·알림 발송 없음) | `#384`에 정상·빈 집합(`empty`)·미도래(`not_reached`)·판정 불가(`indeterminate`) 합성 응답 예시 선공유. 격리 PostgreSQL 16 테스트: ① `11월` 영화 2명 중 `12월` 1명만 책 추가(`M1` 잔존 `영화 전용 1/2`, `영상+책 empty`) 및 `11월` 영화+책 후 `12월` 책 소프트 삭제(`01/01` 조회 시 보유 `영화 전용 1명` vs `11월` 조합 `영상+책 1/1` 유지), ② 수정 전용 달·동일 값 재전송 미집계, ③ 첫 완료 후 상태 복귀·종료일 이후 변경 차단·전체 무이력 `L3` vs 종료 후 늦은 동기화 `L4`(`updated_at < to`, `recorded_at >= to` → `indeterminateStatusRecords` 분리), ④ 월초·월중 경계 및 `m1EligibleCohortMonths` 합산 일치, ⑤ `#380` 제외·빈 분모·실행 계획/처리 비용·기존 분석 회귀·식별자/메모 미노출, `Verify API` 통과 | 실행 카드 [#383](https://github.com/chawon/ott/issues/383) (**보통 · 대기**, `#367` 2차 비차단) |
-| **Web/PWA ([#384](https://github.com/chawon/ott/issues/384))** | `/admin/api/analytics/retention` 프록시(`no-store`) 및 [`apps/web/app/admin/analytics/page.tsx`](../../apps/web/app/admin/analytics/page.tsx) 내 정착·장르별 잔존 보드(`전체 \| 영화 \| 시리즈 \| 책` 전환 + 뷰 D 전체 비교 유지 구역 명시, 분자·분모 병기, `실제 0%` / `대상 없음` / `미도래` / `판정 불가` / `조회 오류` 구분, 현재 등록 기기 vs 종료일 이전 승인 구분) | 360px·1280px 키보드·표 가독성·가로 넘침 없음·기간 전환/뒤로 가기·월초/월중 예시, `/retention` 실패 시 기존 분석 정상 열람(부분 실패 격리), `no-store`·검색/SW 캐시 제외·제품 추적 미로드(`admin-boundary.test.mjs`), 격리 API 대조 및 `Verify Web` 통과 | 실행 카드 [#384](https://github.com/chawon/ott/issues/384) (**보통 · 대기**, `#368` 2차 비차단) |
+| **API ([#383](https://github.com/chawon/ott/issues/383))** | `GET /internal/admin/analytics/retention`(`days`, `end`, `scope`) 읽기 전용 집계 서비스·컨트롤러·DTO 신설 ([`AdminAnalyticsController.java`](../../apps/api/src/main/java/com/watchlog/api/web/AdminAnalyticsController.java), [`AnalyticsObservation.java`](../../apps/api/src/main/java/com/watchlog/api/service/AnalyticsObservation.java) `#380` 기준 재사용; 스키마 변경·쓰기·알림 발송 없음) | `#384`에 정상·빈 집합(`empty`)·미도래(`not_reached`)·판정 불가(`indeterminate`) 합성 응답 예시 선공유. 격리 PostgreSQL 16 테스트: ① `11월` 영화 2명 중 `12월` 1명만 책 추가(`M1` 잔존 `영화 전용 1/2`, `영상+책 empty`) 및 `11월` 영화+책 후 `12월` 책 소프트 삭제(`01/01` 조회 시 보유 `영화 전용 1명` vs `11월` 조합 `영상+책 1/1` 유지), ② 수정 전용 달·동일 값 재전송 미집계, ③ 첫 완료 후 상태 복귀·종료일 이후 변경 차단·전체 무이력 `L3` vs 종료 후 늦은 동기화 `L4`(`updated_at < to`, `recorded_at >= to` → `indeterminateStatusRecords` 분리), ④ 월초·월중 경계 및 `m1EligibleCohortMonths` 합산 일치, ⑤ `#380` 제외·빈 분모·실행 계획/처리 비용·기존 분석 회귀·식별자/메모 미노출, `Verify API` 통과 | [#383 운영 반영 완료](https://github.com/chawon/ott/issues/383#issuecomment-8092001341) |
+| **Web/PWA ([#384](https://github.com/chawon/ott/issues/384))** | `/admin/api/analytics/retention` 프록시(`no-store`) 및 [`apps/web/app/admin/analytics/page.tsx`](../../apps/web/app/admin/analytics/page.tsx) 내 정착·장르별 잔존 보드(`전체 \| 영화 \| 시리즈 \| 책` 전환 + 뷰 D 전체 비교 유지 구역 명시, 분자·분모 병기, `실제 0%` / `대상 없음` / `미도래` / `판정 불가` / `조회 오류` 구분, 현재 등록 기기 vs 종료일 이전 승인 구분) | 360px·1280px 키보드·표 가독성·가로 넘침 없음·기간 전환/뒤로 가기·월초/월중 예시, `/retention` 실패 시 기존 분석 정상 열람(부분 실패 격리), `no-store`·검색/SW 캐시 제외·제품 추적 미로드(`admin-boundary.test.mjs`), 격리 API 대조 및 `Verify Web` 통과 | [#384 운영 반영 완료](https://github.com/chawon/ott/issues/384#issuecomment-8092058195) |
 | **Android** | 변경 없음 (기존 동기화 `watch_logs`·`watch_log_history` 자동 반영) | 변경 없음 | 영향 없음 |
 | **iPhone** | 변경 없음 (기존 동기화 데이터 자동 반영) | 변경 없음 | 영향 없음 |
 | **iPad** | 변경 없음 (기존 동기화 데이터 자동 반영) | 변경 없음 | 영향 없음 |
@@ -210,3 +210,11 @@
   4. **현재 기기 등록 스냅샷**: `user_devices`는 이력 테이블이 아닌 현재 등록 상태이며 재연결 시 행이 추가될 수 있으므로 `일반 기기 등록 2건 이상` 및 `현재 AI 연결 등록`은 조회 시점(`generatedAt`) 현재 상태로만 해석하고, 종료일 이전 기준이 필요한 AI 승인은 `chatgpt_oauth_authorization_codes`(`created_at < to`)로 분리 판독한다.
 - **후속 제품 기획 연결**:
   - 첫날 묶음 등록자의 `M1` 잔존율이 유의미하게 높게 확인되면 첫 기록 온보딩 직후 연속 기록 유도 동선을 검토하고, `시리즈`·`책`의 첫 완료 소요 일수 분포는 향후 기간형 달력·리스트 표현 기획의 정량 근거로 연결한다.
+
+## 12월 26일 운영 반영
+
+[기록 정착·잔존](https://ottline.app/admin/analytics?days=7&end=2026-12-26#record-retention)에서 매체별 보유 편수, 첫날 묶음, 수정만 한 달을 포함한 월별 활동, 첫 기록월 이후의 잔존율을 볼 수 있다. 매체를 바꿔도 완주·완독과 취향 조합 비교는 전체 기준을 유지한다.
+
+- **병합과 검증** — [API #386](https://github.com/chawon/ott/pull/386)과 [Web #385](https://github.com/chawon/ott/pull/385)를 병합한 [`41bfa41`](https://github.com/chawon/ott/commit/41bfa417d536b7d2dc13dbc257d04b05a520548b)에서 [Verify API](https://github.com/chawon/ott/actions/runs/51941020876)와 [Verify Web](https://github.com/chawon/ott/actions/runs/51941004524)이 통과했다. [격리 검증](https://github.com/chawon/ott/pull/386#issuecomment-8091781809)에서 기간·매체·종료일 48개 조합, 360px와 1280px의 키보드 이동과 오류 복구, 지연 동기화와 월말 이후 삭제를 대조했다.
+- **운영 확인** — [API 배포](https://github.com/chawon/ott/actions/runs/51941713495) 후 [운영 응답](https://github.com/chawon/ott/issues/383#issuecomment-8092001341)을 확인하고 같은 커밋으로 [Web을 배포](https://github.com/chawon/ott/actions/runs/51942095194)했다. 두 이미지와 앱 버전, Argo CD 동기화와 정상 상태, Pod 준비 상태를 확인했다. Web에서 운영 API의 월초·월중 응답 5건을 다시 읽어 기간과 합계를 대조했다.
+- **접근 확인** — [관리자 페이지와 집계 경로](https://github.com/chawon/ott/issues/384#issuecomment-8092058195)는 외부 비로그인 요청을 Cloudflare Access로 보낸다. 내부 Web은 무인증 요청에 403과 `no-store`를 반환했다. 로그인 이후의 화면 검증은 격리 환경에서 진행했으며 운영 로그인 후 화면은 미확인이다. 주간 브리핑 발송은 변경하지 않았다.
