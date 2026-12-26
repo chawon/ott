@@ -6,7 +6,6 @@ import com.watchlog.api.notify.TelegramDelivery;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -26,9 +25,8 @@ public class DailyReportService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter KST_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm 'KST'");
-    private static final String EXCLUDED_ADMIN_ID = "2777a431-5ccb-4761-9c8a-2b17a34ff566";
 
-    private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
     private final AnalyticsMetricsQuery analyticsMetricsQuery;
     private final CloudflareAnalyticsService cloudflareService;
     private final GoogleAnalyticsService ga4Service;
@@ -39,14 +37,14 @@ public class DailyReportService {
     private String adminToken;
 
     public DailyReportService(
-            JdbcTemplate jdbcTemplate,
+            AnalyticsObservation observation,
             AnalyticsMetricsQuery analyticsMetricsQuery,
             CloudflareAnalyticsService cloudflareService,
             GoogleAnalyticsService ga4Service,
             KubernetesStatusService k8sService,
             TelegramDelivery telegramDelivery
     ) {
-        this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
         this.analyticsMetricsQuery = analyticsMetricsQuery;
         this.cloudflareService = cloudflareService;
         this.ga4Service = ga4Service;
@@ -75,7 +73,7 @@ public class DailyReportService {
                 from.toOffsetDateTime(),
                 to.toOffsetDateTime()
         );
-        long dbLogCreateCount = countCreatedLogs(from, to);
+        long dbLogCreateCount = observation.countCreatedLogs(from.toOffsetDateTime(), to.toOffsetDateTime());
         return new InternalStatsDto(
                 summary.appOpenActors(),
                 summary.reach().titleSearchActors(),
@@ -87,16 +85,6 @@ public class DailyReportService {
                 summary.activity(),
                 summary.reach()
         );
-    }
-
-    private long countCreatedLogs(ZonedDateTime from, ZonedDateTime to) {
-        Long value = jdbcTemplate.queryForObject("""
-                select count(*)
-                from watch_logs
-                where created_at >= ? and created_at < ?
-                  and (user_id is null or user_id::text != ?)
-                """, Long.class, from.toOffsetDateTime(), to.toOffsetDateTime(), EXCLUDED_ADMIN_ID);
-        return value == null ? 0L : value;
     }
 
     public void sendTelegram(DailyReportDto report) {

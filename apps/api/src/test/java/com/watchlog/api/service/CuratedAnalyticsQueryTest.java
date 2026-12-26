@@ -38,7 +38,7 @@ class CuratedAnalyticsQueryTest {
                 .load()
                 .migrate();
         jdbcTemplate = new JdbcTemplate(dataSource);
-        query = new CuratedAnalyticsQuery(jdbcTemplate);
+        query = new CuratedAnalyticsQuery(jdbcTemplate, new AnalyticsObservation(jdbcTemplate, "", ""));
     }
 
     @BeforeEach

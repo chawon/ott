@@ -16,8 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.watchlog.api.service.AnalyticsMetricsQuery.EXCLUDED_ADMIN_ACTOR;
-import static com.watchlog.api.service.AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID;
 import static com.watchlog.api.service.AnalyticsMetricsQuery.RESOLVED_EVENTS_CTE;
 
 final class AdminLaunchAnalyticsQuery {
@@ -33,14 +31,12 @@ final class AdminLaunchAnalyticsQuery {
             "daySelectActors", "eligibleActors", "ineligibleActors", "unknownActors", "recallImpressionActors",
             "recallDetailActors"};
 
-    private static final String OBSERVED = RESOLVED_EVENTS_CTE + AnalyticsObservation.EXCLUSIONS + """
+    private static final String OBSERVED = RESOLVED_EVENTS_CTE + """
             , observed as (
                 select e.*, nullif(btrim(e.session_id), '') as session_key,
             """ + AnalyticsPlatform.CASE + """
                     as resolved_platform
                 from base e
-                where
-            """ + AnalyticsObservation.FILTER + """
             )
             """;
 
@@ -57,16 +53,18 @@ final class AdminLaunchAnalyticsQuery {
             """;
 
     private final JdbcTemplate jdbc;
+    private final AnalyticsObservation observation;
 
-    AdminLaunchAnalyticsQuery(JdbcTemplate jdbc) {
+    AdminLaunchAnalyticsQuery(JdbcTemplate jdbc, AnalyticsObservation observation) {
         this.jdbc = jdbc;
+        this.observation = observation;
     }
 
-    AdminLaunchAnalyticsDto summarize(AdminAnalyticsWindow window, String reviewPairingCode) {
-        var cards = List.of(calendar(new AdminAnalyticsWindow(28, window.end()), reviewPairingCode),
-                ticket(window, reviewPairingCode), home(window, reviewPairingCode),
-                firstBook(window, reviewPairingCode), store(window, reviewPairingCode),
-                ai(window, reviewPairingCode), recap(window, reviewPairingCode));
+    AdminLaunchAnalyticsDto summarize(AdminAnalyticsWindow window) {
+        var cards = List.of(calendar(new AdminAnalyticsWindow(28, window.end())),
+                ticket(window), home(window),
+                firstBook(window), store(window),
+                ai(window), recap(window));
         return new AdminLaunchAnalyticsDto(window.days(), window.end(), window.from(), window.to(), cards);
     }
 
@@ -79,9 +77,9 @@ final class AdminLaunchAnalyticsQuery {
                 .map(platform -> new Breakdown(platform, Map.of("platform", platform), metrics)).toList();
     }
 
-    private Card calendar(AdminAnalyticsWindow window, String review) {
+    private Card calendar(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, CALENDAR_FROM);
-        var row = query(coverage, review, CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
+        var row = query(coverage, CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
         var metrics = new LinkedHashMap<String, Metric>();
         String[] columns = {"entry_actors", "open_actors", "month_actors", "day_actors", "eligible_actors",
                 "ineligible_actors", "unknown_actors", "impression_actors", "detail_actors"};
@@ -91,8 +89,8 @@ final class AdminLaunchAnalyticsQuery {
         return coverage.card("calendar", metrics, Map.of("platform", nativeCalendar()));
     }
 
-    AdminCalendarAnalyticsDto calendarSummary(AdminAnalyticsWindow window, String review) {
-        var row = query(new Coverage(window, window.start()), review, CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
+    AdminCalendarAnalyticsDto calendarSummary(AdminAnalyticsWindow window) {
+        var row = query(new Coverage(window, window.start()), CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
         return new AdminCalendarAnalyticsDto(window.from(), window.to(), number(row, "entry_actors"),
                 number(row, "open_actors"), number(row, "month_actors"), number(row, "day_actors"),
                 number(row, "eligible_actors"), number(row, "ineligible_actors"), number(row, "unknown_actors"),
@@ -117,9 +115,9 @@ final class AdminLaunchAnalyticsQuery {
             )
             """;
 
-    private Card ticket(AdminAnalyticsWindow window, String review) {
+    private Card ticket(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, TICKET_FROM);
-        var row = query(coverage, review, TICKET_EVENTS + """
+        var row = query(coverage, TICKET_EVENTS + """
                 select
                     count(distinct actor_key) filter (where event_name = 'story_ticket_share_sheet_open') as shareSheetActors,
                     count(distinct session_key) filter (where event_name = 'story_ticket_share_sheet_open') as shareSheetSessions,
@@ -138,7 +136,7 @@ final class AdminLaunchAnalyticsQuery {
                         where event_name in ('story_ticket_watch_click', 'log_create')) as reachedSessions
                 from observed where properties->>'viewerRole' = 'sender_self'
                 """);
-        var actions = breakdown(coverage, review, TICKET_EVENTS + """
+        var actions = breakdown(coverage, TICKET_EVENTS + """
                 select properties->>'actionType' as "actionType", count(distinct session_key) as watchSessions
                 from recipient_actions where event_name = 'story_ticket_watch_click'
                     and properties->>'actionType' in ('direct_detail', 'platform_search', 'info_fallback')
@@ -175,26 +173,26 @@ final class AdminLaunchAnalyticsQuery {
             count(*) filter (where event_name = 'home_wishlist_click') as wishlistClickEvents
             """;
 
-    private Card home(AdminAnalyticsWindow window, String review) {
+    private Card home(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, HOME_FROM);
         String[] keys = {"appOpenSessions", "activeClients", "activationImpressions", "firstSaveEvents",
                 "firstSaveActors", "togetherEvents", "wishlistClickEvents"};
-        var metrics = counts(coverage, query(coverage, review,
+        var metrics = counts(coverage, query(coverage,
                 HOME_EVENTS + "select " + HOME_COUNTS + " from home_events"), keys);
         if (coverage.hasDays()) {
             var start = coverage.from();
             var previous = start.minusDays(coverage.daysObserved());
-            metrics.put("firstSaveDbAccounts", coverage.metric(firstSavedAccounts(start, window.to(), review)));
-            metrics.put("previousFirstSaveDbAccounts", coverage.metric(firstSavedAccounts(previous, start, review)));
+            metrics.put("firstSaveDbAccounts", coverage.metric(firstSavedAccounts(start, window.to())));
+            metrics.put("previousFirstSaveDbAccounts", coverage.metric(firstSavedAccounts(previous, start)));
         } else {
             metrics.putAll(counts(coverage, Map.of(), "firstSaveDbAccounts", "previousFirstSaveDbAccounts"));
         }
         metrics.put("togetherRate", noDenominator());
         metrics.put("wishlistClickRate", noDenominator());
-        var platform = breakdown(coverage, review,
+        var platform = breakdown(coverage,
                 HOME_EVENTS + "select resolved_platform as platform, " + HOME_COUNTS
                         + " from home_events group by resolved_platform", List.of("platform"), keys);
-        var together = breakdown(coverage, review, HOME_EVENTS + """
+        var together = breakdown(coverage, HOME_EVENTS + """
                 select properties->>'source' as "source", properties->>'recordState' as "recordState",
                     count(*) as togetherEvents, count(distinct actor_key) as togetherActors
                 from home_events where event_name = 'together_open'
@@ -202,7 +200,7 @@ final class AdminLaunchAnalyticsQuery {
                     and properties->>'recordState' in ('empty', 'has_records')
                 group by 1, 2
                 """, List.of("source", "recordState"), "togetherEvents", "togetherActors");
-        var wishlist = breakdown(coverage, review, HOME_EVENTS + """
+        var wishlist = breakdown(coverage, HOME_EVENTS + """
                 select properties->>'titleType' as "titleType",
                     count(*) as wishlistClickEvents, count(distinct actor_key) as wishlistClickActors
                 from home_events where event_name = 'home_wishlist_click'
@@ -213,19 +211,17 @@ final class AdminLaunchAnalyticsQuery {
         return coverage.card("home", metrics, groups);
     }
 
-    private long firstSavedAccounts(OffsetDateTime from, OffsetDateTime to, String review) {
-        return jdbc.queryForObject("""
+    private long firstSavedAccounts(OffsetDateTime from, OffsetDateTime to) {
+        return jdbc.queryForObject(AnalyticsObservation.EXCLUDED_ACCOUNTS + AnalyticsObservation.ELIGIBLE_WATCH_LOGS + """
                 select count(distinct log.user_id)
-                from watch_logs log
-                join users account on account.id = log.user_id
-                where log.created_at >= ? and log.created_at < ?
-                    and account.id <> cast(? as uuid) and account.pairing_code is distinct from nullif(?, '')
+                from eligible_watch_logs log
+                where log.user_id is not null and log.created_at >= ? and log.created_at < ?
                     and not exists (select 1 from analytics_events event
                         where event.user_id = log.user_id and event.occurred_at >= ? and event.occurred_at < ?
                             and event.event_name = 'first_log_create' and event.properties->>'test' = 'true')
-                    and not exists (select 1 from watch_logs earlier
+                    and not exists (select 1 from eligible_watch_logs earlier
                         where earlier.user_id = log.user_id and earlier.created_at < ?)
-                """, Long.class, from, to, EXCLUDED_ADMIN_ID, review, from, to, from);
+                """, Long.class, observation.parameters(from, to, from, to, from));
     }
 
     private static final String BOOK_EVENTS = """
@@ -255,9 +251,9 @@ final class AdminLaunchAnalyticsQuery {
             )
             """;
 
-    private Card firstBook(AdminAnalyticsWindow window, String review) {
+    private Card firstBook(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, BOOK_FROM);
-        var row = query(coverage, review, BOOK_EVENTS + """
+        var row = query(coverage, BOOK_EVENTS + """
                 select (select count(*) from tabs) as bookTabSessions,
                     count(*) filter (where source = 'activation_recent_book_discussion') as togetherRailSessions,
                     count(*) filter (where source = 'activation_popular_book') as popularRailSessions,
@@ -265,7 +261,7 @@ final class AdminLaunchAnalyticsQuery {
                     (select count(*) from saves) as firstBookSaveSessions
                 from entry_points
                 """);
-        var entryPoints = breakdown(coverage, review, BOOK_EVENTS + """
+        var entryPoints = breakdown(coverage, BOOK_EVENTS + """
                 select entry_points.source as "entryPoint", count(*) as entrySessions,
                     count(saves.session_key) as firstBookSaveSessions
                 from entry_points left join saves using (source, session_key)
@@ -296,13 +292,13 @@ final class AdminLaunchAnalyticsQuery {
             count(distinct (store, session_key)) filter (where action = 'click') as clickSessions
             """;
 
-    private Card store(AdminAnalyticsWindow window, String review) {
+    private Card store(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, STORE_FROM);
         String[] keys = {"impressionSessions", "clickSessions"};
-        var row = query(coverage, review, STORE_EVENTS + "select " + STORE_COUNTS + " from matching_stores");
-        var placement = breakdown(coverage, review, STORE_EVENTS + "select store, placement, " + STORE_COUNTS
+        var row = query(coverage, STORE_EVENTS + "select " + STORE_COUNTS + " from matching_stores");
+        var placement = breakdown(coverage, STORE_EVENTS + "select store, placement, " + STORE_COUNTS
                 + " from matching_stores group by store, placement", List.of("store", "placement"), keys);
-        var devices = breakdown(coverage, review, STORE_EVENTS + """
+        var devices = breakdown(coverage, STORE_EVENTS + """
                 select store, case when device in ('android', 'windows', 'ios', 'ipados', 'iphone', 'ipad', 'macos', 'mac')
                     then device else 'unknown' end as "targetDevice",
                 """ + STORE_COUNTS + " from matching_stores group by 1, 2", List.of("store", "targetDevice"), keys);
@@ -310,21 +306,21 @@ final class AdminLaunchAnalyticsQuery {
                 Map.of("storePlacement", placement, "storeTargetDevice", devices));
     }
 
-    private Card ai(AdminAnalyticsWindow window, String review) {
+    private Card ai(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, AI_RETURN_FROM);
         var prompt = new Coverage(window, AI_RETURN_FROM);
-        var returns = query(coverage, review, """
+        var returns = query(coverage, """
                 select count(distinct session_key) as returnSessions from observed
                 where event_name = 'app_open' and properties->>'utmSource' = 'mcp_widget'
                     and properties->>'utmMedium' = 'ai_connector' and properties->>'utmCampaign' = 'ai_first_record'
                 """);
-        var copies = query(prompt, review, """
+        var copies = query(prompt, """
                 select count(*) as promptCopies from observed where event_name = 'ai_prompt_copy'
                 """);
         var metrics = counts(coverage, returns, "returnSessions");
         metrics.put("promptCopies", prompt.metric(number(copies, "promptCopies")));
         metrics.put("promptCopyRate", noDenominator());
-        metrics.put("oauthAccounts", coverage.metric(firstOAuthApprovals(coverage, review)));
+        metrics.put("oauthAccounts", coverage.metric(firstOAuthApprovals(coverage)));
         for (String key : List.of("oauthExistingRecordAccounts", "oauthNewEmptyAccounts",
                 "matureNewEmptyAccounts", "newEmptyFirstSaveWithin7DaysAccounts", "newEmptyFirstSaveWithin7DaysRate")) {
             metrics.put(key, unavailable("oauth_approval_cohort_not_collected"));
@@ -333,7 +329,7 @@ final class AdminLaunchAnalyticsQuery {
         metrics.put("mcpReturnAfter7DaysAccounts", unavailable("mcp_read_activity_not_collected"));
         metrics.put("wishlistSavedAccounts", unavailable("ai_wishlist_write_not_enabled"));
         metrics.put("wishlistReturnSessions", unavailable("ai_wishlist_write_not_enabled"));
-        var copyDetails = breakdown(prompt, review, """
+        var copyDetails = breakdown(prompt, """
                 select properties->>'success' as success, properties->>'includeContext' as "includeContext",
                     count(*) as promptCopies from observed where event_name = 'ai_prompt_copy'
                     and properties->>'success' in ('true', 'false') and properties->>'includeContext' in ('true', 'false')
@@ -342,27 +338,27 @@ final class AdminLaunchAnalyticsQuery {
         return coverage.card("ai", metrics, Map.of("promptContext", copyDetails));
     }
 
-    private long firstOAuthApprovals(Coverage coverage, String review) {
+    private long firstOAuthApprovals(Coverage coverage) {
         if (!coverage.hasDays()) return 0;
         // Persisted code issuance follows an approval. Device revocation removes refresh grants but keeps this row.
-        return jdbc.queryForObject("""
+        return jdbc.queryForObject(AnalyticsObservation.EXCLUDED_ACCOUNTS + """
                 select count(*) from (
                     select approval.user_id
                     from chatgpt_oauth_authorization_codes approval join users account on account.id = approval.user_id
                     where approval.created_at < ?
-                        and account.id <> cast(? as uuid) and account.pairing_code is distinct from nullif(?, '')
+                        and not exists (select 1 from excluded_accounts excluded where excluded.id = account.id)
                         and not exists (select 1 from analytics_events event
                             where event.user_id = account.id and event.occurred_at < ?
                               and event.properties->>'test' = 'true')
                     group by approval.user_id
                     having min(approval.created_at) >= ?
                 ) newly_approved
-                """, Long.class, coverage.window().to(), EXCLUDED_ADMIN_ID, review, coverage.window().to(), coverage.from());
+                """, Long.class, observation.parameters(coverage.window().to(), coverage.window().to(), coverage.from()));
     }
 
-    private Card recap(AdminAnalyticsWindow window, String review) {
+    private Card recap(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, RECAP_FROM);
-        var row = query(coverage, review, """
+        var row = query(coverage, """
                 select count(distinct actor_key) filter (where event_name in
                         ('year_end_recap_impression', 'year_end_recap_notice_impression')) as impressionActors,
                     count(distinct actor_key) filter (where event_name = 'year_end_recap_card_generate') as generateActors,
@@ -371,7 +367,7 @@ final class AdminLaunchAnalyticsQuery {
                 from observed where properties->>'recapKey' = '2026-YEAR'
                 """);
         var campaign = new Coverage(window, RECAP_PUBLISHED_AT.toLocalDate());
-        var phases = queryMany(coverage, review, """
+        var phases = queryMany(coverage, """
                 , ranked as (
                     select session_key, occurred_at, properties->>'utmCampaign' as campaign,
                         row_number() over (partition by session_key order by occurred_at, created_at, event_id) as position
@@ -397,25 +393,24 @@ final class AdminLaunchAnalyticsQuery {
                 .map(phase -> breakdownRow(phase, coverage, List.of("publicationPhase"), campaignKeys)).toList()));
     }
 
-    private Map<String, Object> query(Coverage coverage, String review, String sql) {
-        var rows = queryMany(coverage, review, sql);
+    private Map<String, Object> query(Coverage coverage, String sql) {
+        var rows = queryMany(coverage, sql);
         return rows.isEmpty() ? Map.of() : rows.getFirst();
     }
 
-    private List<Map<String, Object>> queryMany(Coverage coverage, String review, String sql, Object... extra) {
+    private List<Map<String, Object>> queryMany(Coverage coverage, String sql, Object... extra) {
         if (!coverage.hasDays()) {
             return List.of();
         }
         var to = coverage.window().to();
-        var parameters = new ArrayList<Object>(List.of(to, coverage.from(), to, EXCLUDED_ADMIN_ACTOR,
-                EXCLUDED_ADMIN_ID, review, to));
+        var parameters = new ArrayList<Object>(List.of(to, coverage.from(), to));
         Collections.addAll(parameters, extra);
-        return jdbc.queryForList(OBSERVED + sql, parameters.toArray());
+        return jdbc.queryForList(OBSERVED + sql, observation.parameters(parameters.toArray()));
     }
 
-    private List<Breakdown> breakdown(Coverage coverage, String review, String sql,
+    private List<Breakdown> breakdown(Coverage coverage, String sql,
                                       List<String> dimensions, String... names) {
-        return queryMany(coverage, review, sql).stream()
+        return queryMany(coverage, sql).stream()
                 .map(row -> breakdownRow(row, coverage, dimensions, names))
                 .sorted(Comparator.comparing(Breakdown::key)).toList();
     }

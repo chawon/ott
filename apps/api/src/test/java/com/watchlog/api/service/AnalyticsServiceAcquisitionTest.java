@@ -1,6 +1,5 @@
 package com.watchlog.api.service;
 
-import com.watchlog.api.repo.UserRepository;
 import com.watchlog.api.repo.WatchLogRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -50,7 +49,7 @@ class AnalyticsServiceAcquisitionTest {
                 metricsQuery,
                 acquisitionQuery,
                 mock(WatchLogRepository.class),
-                mock(UserRepository.class),
+                mock(AnalyticsObservation.class),
                 "admin-secret"
         );
 

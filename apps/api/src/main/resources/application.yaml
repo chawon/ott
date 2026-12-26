@@ -72,6 +72,9 @@ google-analytics:
   property-id: ${GA4_PROPERTY_ID:}
   credentials-json: ${GA4_CREDENTIALS_JSON:}
 
+analytics:
+  excluded-pairing-codes: ${ANALYTICS_EXCLUDED_PAIRING_CODES:}
+
 report:
   schedule: "0 0 0 * * *"
 

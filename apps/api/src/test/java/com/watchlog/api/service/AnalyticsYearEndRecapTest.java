@@ -7,7 +7,6 @@ import com.watchlog.api.domain.TitleEntity;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.SeasonalRecapPosterDto;
-import com.watchlog.api.repo.UserRepository;
 import com.watchlog.api.repo.WatchLogRepository;
 import com.watchlog.api.web.AnalyticsController;
 import org.junit.jupiter.api.Test;
@@ -211,7 +210,7 @@ class AnalyticsYearEndRecapTest {
     private AnalyticsService serviceAt(String now, String visibleFrom) {
         return new AnalyticsService(
                 mock(JdbcTemplate.class), mock(AnalyticsMetricsQuery.class),
-                mock(AcquisitionAnalyticsQuery.class), null, logRepository, mock(UserRepository.class),
+                mock(AcquisitionAnalyticsQuery.class), null, logRepository, mock(AnalyticsObservation.class),
                 "", OffsetDateTime.parse(visibleFrom), Clock.fixed(Instant.parse(now), ZoneOffset.UTC)
         );
     }

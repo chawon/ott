@@ -20,12 +20,10 @@ import java.util.Objects;
 @Component
 public class AnalyticsMetricsQuery {
 
-    static final String EXCLUDED_ADMIN_ID = "2777a431-5ccb-4761-9c8a-2b17a34ff566";
-    static final String EXCLUDED_ADMIN_ACTOR = "u:" + EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    static final String RESOLVED_EVENTS_CTE = """
-            with client_identity as (
+    static final String RESOLVED_EVENTS_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + """
+            , client_identity as (
                 select
                     client_id,
                     case
@@ -53,6 +51,8 @@ public class AnalyticsMetricsQuery {
                 left join client_identity ci on ci.client_id = e.client_id
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
+                  and
+            """ + AnalyticsObservation.EVENT_FILTER + """
                   and e.event_name not like 'curated_%'
             ),
             base as (
@@ -64,7 +64,6 @@ public class AnalyticsMetricsQuery {
                         else null
                     end as app_open_session_key
                 from resolved
-                where actor_key is distinct from ?
             )
             """;
 
@@ -83,24 +82,18 @@ public class AnalyticsMetricsQuery {
                 count(distinct actor_key) filter (where event_name = 'login_success') as login_actors,
                 count(distinct actor_key) filter (where event_name = 'first_log_create') as first_log_create_actors,
                 count(distinct actor_key) filter (where event_name = 'log_create') as log_create_actors
-            from analytic_events
+            from base
             """;
 
     private static final String CALENDAR_SELECT = """
-            , operator_clients as (
-                select distinct client_id from analytics_events
-                where user_id = cast(? as uuid) and client_id is not null and occurred_at < ?
-            ), calendar_events as (
+            , calendar_events as (
                 select e.actor_key, e.event_name, e.occurred_at,
                        e.properties->>'evaluationId' as evaluation_id,
                        e.properties->>'policyVersion' as policy_version,
                        e.properties->>'eligibility' as eligibility,
                        e.properties->>'complete' as complete
                 from base e
-                left join operator_clients operator on operator.client_id = e.client_id
                 where e.actor_key is not null and e.platform in ('web', 'pwa', 'twa')
-                  and (e.user_id is not null or operator.client_id is null)
-                  and e.properties->>'test' is distinct from 'true'
                   and e.event_name in ('calendar_entry_impression', 'calendar_open', 'calendar_month_change',
                                        'calendar_day_select', 'recall_eligibility', 'recall_impression', 'recall_detail_open')
             )
@@ -141,19 +134,17 @@ public class AnalyticsMetricsQuery {
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
 
-    public AnalyticsMetricsQuery(JdbcTemplate jdbcTemplate) {
+    public AnalyticsMetricsQuery(JdbcTemplate jdbcTemplate, AnalyticsObservation observation) {
         this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
     }
 
     public PeriodSummary summarize(OffsetDateTime from, OffsetDateTime to) {
-        return summarize(from, to, null);
-    }
-
-    PeriodSummary summarize(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.queryForObject(
-                aggregatePrefix(review) + ACTIVITY_AND_REACH_SELECT,
+                RESOLVED_EVENTS_CTE + ACTIVITY_AND_REACH_SELECT,
                 (rs, rowNum) -> new PeriodSummary(
                         rs.getLong("events"),
                         rs.getLong("app_open_actors"),
@@ -171,7 +162,7 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                aggregateParameters(from, to, review)
+                observation.parameters(to, from, to)
         );
     }
 
@@ -182,17 +173,13 @@ public class AnalyticsMetricsQuery {
                         row.getLong("entry_actors"), row.getLong("open_actors"), row.getLong("month_actors"),
                         row.getLong("day_actors"), row.getLong("eligible_actors"), row.getLong("ineligible_actors"),
                         row.getLong("unknown_actors"), row.getLong("impression_actors"), row.getLong("detail_actors")),
-                to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, to);
+                observation.parameters(to, from, to));
     }
 
     public List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to) {
-        return summarizeDaily(from, to, null);
-    }
-
-    List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.query(
-                aggregatePrefix(review) + """
+                RESOLVED_EVENTS_CTE + """
                         select
                             (occurred_at at time zone 'Asia/Seoul')::date as day,
                             count(*) as events,
@@ -208,7 +195,7 @@ public class AnalyticsMetricsQuery {
                             count(distinct actor_key) filter (where event_name = 'login_success') as login_actors,
                             count(distinct actor_key) filter (where event_name = 'first_log_create') as first_log_create_actors,
                             count(distinct actor_key) filter (where event_name = 'log_create') as log_create_actors
-                        from analytic_events
+                        from base
                         group by 1
                         order by 1 desc
                         """,
@@ -230,7 +217,7 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                aggregateParameters(from, to, review)
+                observation.parameters(to, from, to)
         );
     }
 
@@ -262,10 +249,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("active_clients"),
                         rs.getLong("qualified_actors")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 
@@ -295,18 +279,14 @@ public class AnalyticsMetricsQuery {
     }
 
     public List<EventBreakdownSummary> summarizeEventBreakdown(OffsetDateTime from, OffsetDateTime to) {
-        return summarizeEventBreakdown(from, to, null);
-    }
-
-    List<EventBreakdownSummary> summarizeEventBreakdown(OffsetDateTime from, OffsetDateTime to, String review) {
         validateRange(from, to);
         return jdbcTemplate.query(
-                aggregatePrefix(review) + """
+                RESOLVED_EVENTS_CTE + """
                         select
                             event_name,
                             count(*) as events,
                             count(distinct actor_key) as actors
-                        from analytic_events
+                        from base
                         group by event_name
                         order by events desc, event_name asc
                         """,
@@ -315,7 +295,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("events"),
                         rs.getLong("actors")
                 ),
-                aggregateParameters(from, to, review)
+                observation.parameters(to, from, to)
         );
     }
 
@@ -327,12 +307,12 @@ public class AnalyticsMetricsQuery {
         return calendarWindows(days, 180, now);
     }
 
-    public List<PlatformSummary> summarizeResolvedPlatforms(OffsetDateTime from, OffsetDateTime to, String review) {
+    public List<PlatformSummary> summarizeResolvedPlatforms(OffsetDateTime from, OffsetDateTime to) {
         validateRange(from, to);
-        return jdbcTemplate.query(aggregatePrefix(review) + """
+        return jdbcTemplate.query(RESOLVED_EVENTS_CTE + """
                 , classified as (
                     select base.*, """ + AnalyticsPlatform.CASE + """
-                        as resolved_platform from analytic_events base
+                        as resolved_platform from base base
                 ), ranked_starts as (
                     select resolved_platform, row_number() over (partition by app_open_session_key
                         """ + AnalyticsPlatform.SESSION_ORDER + """
@@ -360,20 +340,7 @@ public class AnalyticsMetricsQuery {
                 left join sessions on sessions.resolved_platform = codes.platform
                 """, (row, number) -> new PlatformSummary(row.getString("platform"), row.getLong("events"),
                 row.getLong("actors"), row.getLong("raw_starts"), row.getLong("session_count"),
-                row.getLong("active_clients"), row.getLong("qualified")), aggregateParameters(from, to, review));
-    }
-
-    private static String aggregatePrefix(String review) {
-        if (review == null) {
-            return RESOLVED_EVENTS_CTE + ", analytic_events as (select * from base)";
-        }
-        return RESOLVED_EVENTS_CTE + AnalyticsObservation.EXCLUSIONS
-                + ", analytic_events as (select e.* from base e where " + AnalyticsObservation.FILTER + ")";
-    }
-
-    private static Object[] aggregateParameters(OffsetDateTime from, OffsetDateTime to, String review) {
-        return review == null ? new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR}
-                : new Object[]{to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, review, to};
+                row.getLong("active_clients"), row.getLong("qualified")), observation.parameters(to, from, to));
     }
 
     private CalendarWindows calendarWindows(int days, int maximumDays, OffsetDateTime now) {
@@ -431,7 +398,7 @@ public class AnalyticsMetricsQuery {
                 """.formatted(dimensionExpression, platformFilter, androidFilter);
 
         List<Object> args = new java.util.ArrayList<>(List.of(
-                to, from, to, EXCLUDED_ADMIN_ACTOR, propertyKey
+                to, from, to, propertyKey
         ));
         if (platform != null) args.add(platform);
 
@@ -444,7 +411,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("app_open_sessions"),
                         rs.getLong("active_clients")
                 ),
-                args.toArray()
+                observation.parameters(args.toArray())
         );
     }
 

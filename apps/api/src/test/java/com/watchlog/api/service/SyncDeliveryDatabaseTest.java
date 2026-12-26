@@ -833,7 +833,8 @@ class SyncDeliveryDatabaseTest {
                 repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class), logs, history,
                 repositories.getRepository(com.watchlog.api.repo.CommentRepository.class),
                 repositories.getRepository(com.watchlog.api.repo.DiscussionReactionRepository.class),
-                mock(AndroidReminderService.class), mock(RecommendationAccountStore.class), writes);
+                mock(AndroidReminderService.class), mock(RecommendationAccountStore.class), writes,
+                new AnalyticsObservation(jdbc, "", ""));
     }
 
     private SyncPushResponse mixedWriteRace(Row row,Runnable currentWrite) throws Exception {
