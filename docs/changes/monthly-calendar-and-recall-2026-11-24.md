@@ -138,7 +138,7 @@
 
 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)에서 2.0.5 공개를 확인했다. [한국](https://itunes.apple.com/lookup?id=6780318110&country=kr&entity=software)과 [미국](https://itunes.apple.com/lookup?id=6780318110&country=us&entity=software) 버전 정보의 출시 시각은 06:38:03(KST)이다. 정오에 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)은 2.0.4였다. 당시 Mac은 기존 제출을 유지했다.
 
-[Apple팀의 iPad 시뮬레이터 검증](https://github.com/chawon/ott/issues/346#issuecomment-7958270259)에서 같은 날 기록 30건을 열면 두 단 달력의 월 밖 빈칸이 늘어나는 현상을 확인했다. [2.0.6에서 우선 수정](https://github.com/chawon/ott/issues/346#issuecomment-7977230472)한다. [달력 높이 #356](https://github.com/chawon/ott/pull/356#issuecomment-7977228856)과 [회상 카드 노출 #357](https://github.com/chawon/ott/pull/357#issuecomment-7977229573)은 iOS 검사를 통과했다. macOS에서는 두 화면 검사 모두 Metal 오류로 중단돼 재검증이 필요하다.
+[Apple팀의 iPad 시뮬레이터 검증](https://github.com/chawon/ott/issues/346#issuecomment-7958270259)에서 같은 날 기록 30건을 열면 두 단 달력의 월 밖 빈칸이 늘어나는 현상을 확인했다. [2.0.6에서 우선 수정하기로 했다](https://github.com/chawon/ott/issues/346#issuecomment-7977230472). [달력 높이 #356](https://github.com/chawon/ott/pull/356#issuecomment-7977228856)과 [회상 카드 노출 #357](https://github.com/chawon/ott/pull/357#issuecomment-7977229573)은 iOS 검사를 통과했다. 당시 macOS에서는 두 화면 검사 모두 Metal 오류로 중단됐고 [12월 26일 재검증](#12월-26일-apple-보완판-심사-제출)에서 통과했다.
 
 ### 12월 23일 Windows 검증
 
@@ -157,6 +157,14 @@
 [Windows팀이 Windows 11 ARM64 정식판](https://github.com/chawon/ott/issues/347#issuecomment-8018208181)에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트했다. 기기 연결, 기록 ID와 수정 이력, 미전송 상태가 유지됐다. 한·영 화면에서 월 이동·날짜 선택과 상세 복귀를 확인했다. 오프라인 편집 후 앱을 완전히 종료하고 다시 열어도 편집이 남았고, 재연결 뒤 다른 기기에 한 번만 반영됐다.
 
 [본부 인수](https://github.com/chawon/ott/issues/347#issuecomment-8018290733)에서 응답 유실은 [기록 재전송과 타 기기 조회 자동 검사](https://github.com/chawon/ott/blob/cd7b2f087f81df37a6d676309e7a6206e9a881a4/apps/windows-native/tests/Ottline.Tests/FeelingScoreAndCsvContractTests.cs#L626-L667)로 확인했다. 정식판에서 응답을 강제로 끊는 시험은 하지 않았다. x64는 패키지만 검증했다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
+
+### 12월 26일 Apple 보완판 심사 제출
+
+[Apple팀의 제출 보고](https://github.com/chawon/ott/issues/346#issuecomment-8087433150)에 따르면 16시 14분(KST) iOS·iPadOS와 macOS의 **2.0.6 (33)**이 모두 심사 대기(`Waiting for Review`) 상태였다. 양쪽 모두 승인 후 자동 출시하도록 설정했다. 본부가 16시 28분에 확인한 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)의 공개판은 모두 2.0.5였다.
+
+- [병합본 `75a94f7`](https://github.com/chawon/ott/commit/75a94f7fdc41d830120032b24c0f434d240b717d)에 [두 단 달력의 빈칸 높이](https://github.com/chawon/ott/pull/356), [회상 카드 노출 판정](https://github.com/chawon/ott/pull/357), [Mac 서가 분류](https://github.com/chawon/ott/pull/364) 수정을 포함했다. [iOS](https://github.com/chawon/ott/actions/runs/51904933997)와 [macOS](https://github.com/chawon/ott/actions/runs/51904934093) 검사를 통과했다. [버전 PR #374](https://github.com/chawon/ott/pull/374#issuecomment-8087633072)의 `c9099d4`는 두 앱의 버전과 빌드 번호만 바꿨다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인할 때까지 신규 계측은 꺼 둔다.
+- [한·미 등록 문구](https://github.com/chawon/ott/issues/187#issuecomment-8087633438)는 두 플랫폼 모두 제출 화면에서 저장 후 다시 열어 확인했다. 공개 후에는 마케팅팀이 스토어의 이름과 부제를 대조한다.
+- [Apple팀](https://github.com/chawon/ott/issues/346#issuecomment-8087633788)은 Mac 정식판 2.0.5에서 2.0.6으로 업데이트한 뒤 기기 연결, 기록·수정 이력 ID, 미전송 대기열 보존과 [서가의 미분류·재시도](https://github.com/chawon/ott/issues/363)를 확인한다. iPad 실기기와 외장 키보드 확인도 남았다. [Mac 최소 창의 상단 문구 잘림](https://github.com/chawon/ott/issues/373#issuecomment-8087632742)은 다음 정기 업데이트에서 다룬다.
 
 ### 12월 22일 Android 공개와 설치판 검증
 
