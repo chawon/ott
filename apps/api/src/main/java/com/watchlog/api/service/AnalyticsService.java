@@ -31,6 +31,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -492,7 +493,7 @@ public class AnalyticsService {
         }
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminAnalyticsOverviewDto adminOverview(String token, int days, LocalDate end) {
         verifyAdminToken(token);
         var now = OffsetDateTime.now(reportClock.withZone(KST));
@@ -623,7 +624,7 @@ public class AnalyticsService {
         return adminAcquisition(token, days, null);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminAcquisitionAnalyticsDto adminAcquisition(String token, int days, LocalDate end) {
         verifyAdminToken(token);
         var now = OffsetDateTime.now(reportClock.withZone(KST));
@@ -657,7 +658,7 @@ public class AnalyticsService {
         );
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminLaunchAnalyticsDto adminLaunches(String token, int days, LocalDate end) {
         verifyAdminToken(token);
         if (!Set.of(14, 28, 30).contains(days)) {
