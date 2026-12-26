@@ -1,6 +1,6 @@
 # 어드민(`/admin`) 4탭 모바일 퍼스트 전면 개편 및 텔레그램 브리핑·딥링크 통합 관제실 (`#365`)
 
-> 작성일: `2026-12-26` (KST, 본부 1차 검토 [`PR #366#issuecomment-8085433288`](https://github.com/chawon/ott/pull/366#issuecomment-8085433288) 및 실행 카드 `#367`~`#371` 보완 반영) · 기준 `main`: [`39d5f25`](https://github.com/chawon/ott/commit/39d5f25) (운영 API·Web `3afdfe4` 대조) · 담당 역할: **제품 기획 담당** ([기획 이슈 #365](https://github.com/chawon/ott/issues/365))
+> 작성일: `2026-12-26` (KST, 본부 1·2차 검토 [`#issuecomment-8085433288`](https://github.com/chawon/ott/pull/366#issuecomment-8085433288) · [`#issuecomment-8085731646`](https://github.com/chawon/ott/pull/366#issuecomment-8085731646) 및 실행 카드 `#367`~`#371` 보완 반영) · 기준 `main`: [`9dd3e5c`](https://github.com/chawon/ott/commit/9dd3e5c) (운영 API·Web `3afdfe4` 대조) · 담당 역할: **제품 기획 담당** ([기획 이슈 #365](https://github.com/chawon/ott/issues/365))
 >
 > 기준 문서: [데일리 운영 리포트 계획](../plan-daily-report.md) · [실사용 분석 지표 기준](../realistic-analytics-metrics.md) · [공통 API와 데이터 계약](../product-contracts.md) · [큐레이터 API 종료](api-curator-retirement-2026-11-22.md) · [2027년 1월 제품 계획](january-2027-product-plan-2026-12-06.md) · [월간 기록 달력과 회상 카드](monthly-calendar-and-recall-2026-11-24.md) · [이야기 티켓 공유](story-ticket-sharing-2026-12-06.md) · [AI 추천 위시리스트 담기](ai-mcp-wishlist-save-2026-12-20.md) · [전 플랫폼 문구 정합성](ux-copy-and-content-alignment-2026-12-06.md) · [DESIGN.md](../../DESIGN.md)
 
@@ -8,16 +8,16 @@
 
 ## 사용자 문제와 완료 조건
 
-- **현재 동작과 운영 단절 문제 (운영 `3afdfe4` / `main` `39d5f25` 기준)**:
+- **현재 동작과 운영 단절 문제 (운영 `3afdfe4` / `main` `9dd3e5c` 기준)**:
   1. **텔레그램 알림만 확인하고 웹 어드민으로 이어지지 않는 단절**:
      - [`DailyReportService.java`](../../apps/api/src/main/java/com/watchlog/api/service/DailyReportService.java)의 매일 09:00 KST 알림은 전일 하루 수치만 나열해 **직전 7일 일평균 대비 증감 흐름**, **플랫폼별 구분과 AI 활동**, **출시 관찰 기능 시그널**, **미답변 문의 건수**를 알 수 없고, 웹 어드민으로 이동하는 인라인 링크 버튼이 없다. K8s도 정상일 때조차 Pod별 줄글이 길게 붙는다.
      - [`FeedbackTelegramNotifier.java`](../../apps/api/src/main/java/com/watchlog/api/service/FeedbackTelegramNotifier.java)의 새 문의 알림은 영문 enum(`BUG` 등)과 문의 본문 미리보기·`user` 식별자 일부를 평문 메시지로 보내는 반면, 정작 **작성 환경(플랫폼·앱 버전·언어)**과 **인증 후 해당 스레드를 바로 여는 링크(`/admin/feedback?thread=<id>`)**가 없다.
-     - 14일·28일 출시 후 판정 현황을 주간 단위로 점검하는 **주간·출시 판정 브리핑**이 없으며, 동일 브리핑의 자동·수동 발송 중복 방지 기준도 정의되어 있지 않다.
+     - 14일·28일 출시 후 판정 현황을 주간 단위로 점검하는 **주간·출시 판정 브리핑**이 없으며, 동일 브리핑의 자동·수동 발송 중복 방지 및 타임아웃 구분 기준도 정의되어 있지 않다. *(참고: 배포 알림 발송 경로 격리 선행 작업은 [`PR #372`](https://github.com/chawon/ott/pull/372)로 완료되었으며 앱 내 브리핑·문의 알림만 본 변경안에서 다룬다.)*
   2. **웹 어드민 `통계`([`apps/web/app/admin/analytics/page.tsx`](../../apps/web/app/admin/analytics/page.tsx))의 판정 사각지대 및 모수 혼재**:
      - 화면에 **조회 기간 전환 버튼이 아예 없고** 허용 쿼리도 `7·30·90·180일`(`overview` 내부는 최대 90일)뿐이라 1월 제품 계획의 표준 판정 창인 **완료일 기준 `14일`·`28일` 및 종료일(`end=YYYY-MM-DD`) 조회가 불가능**하다.
      - 백엔드([`AdminAnalyticsController.java`](../../apps/api/src/main/java/com/watchlog/api/web/AdminAnalyticsController.java))의 **월간 달력·회상 28일 고정 집계(`/internal/admin/analytics/calendar?end=`)**, **마이그레이션 상태(`/migration-status`)**, **원본 이벤트 필터(`eventName`, `platform`)**가 웹 UI에 연결되어 있지 않다. 또한 네이티브 달력 분리([`#344`](https://github.com/chawon/ott/issues/344) · [`PR #348`](https://github.com/chawon/ott/pull/348))는 아직 운영 반영 전인데, 수집 전 항목과 실제 `0건`을 구분하는 표시 규칙이 없다.
-     - `12/30`~`01/19` 관찰 기준일이 도래하는 12월 신규 기능(홈 `아껴둔 이야기` `#304`·`#305`, `/about` 스토어 클릭 `#175`·`#261`, AI 연결·질문 복사·위시리스트 `#226`·`#326`, 이야기 티켓 수신자 `viewerRole=recipient` 전환 `#250`, 첫 기록 책 표지 레일 `#256`, 연말 결산 `#197`)을 속성별로 판독할 전용 보드가 없다.
-     - 일반 이벤트 호환값(`twa`, `pwa`, `ios_native`)에서 런타임 정보가 있는 최신 버전과 런타임 정보가 없는 구버전이 구분되지 않고, `#169` 반영 전 웹 신규 익명 가입이 포함된 `login_success`가 단서 없이 `기기 연결`로 표시된다.
+     - `12/30`~`01/19` 관찰 기준일이 도래하는 12월 신규 기능(홈 `아껴둔 이야기` `#304`·`#305`, `/about` 스토어 클릭 `#175`·`#261`, AI 연결·질문 복사·위시리스트 `#226`·`#326`, 이야기 티켓 수신자 `viewerRole=recipient` 전환 `#250`, 첫 기록 책 표지 레일 `#256`, 연말 결산 `#197`)을 속성·분모별로 판독할 전용 보드가 없다.
+     - 일반 이벤트 호환값(`twa`, `pwa`, `ios_native`)에서 설치형 Web(`installState=pwa_installed`), 명시적 네이티브 런타임(`windowsRuntime=native`, `androidRuntime=native`), 런타임 단서가 없는 구버전이 구분되지 않고, `#169` 반영 전 웹 신규 익명 가입이 포함된 `login_success`가 단서 없이 `기기 연결`로 표시된다.
   3. **웹 어드민 `문의함`([`AdminFeedbackConsole.tsx`](../../apps/web/components/AdminFeedbackConsole.tsx))의 호환·상태 전이 결손**:
      - 상단에 `종료` 필터 탭이 있으나 백엔드([`AdminFeedbackController.java`](../../apps/api/src/main/java/com/watchlog/api/web/AdminFeedbackController.java), [`FeedbackService.java`](../../apps/api/src/main/java/com/watchlog/api/service/FeedbackService.java), [`FeedbackThreadEntity.java`](../../apps/api/src/main/java/com/watchlog/api/domain/FeedbackThreadEntity.java))에 스레드를 **`CLOSED`(종료)하거나 재개(`OPEN`)하는 API·버튼이 없어** 영구 `0건`이다.
      - 사용자 측([`FeedbackController.java`](../../apps/api/src/main/java/com/watchlog/api/web/FeedbackController.java))에도 기존 스레드에 추가 답글을 남기는 API가 없고, 첫 페이지(`limit=100`) 밖 문의를 `?thread=<id>`로 직접 열거나 미존재 ID 진입 시 다른 문의를 잘못 선택하지 않도록 막는 안전장치가 없다.
@@ -27,24 +27,24 @@
 
 - **인수 단위 분리 (나머지 탭 완성을 기다리지 않고 단계별 검증·반영)**:
   - **1차 인수 단위 (`Slice 1 · 최우선 검증` — 완료일 기준 판정 수치 & 해당 문의 바로 열기·상태 완결)**:
-    1. **완료일(`end=YYYY-MM-DD`) 기준 14·28일 판정 집계 및 출시 보드**: `/admin/analytics` 상단 기간·종료일 컨트롤, 각 카드의 실제 KST 완료 날짜 구간 명시, 달력 28일 고정 구간 및 `#344` 네이티브 미수집(`미측정`) 분리 표시, 플랫폼 호환값 분해(`분류 미확인` 및 `AI 활동` 별도 분리), `미측정(수집 전)` vs `0건` 구분. *(참고: `2026-12-30`은 관찰 기준일이며 출시 강제 기한이 아니다. 새 화면 배포 전이라도 기존 집계 확인 가능 범위와 미측정 항목을 나누어 판정한다.)*
-    2. **문의 바로 열기(`?thread=<id>`)·종료/재개 및 사용자 추가 답글**: 기존 `GET /internal/admin/feedback/threads` 배열 응답 보존 + 필터·커서·건수 전용 신규 경로 분리, Cloudflare Access 인증 후 원래 경로·쿼리 복귀 및 첫 페이지 밖 단건 직접 열기(미존재 `404` 시 다른 문의 자동 선택 금지), 관리자 종료(`CLOSED`)·재개(`OPEN`), 사용자 추가 답글(`409` 경합 시 작성 내용 보존 + 재시도 중복 저장·알림 `0건`), 본문·계정 식별자를 제외한 최소 정보 문의 알림(격리 수신기 검증, Web 경로 준비 전 새 버튼 비활성).
+    1. **완료일(`end=YYYY-MM-DD`) 기준 14·28일 판정 집계 및 출시 보드**: `/admin/analytics` 상단 기간·종료일 컨트롤, 각 카드의 실제 KST 완료 날짜 구간 명시, 달력 28일 고정 구간 및 `#344` 네이티브 미수집(`미측정`) 분리 표시, 실제 송신값 기반 설치형 Web(`pwa_installed`)·네이티브·`분류 미확인` 분해 및 `AI 활동` 별도 분리, `미측정(수집 전)` vs `0건` 구분. *(참고: `2026-12-30`은 관찰 기준일이며 출시 강제 기한이 아니다. 새 화면 배포 전이라도 기존 집계 확인 가능 범위와 미측정 항목을 나누어 판정한다.)*
+    2. **문의 바로 열기(`?thread=<id>`)·종료/재개 및 사용자 추가 답글**: 기존 `GET /internal/admin/feedback/threads` 배열 응답 보존 + 필터·커서·건수 전용 신규 경로 분리, Cloudflare Access 인증 후 원래 경로·쿼리 복귀 및 첫 페이지 밖 단건 직접 열기(미존재 `404` 시 다른 문의 자동 선택 금지), 관리자 답변·답변 후 종료·단순 종료(`CLOSED`)·재개(`OPEN`), 사용자 추가 답글(저장 후 종료된 문의의 동일 요청 재시도 `200` vs 종료 후 신규 답글 `409` 구분, `409` 작성 내용 보존, 재시도 중복 저장·알림 `0건`), 본문·계정 식별자를 제외한 최소 정보 문의 알림(격리 수신기 검증, Web 경로 준비 전 새 버튼 비활성).
   - **2차 인수 단위 (`Slice 2 · 통합 관제 확장` — `개요` 통합 홈 · `함께 관리` 공개 댓글 숨김/복구 · 브리핑 발송 전환)**:
-    1. **`개요`(`/admin`) 통합 홈 및 과거 일자 리포트(`?date=`)**: 오늘·어제·7일·28일 스코어카드 통합, 과거 리포트 내 실시간 항목(`K8s`·`현재 미답변`·`마이그레이션 상태`)의 조회 시각(`generatedAt` KST) 분리 명시, 브리핑 자동·수동 중복 발송 방지.
+    1. **`개요`(`/admin`) 통합 홈 및 과거 일자 리포트(`?date=`)**: 오늘·어제·7일·28일 스코어카드 통합, 과거 리포트 내 실시간 항목(`K8s`·`현재 미답변`·`마이그레이션 상태`)의 조회 시각(`generatedAt` KST) 분리 명시, 브리핑 자동·수동 중복 발송 방지 및 타임아웃(`DELIVERY_UNKNOWN`) 자동 재발송 차단.
     2. **`함께 관리`(`/admin/together`) 공개 댓글 소프트 숨김·복구**: 공개 목록·최소 댓글 수·상세·미리보기·기록 후 연결 조회([`DiscussionConnectionRepository.java`](../../apps/api/src/main/java/com/watchlog/api/repo/DiscussionConnectionRepository.java)) 전 경로 일관 반영 및 개인 기록·이력·동기화·댓글 순번 불변 검증.
-    3. **운영 알림 버튼·주간 브리핑 활성화**: 동일 SHA의 API·Web 배포 및 실제 경로 확인 완료 후 별도 승인으로 활성화한다(기획 검증 · 구현 착수 · 실제 발송/배포 승인은 각각 분리).
+    3. **운영 알림 버튼(`days`+발송 기준 `end` 고정 전달)·주간 브리핑 활성화**: 동일 SHA의 API·Web 배포 및 실제 경로 확인 완료 후 별도 승인으로 활성화한다(기획 검증 · 구현 착수 · 실제 발송/배포 승인은 각각 분리).
 
 - **동작을 확인할 시나리오와 기대 결과**:
-  1. **완료일 기간 경계 및 미수집 구분**: `end=2026-12-30`, `days=14` 조회 시 공통·유입·출시 보드 카드는 `2026-12-16 ~ 2026-12-29 (KST 완료 14일)`로 집계되고, 달력·회상 카드는 `2026-12-02 ~ 2026-12-29 (KST 완료 28일 고정)`으로 각각의 실제 날짜 범위를 카드 헤더에 표시한다. `#344`(`PR #348`) 운영 수신 전 네이티브 달력과 미활성 기능은 `0`이 아닌 `미측정 (수집 전)`으로 표시되며, AI 활동은 기기 사용자 합계에 더해지지 않는다.
+  1. **완료일 기간 경계 · 실제 송신값 단일 분류 · 미수집 구분**: `end=2026-12-30`, `days=14` 조회 시 공통·유입·출시 보드 카드는 `2026-12-16 ~ 2026-12-29 (KST 완료 14일)`로 집계되고, 달력·회상 카드는 `2026-12-02 ~ 2026-12-29 (KST 완료 28일 고정)`으로 실제 날짜 범위를 표시한다. Windows에서 `installState=pwa_installed`(`windowsRuntime` 없음)는 `설치형 Web`, `windowsRuntime=native`는 `Windows 앱`, Android에서 `installState=twa`+`androidRuntime=native`는 `Android 네이티브`로 각각 **단 한 번만** 집계되며, 단서 부족 구버전은 `분류 미확인`, AI 활동은 기기 합계 밖 별도 카드로 분리된다.
   2. **기존 문의 목록 배열 호환 및 첫 페이지 밖 `?thread=` 직결**: 기존 `GET /internal/admin/feedback/threads`는 JSON 배열을 그대로 반환해 구 Web 롤백 시에도 `items.find(...)`가 정상 동작한다. 새 Web에서 `/admin/feedback?thread=<id>`(또는 `/ko/admin/feedback?thread=<id>`)로 진입해 인증을 마치면 첫 페이지 밖 스레드라도 단건 조회로 즉시 열리고, 존재하지 않는 UUID(`404`)일 때는 다른 스레드를 자동 선택하지 않고 미발견 안내만 표시한다.
-  3. **문의 종료·추가 답글 동시 경합 및 재시도 멱등**: 관리자의 `CLOSED` 전환과 사용자의 추가 답글이 경합할 때 행 잠금으로 직렬화되어, 종료 후 도착한 사용자 답글은 **저장 `0건` · 알림 `0회` · `409 feedback_thread_closed`**를 반환하고 클라이언트는 사용자가 입력한 텍스트를 지우지 않고 보존한 채 새 문의 작성을 안내한다. 동일 `clientMessageId` 재시도 시에도 **중복 저장 `0건` · 중복 알림 `0회`**가 보장되며, 타인 스레드 접근은 `404`(저장·알림 `0건`)로 차단된다.
+  3. **문의 소유권·저장 후 종료 재시도 vs 종료 후 신규 답글 구분**: 소유권 불일치(타인 계정)는 키·상태와 무관하게 `404`(저장·알림 `0건`)다. 본인 답글이 저장된 뒤 응답만 유실되고 그사이 관리자가 `CLOSED`로 종료한 경우 같은 `clientMessageId`·같은 본문 재시도는 **`200 OK`(현재 `CLOSED` 상태와 기저장 메시지 반환, 추가 저장·알림 `0건`)**로 복구되고, 종료 후 처음 도착한 답글은 **`409 feedback_thread_closed`(저장·알림 `0건`, 입력 본문 보존)**로, 같은 키에 다른 본문은 **`409 feedback_idempotency_mismatch`(저장·알림 `0건`)**로 구분된다.
   4. **공개 댓글 숨김·복구 전 경로 일관성 및 개인 데이터 불변**: 마지막 공개 댓글 1건을 숨기면 공개 목록(`latest`/`all`, `minComments` 필터 포함)·상세 댓글·미리보기·기록 후 연결 조회(`findConnectionId`)에서 모두 즉시 제외되고, 복구하면 다시 나타난다. 숨김과 복구 전후로 작성자의 `watch_logs`·`watch_log_history`·`sync/pull` 전달 건수는 **변경 `0건`**이며, 기존 댓글의 `author_name` 순번과 이후 신규 댓글 순번(`comment_seq`)도 변하지 않는다.
-  5. **최소 정보 알림·중복 발송 방지·게이트 분리**: 문의 알림에는 본문과 `userId`(앞 8자리 포함)가 포함되지 않으며, API 선배포 구간에는 새 웹 링크 버튼이 비활성(`OFF`) 상태로 유지되고 격리 수신기에서만 검증된다. 동일 기준일 브리핑은 자동·일반 수동 호출이 겹쳐도 중복 발송되지 않는다.
+  5. **최소 정보 알림·발송 기준 `end` 보존·타임아웃 격리**: 문의 알림에는 제목·본문·`userId`가 포함되지 않는다. 브리핑 버튼에는 발송 기준 `end`가 함께 전달되어 `12월 30일` 브리핑을 `31일` 이후에 열어도 동일한 완료 구간이 표시되며, 전송 응답 타임아웃(`DELIVERY_UNKNOWN`)은 자동 재발송하지 않는다.
   6. **관리자 보안·추적 격리 경계**: 4개 탭과 모든 `/admin/api/*` 프록시는 Cloudflare Access 뒤에서 동작하며 브라우저 번들·캐시·공유 링크·일반 분석에 관리자 토큰이나 문의 본문이 남지 않고 제품 추적·PWA 스크립트가 로드되지 않는다(`admin-boundary.test.mjs` 통과).
 
 - **담당 및 배정된 실행 카드**:
   - **기획 담당**: 제품 기획 담당 ([#365](https://github.com/chawon/ott/issues/365), **높음 · 검증**)
-  - **운영 담당**: 비공개 운영 카드(**긴급** — 선행 설정 확인 및 조치 근거는 해당 비공개 카드에서만 관리)
+  - **운영 담당**: 배포 알림 발송 격리 선행 작업 **완료** ([`PR #372`](https://github.com/chawon/ott/pull/372) · [`#365#issuecomment-8085690979`](https://github.com/chawon/ott/issues/365#issuecomment-8085690979), 운영 세부 설정과 조치 근거는 비공개 운영 카드에서만 관리)
   - **API**: [#367](https://github.com/chawon/ott/issues/367) (**높음 · 대기** — 1단계에서 Web에 한·영 요청/응답 예시와 구버전 호환 표 선전달, 검토 가능한 단위로 PR 분리)
   - **Web/PWA**: [#368](https://github.com/chawon/ott/issues/368) (**높음 · 대기** — 선행 `#367` 예시 수신 후 관리자 화면과 사용자 문의함을 나누어 검증)
   - **네이티브 차기 정기 업데이트 후속 (보통 · 대기, 이번 Web 출시 비차단)**: [Android #369](https://github.com/chawon/ott/issues/369) · [Apple 공통 #370](https://github.com/chawon/ott/issues/370) *(Apple `2.0.6` 보완 제출과 분리하여 현행 제출 상태 유지, iPhone·iPad·Mac 각각 확인)* · [Windows #371](https://github.com/chawon/ott/issues/371)
@@ -90,29 +90,44 @@
 | **월간 달력·회상 28일 판정**<br>`GET /internal/admin/analytics/calendar` | **`days` 파라미터 없음 (완료 28일 고정)**, `end?: YYYY-MM-DD` (+ [`#344`](https://github.com/chawon/ott/issues/344)/[`PR #348`](https://github.com/chawon/ott/pull/348) 반영 후 `platform?`) | 상단에서 `14일`이나 `90일`을 선택하더라도 달력·회상 카드는 항상 `end` 직전 **고정 완료 28일 `(end - 28) ~ (end - 1)`**(예: `end=2026-12-30`이면 **`2026-12-02 ~ 2026-12-29 · 완료 28일 고정`**)을 카드 헤더에 명시해 14일 수치와 혼동을 차단 |
 | **원본 이벤트 탐색기**<br>`GET /internal/admin/analytics/events` | `days ∈ {1..90}` (최대 90일 유지), `end?: YYYY-MM-DD`, `eventName?`, `platform?`, `limit<=500` | `180일` 선택 시 탐색기 헤더에 `원본 이벤트 조회는 최근 완료 90일까지 지원합니다`를 명시하고 `[end - 90, end)` 범위로 조회 |
 
-#### 1-2. 플랫폼 호환값 분해(`분류 미확인` 분리) · AI 모수 분리 · `미측정` vs `0건` 구분
+#### 1-2. 실제 송신값 기준 플랫폼 분해(상호 배타 1회 집계) · AI 모수 분리 · `미측정` vs `0건` 구분
 
-1. **기기 플랫폼 세그먼트와 구버전 `분류 미확인` 분리 (`overview.resolvedPlatforms`)**:
-   - 기존 `platforms`(`web`, `pwa`, `twa`, `ios_native`) 배열은 하위 호환용으로 유지하고, 새 UI는 명시적 신호가 확인된 항목만 분해하며 런타임·OS 신호가 누락된 구버전 이벤트는 억지 추정하지 않고 `분류 미확인` 버킷으로 남긴다:
-     - `web`: `platform = 'web'`
-     - `pwa_web` (`설치형 PWA · 웹`): `platform = 'pwa'` 이고 `windowsRuntime`이 없으며 웹 설치/브라우저 신호(`installState in ('standalone', 'browser')` 또는 비-Windows `osFamily`)가 확인된 활동
-     - `windows_native` (`Windows 앱`): `platform = 'pwa'` 이고 `properties->>'windowsRuntime' = 'native'` (또는 달력 `platform = 'windows_native'`)
-     - `pwa_unclassified` (`분류 미확인 · pwa 구버전`): `platform = 'pwa'` 중 위 두 조건의 런타임·OS 신호가 모두 없는 구버전 이벤트
-     - `android_native` (`Android 앱 · 네이티브`): `platform = 'twa'` 이고 `properties->>'androidRuntime' = 'native'` (또는 달력 `platform = 'android_native'`)
-     - `android_twa` (`Android 앱 · 구 TWA`): `platform = 'twa'` 이고 `androidRuntime`이 `'native'`가 아니면서 `installState = 'twa'` 또는 `androidTwaSignal`이 확인된 활동
-     - `twa_unclassified` (`분류 미확인 · twa 구버전`): `platform = 'twa'` 중 런타임·TWA 판별 신호가 모두 없는 구버전 이벤트
-     - `ios_ipados_native` (`iPhone · iPad`): `platform = 'ios_native'` 이고 `lower(osFamily) in ('ios', 'ipados')` (또는 `osFamily` 미상이나 `deviceType in ('mobile', 'tablet')`)
-     - `macos_native` (`macOS 앱`): `platform = 'ios_native'` 이고 `lower(osFamily) = 'macos'` (또는 달력 `platform = 'macos_native'`)
-     - `apple_unclassified` (`분류 미확인 · Apple 구버전`): `platform = 'ios_native'` 중 OS·디바이스 구분 신호가 모두 없는 구버전 이벤트
+1. **기기 플랫폼 세그먼트 상호 배타 분류 규칙 (`overview.resolvedPlatforms`)**:
+   - 기존 `platforms`(`web`, `pwa`, `twa`, `ios_native`) 배열은 하위 호환용으로 유지하고, 새 UI는 실제 클라이언트 송신 코드([Web `analytics.ts`](../../apps/web/lib/analytics.ts#L146-L150), [Windows `OttlineApiClient.cs`](../../apps/windows-native/src/Ottline.Core/Remote/OttlineApiClient.cs#L1816-L1825), [Android `OttlineRepository.kt`](../../apps/android-native/app/src/main/java/app/ottline/data/OttlineRepository.kt#L2510-L2516), [Apple `OttlineRepository.swift`](../../apps/apple-core/Sources/OttlineCore/Data/OttlineRepository.swift#L1923-L1945))에 맞춰 **명시적 네이티브 런타임 신호를 최우선으로 두고 위에서 아래 순서(`CASE WHEN ... END`, 첫 일치 분기 확정)로 평가**한다.
+   - 따라서 **모든 이벤트 행(`event_id`)과 실행 세션(`app_open_session_key`)은 아래 10개 버킷 중 정확히 한 곳에만 1회 집계**된다(버킷 간 중복 `0건`). 단, 한 사용자(`actor_key`)가 기간 내 여러 기기(예: Windows 설치형 Web과 iPhone 앱)를 함께 사용한 경우 플랫폼별 고유 행위자는 실제 사용한 각 플랫폼에 1회씩 잡히며, 전체 고유 행위자 합계는 중복을 제거한 별도 총계(`overview.activity.period.qualifiedActors`)로 표시한다.
+
+| 평가 우선순위 (첫 일치 확정) | 실제 송신값 사례 (`platform` + `properties`) | 확정 단일 분류 버킷 (`1회 집계`) | 비고 (중복·누락 방지 근거) |
+| --- | --- | --- | --- |
+| **1순위** | `platform="web"`, `installState="browser"` (모든 OS) | `web` (**Web 브라우저**) | 일반 모바일·데스크톱 브라우저 |
+| **2순위** | `platform="windows_native"` 또는 (`platform="pwa"` 이고 `windowsRuntime="native"`, `installState="ms_store_native"`) | `windows_native` (**Windows 앱**) | 명시적 `windowsRuntime="native"` 최우선 매칭 |
+| **3순위** | `platform="pwa"` 이고 `windowsRuntime` 없음(`null`/빈 값) 이며 **`installState="pwa_installed"`** (`osFamily="windows"`·`"macos"`·`"android"`·`"ios"` 모두 포함) | `pwa_web` (**설치형 Web · PWA**) | **Windows에 설치한 Web PWA도 `windowsRuntime`이 없고 `pwa_installed`이므로 여기에 정확히 1회 집계** |
+| **4순위** | `platform="pwa"` 중 2·3순위에 해당하지 않는 나머지 (`windowsRuntime`·`pwa_installed` 모두 없음) | `pwa_unclassified` (**분류 미확인 · pwa**) | 단서 부족 구버전/비표준 이벤트 |
+| **5순위** | `platform="android_native"` 또는 (`platform="twa"` 이고 **`androidRuntime="native"`**, `installState="twa"` 동시 포함) | `android_native` (**Android 앱 · 네이티브**) | Android 앱은 `installState="twa"`를 함께 보내므로 5순위에서 `androidRuntime="native"`로 먼저 확정해 구 TWA 중복 차단 |
+| **6순위** | `platform="twa"` 이고 `androidRuntime` 없음(`null`/빈 값) 이며 (`installState="twa"` 또는 `androidTwaSignal` 존재) | `android_twa` (**Android 앱 · 구 TWA**) | 웹에서 감지된 기존 TWA 접근만 분리 |
+| **7순위** | `platform="twa"` 중 5·6순위에 해당하지 않는 나머지 (런타임·TWA 신호 모두 없음) | `twa_unclassified` (**분류 미확인 · twa**) | 단서 부족 구버전 이벤트 |
+| **8순위** | `platform="macos_native"` 또는 (`platform="ios_native"` 이고 `lower(osFamily)="macos"`) | `macos_native` (**macOS 앱**) | Mac 네이티브 분리 (`deviceType="desktop"`) |
+| **9순위** | `platform="ios_native"` 이고 (`lower(osFamily) IN ("ios", "ipados")` 또는 (`osFamily` 미전송이고 `lower(deviceType) IN ("mobile", "tablet")`)) | `ios_ipados_native` (**iPhone · iPad 앱**) | Apple 공통 코드에서 iPad도 `osFamily="ios"`(`deviceType="tablet"`)로 송신함을 반영 |
+| **10순위** | `platform="ios_native"` 중 8·9순위에 해당하지 않는 나머지 (`osFamily`·`deviceType` 모두 없음) | `apple_unclassified` (**분류 미확인 · Apple 구버전**) | 단서 부족 초기 빌드 분리 |
+
 2. **외부 AI 연결·도구 활동(`ChatGPT` · `공용 MCP`)의 기기 모수 완전 분리**:
    - 원격 MCP/OAuth 활동은 클라이언트 `app_open` 세션이나 기기 `activeClients`와 단위가 다른 서버 인가·도구 호출이므로, **`resolvedPlatforms` 기기 표나 `행동 사용자(qualifiedActors)` 전체 합계에 절대 합산하지 않고 별도 독립 카드(`외부 AI 연결·MCP 활동`)로만 표시**한다.
 3. **`미측정(수집 전)` · `부분 수집` · `추정 불가` vs 실제 `0건` 구분**:
    - 모든 출시 보드 항목과 플랫폼별 세부 지표는 값과 함께 `availability: "measured" | "partial_window" | "not_collected" | "not_estimable"` 및 선택 `collectedFrom`(`YYYY-MM-DD`), `reasonCode`를 반환한다.
-   - **표시 규칙**:
-     - `not_collected`: 숫자 `0`을 숨기고 **`미측정 (수집 전)`** 배지 표시 — 예: [`#344`](https://github.com/chawon/ott/issues/344)/[`PR #348`](https://github.com/chawon/ott/pull/348) 운영 반영 및 네이티브 전송 활성화 전의 네이티브 4종 달력·회상 수치, [`#326`](https://github.com/chawon/ott/issues/326) v2 위시리스트 쓰기 활성화 전의 AI 대화창 직접 저장 건수, 일반 `login_success`를 전송하지 않는 플랫폼의 연결 수치.
-     - `not_estimable`: **`추정 불가`** 표시 — 예: [`#169`](https://github.com/chawon/ott/issues/169) 반영 전 `login_success`에서 웹 자동 익명 가입을 제외한 순수 기기 연결 수(현재 값은 `로그인·연결 (웹 신규 익명 포함)`으로만 표시하고 순수 페어링 수는 `#169` 반영 전까지 `추정 불가`로 병기), iOS `app_store_testflight`의 App Store vs TestFlight 분리 수.
-     - `partial_window`: 조회 시작일(`end - days`)이 계측 배포일(`collectedFrom`)보다 앞설 때 수치 옆에 **`부분 수집 ({collectedFrom}부터)`** 경고 배지 병기.
-     - `measured`: 전체 조회 구간에서 수집이 활성화된 상태이며, 이때 실제 이벤트가 없을 때만 **`0건` / `0명`**으로 표시한다.
+   - `not_collected`는 `0` 대신 **`미측정 (수집 전)`**(예: `#344`/`PR #348` 운영 반영 전 네이티브 달력 4종, `#326` 쓰기 활성화 전 대화창 직접 저장), `not_estimable`은 **`추정 불가`**(예: `#169` 반영 전 순수 기기 페어링 수, iOS App Store vs TestFlight 분리), `partial_window`는 **`부분 수집 ({collectedFrom}부터)`**, 전체 구간 수집이 활성화된 `measured` 상태에서 이벤트가 없을 때만 **`0건` / `0명`**으로 표시한다.
+
+#### 1-3. 출시 기능 판정 보드(`/launches` 및 `calendar`) 지표 정의 — 분모 · 성공 행동 · 제외 조건
+
+모든 항목은 선택된 종료일 직전 완료 구간(`[end - days, end) KST`, 달력은 고정 완료 28일)에서 **운영자(`EXCLUDED_ADMIN_ID`) 및 운영자와 연결된 익명 클라이언트, QA·합성 검증(`test:true`), 심사 데모 계정을 공통 제외**한다.
+
+| 출시 기능 / 기준 카드 | 분모 (관찰 모수) | 성공 행동 (분자 · 단계별 분리) | 제외 조건 및 판독 한계 명시 |
+| --- | --- | --- | --- |
+| **① 월간 달력 & 회상 카드**<br>[`#176`](https://github.com/chawon/ott/issues/176) · [`#323`](https://github.com/chawon/ott/issues/323) · [`#344`](https://github.com/chawon/ott/issues/344)<br>*(완료 28일 고정)* | • **달력**: `calendar_entry_impression` 고유 actor<br>• **회상**: 동일 `policyVersion`·`complete=true`로 자격이 확인된 `recall_eligibility`(`eligible`) 고유 actor (`ineligible`·`unknown` 별도 표기) | • **달력**: `calendar_open` → `calendar_month_change` · `calendar_day_select` 고유 actor<br>• **회상**: 같은 적격 `evaluationId`에 연결된 `recall_impression` → `recall_detail_open` 고유 actor | • `#344`(`PR #348`) 운영 수신 확인 전 네이티브 4종은 `미측정 (수집 전)` 표시 |
+| **② 이야기 티켓 공유**<br>[`#250`](https://github.com/chawon/ott/issues/250) · [변경안](story-ticket-sharing-2026-12-06.md) | • **발송 측**: `story_ticket_share_sheet_open` 고유 actor/세션<br>• **수신 측**: **적격 수신 열람 세션**(`story_ticket_open` 중 `viewerRole='recipient'` 고유 `session_id`) | • **발송**: `story_ticket_issue` 및 `story_ticket_share` / `story_ticket_copy`<br>• **수신**: ① 감상처 이동(`story_ticket_watch_click`, `actionType`별), ② 초안 진입(`story_ticket_draft_open`), ③ **명시적 저장(`log_create` 적격 수신 세션)**과 **신규 첫 저장(`first_log_create` 적격 수신 세션)** 분리, ④ `감상처 이동 또는 명시적 저장` 도달 세션(동일 세션 중복 및 저장 재시도 중복 제거) | • **발송자 본인 확인(`viewerRole='sender_self'`)**, 메신저 미리보기 요청, 초안 취소(`저장 0건`) 제외<br>• 다른 브라우저에서 발송자 본인 식별 불가 한계와 메모 포함 여부 미수집 한계 병기 |
+| **③ 첫 기록 전후 홈 & ‘아껴둔 이야기’**<br>[`#303`](https://github.com/chawon/ott/issues/303) · [`#304`](https://github.com/chawon/ott/issues/304) · [`#305`](https://github.com/chawon/ott/issues/305) · [변경안](home-record-state-2026-12-16.md) | • 대상 플랫폼(`Web/PWA` · `Android` 분리)의 ① 기록 0건(`recordState='empty'`) 방문 클라이언트/세션, ② 기록 보유(`recordState='has_records'`) 활성 actor | • ① 신규 첫 저장(`first_log_create` 기기 이벤트와 서버 DB 첫 기록 분리), ② `together_open`(`source=tab\|home_preview\|home_view_all` × `recordState` 교차), ③ `home_wishlist_click`(`titleType`별) 및 후속 감상 상태 전환 | • 미확정 로딩 중 노출 보류 상태 및 미적용 플랫폼(Apple·Windows) 제외<br>• `12/16` 신·구 혼재일 제외(`12/17` 이후 완료일 기준 비교) 및 `#169` 귀속 한계 병기 |
+| **④ 첫 방문 책 탭 표지 레일**<br>[`#253`](https://github.com/chawon/ott/issues/253) · [`#256`](https://github.com/chawon/ott/issues/256) · [변경안](first-log-book-popular-rail-2026-12-06.md) | • 기록 0건 온보딩에서 **`책` 탭을 연 고유 세션**(`activation_content_type_select` `contentType='book'` 또는 책 탭 노출 세션, `Web/PWA`) | • ① 표지 선택 초안 진입(`함께` 책 레일 vs 인기 도서 레일)과 직접 검색 진입(`activation_search_open`) 각각 집계<br>• ② 해당 경로에서 완료된 **도서 명시 첫 저장**(`first_log_create` `titleType='book'`, 세션당 1회) | • 초안 열기 후 취소(`저장 0건`), 같은 세션 내 다른 책 재선택·반복 클릭의 중복 첫 저장 귀속 제외 |
+| **⑤ `/about` 기기별 스토어 안내**<br>[`#175`](https://github.com/chawon/ott/issues/175) · [`#261`](https://github.com/chawon/ott/issues/261) · [`storeAcquisition.ts`](../../apps/web/lib/storeAcquisition.ts) | • 각 스토어의 매칭 일반 브라우저 노출 세션(`{android_play\|ios_appstore\|macos_appstore\|windows_store}_cta_impression`, `placement`별 구분) | • 해당 스토어 이동 클릭 세션(`*_cta_click`, `targetDevice`별 분해) | • 비매칭 OS의 디렉터리 열람·임베디드·기설치 컨텍스트 제외<br>• 스토어 클릭을 실제 설치·네이티브 첫 기록으로 간주하지 않고 분리 판독(`#169`) |
+| **⑥ AI 채팅 복사 · 원격 연결 · 위시리스트**<br>[`#226`](https://github.com/chawon/ott/issues/226) · [`#326`](https://github.com/chawon/ott/issues/326) · [`#338`](https://github.com/chawon/ott/issues/338) | • **복사**: `내 공간` 진입 활성 사용자<br>• **원격 연결**: 신규 OAuth 승인 계정(연결 당시 `>=1편` 보유 집단 vs 신규 `0편` 집단 분리; 7일 내 첫 저장 분모는 7일 관찰이 완료된 신규 `0편` 연결 계정)<br>• **위시리스트(`#326`)**: v2 쓰기 활성화 이후 승인/검색 계정 | • **복사**: `ai_prompt_copy` 실행 수(익명)<br>• **원격**: 실제 MCP 조회 계정 · 7일 이후 재조회 계정 · 신규 `0편` 계정의 귀환 방문 및 7일 내 직접 저장/동기화 계정<br>• **위시리스트**: 신규 `WISHLIST` 저장 계정 및 `ai_wishlist_saved`/`ai_wishlist_draft` 귀환 세션 | • 심사 데모(`Demo-Main` 등), 기존 `0편` 계정의 단순 재연결 제외<br>• `#326` 운영 쓰기 활성화 전에는 직접 저장 지표를 `미측정 (수집 전)`으로 표시 |
+| **⑦ 2026 연말 결산 카드**<br>[`#194`](https://github.com/chawon/ott/issues/194) · [`#197`](https://github.com/chawon/ott/issues/197) | • **내부 실행**: 결산 노출 actor(`year_end_recap_impression` / `year_end_recap_notice_impression`)<br>• **외부 유입**: 결산 캠페인 UTM 유입 세션 | • **내부**: 카드 생성(`year_end_recap_card_generate`) · 이미지 저장(`_download`) · 공유(`_web_share`) 고유 actor<br>• **외부 유입**: 유입 세션 중 명시 첫 기록 저장 세션(`firstLogSessions` / `year_end_recap_first_record`) | • 공식 외부 캠페인 게시 전후 구간을 분리해 판독 |
 
 ---
 
@@ -139,18 +154,22 @@
 - **DB 추가 컬럼 (`Flyway additive nullable`)**:
   - `feedback_threads`: `closed_at TIMESTAMPTZ NULL`, `client_platform VARCHAR(32) NULL`, `app_version VARCHAR(64) NULL`, `os_family VARCHAR(32) NULL`, `locale VARCHAR(16) NULL`
   - `feedback_messages`: `client_message_id UUID NULL` + 부분 unique 인덱스 `(thread_id, client_message_id) WHERE client_message_id IS NOT NULL` (신규 스레드 생성용 `feedback_threads.client_thread_id UUID NULL` 부분 unique 인덱스 포함)
-- **선택 진단 환경 정보 규칙**:
-  - 클라이언트는 확인 가능한 값(`clientPlatform`, `appVersion`, `osFamily`, `locale`)만 선택 전송하고 미확인 값은 생략(`null`)한다. 구버전 설치 앱처럼 진단 필드를 전혀 보내지 않아도 문의 생성·조회가 100% 성공한다.
-  - 문의 원문·제목·계정/기기 ID는 자체 통계(`analytics_events`)나 URL 쿼리에 절대 기록하지 않는다.
-- **동시 경합 직렬화 (`SELECT ... FOR UPDATE` 비관적 잠금) 및 재시도 결과 표**:
+- **관리자 액션 유지 범위 및 최신 답글 확인 조건**:
+  - 초안의 **`답변 보내기`**(`POST /internal/admin/feedback/threads/{id}/reply`, `closeAfterReply=false` → `ANSWERED`), **`답변 보내고 종료`**(`POST .../reply`, **`closeAfterReply=true` 유지** → 답변 저장과 동시에 `CLOSED`), **`문의 종료`**(`PATCH .../status` → `CLOSED`), **`다시 열기`**(`PATCH .../status` → `OPEN`) 4종을 모두 유지한다.
+  - **`답변 보내고 종료`(`closeAfterReply=true`)**와 **`문의 종료`(`status="CLOSED"`)** 모두 요청에 화면이 마지막으로 확인한 `lastKnownMessageId`(선택, 웹 어드민은 항상 전송)를 함께 보낸다. 잠금 시점에 그 이후 도착한 새 `USER` 메시지가 존재하면 답변·종료를 모두 보류(`409 feedback_new_message_arrived`, 저장·상태 변경 `0건`)하고 관리자가 작성 중이던 답변 초안을 입력창에 보존한 채 최신 스레드를 먼저 갱신해 미확인 사용자 답글이 닫히는 일을 막는다.
+- **사용자 추가 답글 평가 순서 (`소유권 확인 → 멱등 키·본문 대조 → 종료 상태 판정`) 및 결과 표**:
+  - 클라이언트는 확인 가능한 진단 값만 선택 전송하고 미확인 값은 생략(`null`)하며, 문의 원문·식별자는 통계나 URL에 남기지 않는다.
+  - `POST /api/feedback/threads/{id}/messages`는 `feedback_threads` 행 잠금(`SELECT ... FOR UPDATE`) 아래 **반드시 ① 소유권(`thread.userId == X-User-Id`) → ② `(thread_id, client_message_id)` 기존 저장 여부 및 정규화 본문 일치 여부 → ③ 현재 `thread.status == CLOSED` 여부** 순서로 판정한다:
 
-| 시나리오 | 서버 처리 (`feedback_threads` 행 잠금 기준) | DB 저장 증감 | 텔레그램 알림 발송 | 클라이언트 동작 |
-| --- | --- | --- | --- | --- |
-| **본인 추가 답글 정상 등록** (`POST /api/feedback/threads/{id}/messages`, 현재 `OPEN` 또는 `ANSWERED`) | `USER` 메시지 저장 + `status = OPEN`, `closed_at = null`, `updated_at = now()` | 메시지 **`+1건`** | `[추가 문의 도착]` **`1회`** | 최신 스레드 상세 재조회 및 입력창 초기화 |
-| **종료(`CLOSED`) 직후 사용자 추가 답글 도착 (경합 포함)** | 잠금 획득 후 `status == CLOSED` 확인 → 즉시 **`409 Conflict` (`code: "feedback_thread_closed"`)** | **`+0건`** | **`0회`** | **사용자가 입력한 답글 본문을 지우지 않고 그대로 보존**하며 종료 안내 및 `새 문의 남기기`(작성 본문 초안 복사/이관 지원) 노출 |
-| **사용자 추가 답글 직후 관리자가 구 화면에서 `문의 종료` 클릭 (`lastKnownMessageId` 불일치)** | `PATCH /internal/admin/feedback/threads/{id}/status`에 선택 `lastKnownMessageId` 전달 시 그사이 새 `USER` 메시지가 있으면 **`409 Conflict` (`code: "feedback_new_message_arrived"`)** | 상태 변경 **`0건`** (`OPEN` 유지) | `0회` | `"새 추가 문의가 도착해 종료하지 않았습니다. 최신 내용을 먼저 확인해 주세요."` 안내와 함께 최신 스레드 자동 갱신 |
-| **네트워크 타임아웃 후 동일 `clientMessageId` / `clientThreadId` 재시도** (사용자 신규·추가 답글, 관리자 답변) | unique 키 조회로 기존 커밋 메시지 확인 → 멱등 `200 OK` 및 현재 스레드 상세 반환 | **`+0건`** | **`0회`** (중복 알림 없음) | 정상 완료와 동일하게 스레드 상세 표시 |
-| **타인(`thread.userId != X-User-Id`) 스레드 조회 또는 추가 답글 시도** | 존재 여부 비노출 **`404 Not Found`** | **`+0건`** | **`0회`** | 접근 차단 오류 안내 |
+| 시나리오 | 서버 판정 순서 (`feedback_threads` 행 잠금 기준) | HTTP 응답 | DB 저장 증감 | 텔레그램 알림 | 클라이언트 동작 |
+| --- | --- | --- | --- | --- | --- |
+| **1. 타인 계정 접근** (`thread.userId != X-User-Id`, 같은 `clientMessageId`를 보내더라도 동일) | **① 소유권 불일치** 즉시 차단 (키·상태 판정 진입 안 함) | **`404 Not Found`** | **`+0건`** | **`0회`** | 존재·상태 비노출 차단 안내 |
+| **2. 답글 저장 성공 → 응답 유실 → 관리자 종료(`CLOSED`) → 본인 같은 요청 재시도** (동일 `threadId` + 동일 `clientMessageId` + 동일 정규화 본문) | ① 본인 확인 → **② 이미 저장된 동일 본인 메시지·본문 확인** (종료 전 정상 반영된 요청의 응답 복구이므로 현재 `CLOSED` 상태를 되돌리지 않음) | **`200 OK`** *(현재 `status: "CLOSED"` 및 기저장 메시지 포함 상세 반환)* | **`+0건`** | **`0회`** | 재시도 완료 처리 후 현재 종료 상태 상세를 그대로 표시 |
+| **3. 같은 `clientMessageId`(`clientThreadId`)에 다른 본문 재전송** (본인 계정·스레드 상태 무관) | ① 본인 확인 → **② 기존 키의 정규화 본문 불일치 감지** (성공으로 간주하지 않음) | **`409 Conflict`** (`code: "feedback_idempotency_mismatch"`) | **`+0건`** | **`0회`** | 요청 충돌 안내 및 새 메시지 키로 재시도 유도 |
+| **4. 종료(`CLOSED`)된 뒤 처음 도착한 신규 답글** (기저장 `clientMessageId` 없음) | ① 본인 확인 → ② 기저장 키 없음 → **③ `status == CLOSED` 확인** | **`409 Conflict`** (`code: "feedback_thread_closed"`) | **`+0건`** | **`0회`** | **사용자가 입력한 본문을 지우지 않고 그대로 보존**하며 종료 안내 및 `새 문의 남기기` 노출 |
+| **5. 열려 있는(`OPEN` / `ANSWERED`) 스레드에 본인 신규 추가 답글** | ① 본인 확인 → ② 신규 키 → ③ 활성 스레드 확인 → 메시지 저장 + `status = OPEN`, `closed_at = null` | **`200 OK`** | 메시지 **`+1건`** | `[추가 문의 도착]` **`1회`** | 최신 스레드 상세 표시 및 입력창 초기화 |
+| **6. 열려 있는 스레드에서 응답 유실 후 같은 요청 재시도** (종료 전) | ① 본인 확인 → ② 기저장 동일 본인 메시지·본문 확인 | **`200 OK`** | **`+0건`** | **`0회`** | 정상 완료와 동일하게 상세 표시 |
+| **7. 사용자 추가 답글 직후 관리자가 구 화면에서 `문의 종료` 또는 `답변 보내고 종료` 클릭** (`lastKnownMessageId` 이후 새 `USER` 메시지 존재) | 관리자 토큰 확인 → 잠금 후 최신 `USER` 메시지 도착 감지 → 종료·답변 보류 | **`409 Conflict`** (`code: "feedback_new_message_arrived"`) | **`+0건`** (`OPEN` 유지) | **`0회`** | 관리자 작성 답변 초안을 보존한 채 최신 스레드 자동 갱신 및 확인 안내 |
 
 ---
 
@@ -178,26 +197,28 @@
 
 ---
 
-### 4. 알림 최소 정보 · 중복 발송 방지 · 과거 리포트 기준 시각 및 배포 순서 (`API #367` · `Web #368`)
+### 4. 알림 최소 정보 · 발송 기준 `end` 고정 · 중복/타임아웃 분리 및 배포 순서 (`API #367` · `Web #368`)
 
-| 알림 종류 | 발송 시점 / 중복 방지 키 | 포함 항목 (비식별·최소 정보 원칙) | 인라인 버튼 (`TELEGRAM_ADMIN_LINKS_ENABLED=true` 승인 후에만 부착) |
+| 알림 종류 | 발송 시점 / 중복 방지 키 | 포함 항목 (비식별·최소 정보 원칙) | 인라인 버튼 (`TELEGRAM_ADMIN_LINKS_ENABLED=true` 승인 후에만 부착 · **발송 기준 날짜 고정**) |
 | --- | --- | --- | --- |
-| **① 모닝 브리핑** | 매일 `09:00 KST` (`0 0 0 * * *` UTC) · `("DAILY", 전일 YYYY-MM-DD)` | • 전일 완료 KST `[D-1, D)` 핵심 활동(행동 사용자·실행 세션·첫 기록·기록 사용자·DB 신규 기록 수·로그인/연결 `#169` 주의) 및 직전 7일 `[D-8, D-1)` 일평균 대비 증감<br>• 기기 플랫폼(`분류 미확인` 분리) 요약과 독립 분리된 외부 AI(MCP) 활동<br>• 관찰 중 기능 시그널(수집 전 항목은 `미측정`)<br>• 현재 `OPEN` 미답변 문의 수(`24h+` 경고) 및 K8s 상태(정상 시 `✅ 정상 [SHA]` 1줄 압축, 오류 시만 상세) | • `📊 어드민 개요` → `{base}/admin`<br>• `🚀 출시 판정 보드` → `{base}/admin/analytics?days=14`<br>• `📬 문의함` → `{base}/admin/feedback` |
-| **② 주간 · 출시 판정 브리핑** | 매주 월요일 `09:05 KST` (`WEEKLY_REPORT_SCHEDULE_ENABLED=true` 승인 후) · `("WEEKLY", 주간 종료 경계일 YYYY-MM-DD)` | • 직전 완료 7일(월~일) 핵심 활동·플랫폼 비중 및 그 전주 7일 대비 증감, 직전 완료 28일 요약<br>• 현재 활성 관찰 기능들의 완료 `14일` / `28일`(달력 고정 28일 명시, 미수집 항목 `미측정`) 판정 요약 | • `🚀 14·28일 출시 판정 보드` → `{base}/admin/analytics?days=28`<br>• `📊 어드민 개요` → `{base}/admin` |
+| **① 모닝 브리핑** | 매일 `09:00 KST` (`0 0 0 * * *` UTC) · `("DAILY", reportDate = D-1)` *(발송일 `end = D`)* | • 전일 완료 KST `[D-1, D)` 핵심 활동(행동 사용자·실행 세션·첫 기록·기록 사용자·DB 신규 기록 수·로그인/연결 `#169` 주의) 및 직전 7일 `[D-8, D-1)` 일평균 대비 증감<br>• 기기 플랫폼(실제 송신값 10버킷) 요약과 독립 분리된 외부 AI(MCP) 활동<br>• 관찰 중 기능 시그널(수집 전 항목은 `미측정`)<br>• 현재 `OPEN` 미답변 문의 수(`24h+` 경고) 및 K8s 상태(정상 시 `✅ 정상 [SHA]` 1줄 압축, 오류 시만 상세) | • `📊 어드민 개요` → `{base}/admin?date={D-1}`<br>• `🚀 출시 판정 보드` → `{base}/admin/analytics?days=14&end={D}`<br>• `📬 문의함` → `{base}/admin/feedback` |
+| **② 주간 · 출시 판정 브리핑** | 매주 월요일 `09:05 KST` (`WEEKLY_REPORT_SCHEDULE_ENABLED=true` 승인 후) · `("WEEKLY", weekEnd = 월요일 YYYY-MM-DD)` | • 직전 완료 7일(`[weekEnd-7, weekEnd)`) 핵심 활동·플랫폼 비중 및 그 전주 7일 대비 증감, 직전 완료 28일(`[weekEnd-28, weekEnd)`) 요약<br>• 현재 활성 관찰 기능들의 완료 `14일` / `28일`(달력 고정 28일 명시, 미수집 항목 `미측정`) 판정 요약 | • `🚀 14·28일 출시 판정 보드` → `{base}/admin/analytics?days=28&end={weekEnd}`<br>• `📊 어드민 개요` → `{base}/admin?date={weekEnd-1}` |
 | **③ 새 문의 · 추가 문의 알림** | 사용자 `createThread` / `addUserMessage` 커밋 직후 (`clientThreadId`·`clientMessageId` 재시도 시 재발송 없음) | • **문의 제목·본문·사용자 식별자(`userId`) 전면 제외**<br>• 알림 유형(`새 문의 도착` / `추가 문의 도착`) · 한글 카테고리(`[버그]`/`[질문]`/`[제안]`/`[기타]`) · 접수 시각(KST `MM/DD HH:mm`) · 선택 작성 환경(미전송 시 `환경 미상`) · 현재 미답변 누적 건수 | • `📬 인증 후 문의 열기` → `{base}/admin/feedback?thread={threadId}` |
 
 1. **문의 알림 최소 정보 원칙 (문의 원문·계정 식별자 외부 전송 배제)**:
    - 새 문의 및 추가 문의 텔레그램 알림에서는 **문의 제목 원문, 문의 본문(`body`), 사용자 식별자(`userId` 앞 8자리 포함)**를 모두 제외한다. 실제 제목·본문·작성자 맥락은 Cloudflare Access 인증을 거친 웹 어드민 상세(`/admin/feedback?thread={threadId}`)에서만 확인한다.
-2. **새 인라인 버튼 게이트 및 API 선배포 격리 검증**:
-   - 새 웹 경로 인라인 버튼 부착(`TELEGRAM_ADMIN_LINKS_ENABLED`, 기본 `false`)과 주간 브리핑 자동 스케줄(`WEEKLY_REPORT_SCHEDULE_ENABLED`, 기본 `false`)은 코드 배포만으로 자동 켜지지 않게 분리한다.
-   - **API 선배포 구간(새 Web 배포 전)**에는 실제 운영 수신처로 테스트 발송을 수행하지 않으며 `MockRestServiceServer` 및 격리 수신기로만 포맷·실패 분리·버튼 비활성 상태를 검증한다. 동일 `main` SHA로 Web이 배포되어 대상 경로가 실제 인증 환경에서 확인된 뒤 별도 승인으로 링크 버튼을 켠다.
-3. **브리핑 자동·수동 중복 발송 방지**:
-   - `(report_type, report_date)` 기준 발송 기록과 DB 잠금으로 동일 브리핑은 **자동 스케줄(다중 Pod·재기동 포함)과 일반 수동 발송을 통틀어 1회만 발송**한다. 이미 발송된 기준일에 대해 일반 수동 발송 호출 시 `already_sent`(`추가 발송 0회`, 기존 `sentAt` 반환)로 응답하며, 운영자가 확인 모달을 거쳐 명시적 재발송(`force=true`)을 요청한 경우에만 재발송한다.
+2. **브리핑 버튼의 발송 기준 `end` / `date` 고정 전달 및 활성화 게이트**:
+   - 브리핑을 발송 다음 날 이후에 열어보더라도 발송 당시와 동일한 완료일 집계 구간이 재현되도록, 모든 브리핑 인라인 URL에 `days`와 함께 **발송 기준 경계일 `end`(개요는 `date`)를 고정 포함**한다(예: `2026-12-30` 모닝 브리핑을 `12월 31일`에 열어도 `end=2026-12-30`이 전달되어 `12/16~12/29` 완료 14일과 `12/02~12/29` 달력 28일이 그대로 표시됨).
+   - 새 웹 경로 인라인 버튼 부착(`TELEGRAM_ADMIN_LINKS_ENABLED`, 기본 `false`)과 주간 브리핑 자동 스케줄(`WEEKLY_REPORT_SCHEDULE_ENABLED`, 기본 `false`)은 코드 배포만으로 자동 켜지지 않게 분리하며, **API 선배포 구간**에는 실제 운영 수신처 발송 없이 격리 수신기로만 검증한다.
+3. **브리핑 자동·수동 중복 발송 방지 및 타임아웃(`DELIVERY_UNKNOWN`) 분리**:
+   - `(report_type, report_date)` 기준 발송 기록(`PENDING` → `SENT` | `FAILED_BEFORE_SEND` | `DELIVERY_UNKNOWN`)과 DB 잠금으로 동일 브리핑은 **자동 스케줄(다중 Pod·재기동 포함)과 일반 수동 발송을 통틀어 1회만 발송**한다.
+   - 요청 전송 전 확정 실패(`FAILED_BEFORE_SEND`, 예: 설정 미비·연결 즉시 거절)와 달리, **HTTP 요청 전송 후 읽기 타임아웃·연결 끊김 등 실제 Telegram 수신 여부를 확신할 수 없는 불명확 오류는 `DELIVERY_UNKNOWN`으로 기록하고 자동 재시도·자동 재발송을 수행하지 않는다**(이미 전달된 메시지의 중복 발송 방지).
+   - `SENT` 또는 `DELIVERY_UNKNOWN` 상태에서 일반 수동 발송 요청 시 추가 발송 없이 현재 상태(`already_sent` / `delivery_unknown_check_channel`, `추가 발송 0회`)를 반환하며, 운영자가 실제 채널 미수신을 확인한 뒤 명시적 확인(`force=true`)으로 요청한 경우에만 재발송한다.
 4. **과거 일자 리포트(`?date=YYYY-MM-DD`) 내 현재 상태 스냅샷의 기준 시각 분리**:
    - 과거 날짜 리포트를 조회할 때 **해당 일자 확정 집계**(Cloudflare, GA4 잠정치, 내부 활동·도달·DB 신규 기록 수, 해당 일자 직전 7일 일평균 대비)는 선택한 `date`의 KST `[00:00, 다음 날 00:00)` 기준으로 표시한다.
    - 반면 과거 시점 값을 소급 저장하지 않는 **실시간 운영 상태**(K8s Pod·리소스, DB 마이그레이션 상태, 현재 미답변 문의 `OPEN` 건수)는 과거 날짜 당시 값으로 오해되지 않도록 섹션 제목과 배지에 **`조회 시점 현재 상태 ({generatedAt KST} 기준 · {date} 당시 스냅샷 아님)`**을 명시하고, 선택한 `date` 당일 신규 접수 문의 수(`createdOnDateCount`)와 `현재 미답변 건수(generatedAt 기준)`를 구분해 표시한다.
 5. **운영 설정 관리 경계**:
-   - 시크릿 분리, 토큰 교체, 클러스터 환경변수 등 구체적인 운영 설정과 조치 근거는 공개 문서·이슈에 적지 않고 **운영 담당의 비공개 운영 카드에서만 관리**한다.
+   - 배포 알림 발송 격리 선행 작업은 [`PR #372`](https://github.com/chawon/ott/pull/372)로 완료되었으며, 시크릿·클러스터 환경변수 등 구체적인 운영 설정과 조치 근거는 공개 문서·이슈에 적지 않고 **운영 담당의 비공개 운영 카드에서만 관리**한다.
 
 ---
 
@@ -229,9 +250,9 @@
 
 | 대상 | 변경과 소스 경로 | 검증 조건 | 상태와 근거 |
 | --- | --- | --- | --- |
-| **운영 담당 (비공개 운영 카드)** | 운영 알림 설정 선행 확인 및 조치 | 설정 세부 사항과 조치 근거는 비공개 운영 카드에서만 기록·검증(공개 이슈·커밋에 시크릿 미포함) | **긴급** · 비공개 운영 카드 연결 완료 |
-| **API ([#367](https://github.com/chawon/ott/issues/367))** | 1차: `end` 직전 완료 KST `14·28일`(및 `overview`/`acquisition` 180일 정렬), 출시 판정 `/launches`(`14·28·30일`), 달력 고정 28일 및 `#344` 네이티브 `not_collected` 구분, `분류 미확인`·AI 모수 분리, 기존 `/threads` 배열 보존 + `/threads/page` 분리, 본인 추가 답글·선택 진단 정보·관리자 종료/재개(`FOR UPDATE` 경합 `409` · `clientMessageId` 재시도 중복 `0건` · 타인 `404`), 최소 정보 문의 알림(격리 수신기 검증, 버튼 기본 비활성).<br>2차: `?date=` 리포트·현재 스냅샷 시각 분리·중복 발송 방지, `comments.hidden_at` 숨김/복구 및 공개 목록·`minComments`·상세·미리보기·`DiscussionConnectionRepository` 일관 필터 | Web에 한·영 요청/응답 예시 및 구버전 호환 표 선전달, 격리 DB 검증, 구 Web `/threads` 배열 호환, 경합·재시도 저장·알림 `0건`, 댓글 숨김·복구 시 `watch_logs`·이력·동기화·`author_name` 순번 변경 `0건`, `Verify API` 통과 | 실행 카드 [#367](https://github.com/chawon/ott/issues/367) (**높음 · 대기**) |
-| **Web/PWA ([#368](https://github.com/chawon/ott/issues/368))** | 1차: `/admin/analytics` 완료일 `14·28일`+`end`·카드별 실제 기간·달력 고정 28일·`미측정`/`추정 불가` 표시, `/admin/feedback?thread=` 인증 후 경로·쿼리 복귀·첫 페이지 밖 단건 열기·`404` 오선택 방지·종료/재개·검색/페이지 이동, 사용자 [`FeedbackInbox.tsx`](../../apps/web/components/FeedbackInbox.tsx) 한·영 추가 답글 및 `409` 작성 내용 보존.<br>2차: `/admin` 통합 개요 홈(`?date=` 현재 상태 기준 시각 분리), `/admin/together` 숨김·복구, `no-store` 및 `admin-boundary.test.mjs` 4탭 확장 | 360px 모바일·PC·키보드·한/영, 구 화면 롤백 시 배열 목록 호환, 첫 페이지 밖·미존재 문의·권한 만료 처리, 관리자 정보·문의 본문 캐시/분석/공유 비노출, 격리 API 결합 및 `Verify Web` 통과 | 실행 카드 [#368](https://github.com/chawon/ott/issues/368) (**높음 · 대기**) |
+| **운영 담당 (비공개 운영 카드)** | 배포 알림 발송 격리([`PR #372`](https://github.com/chawon/ott/pull/372)) 및 운영 설정 관리 | 운영 설정 세부 사항과 조치 근거는 비공개 운영 카드에서만 관리(공개 이슈·커밋에 시크릿 미포함) | **선행 작업 완료** ([`PR #372`](https://github.com/chawon/ott/pull/372) · [`#365#issuecomment-8085690979`](https://github.com/chawon/ott/issues/365#issuecomment-8085690979)) |
+| **API ([#367](https://github.com/chawon/ott/issues/367))** | 1차: `end` 직전 완료 KST `14·28일`(및 `overview`/`acquisition` 180일 정렬), 출시 판정 `/launches`(`14·28·30일` · 7종 분모/분자/제외 고정), 달력 고정 28일 및 `#344` 네이티브 `not_collected` 구분, 실제 송신값 10버킷(`pwa_installed`·명시 네이티브 우선·`분류 미확인`) 및 AI 모수 분리, 기존 `/threads` 배열 보존 + `/threads/page` 분리, 소유권 우선 확인·저장 후 종료 재시도 `200` vs 종료 후 신규 `409` vs 본문 불일치 `409`·`closeAfterReply` 최신 답글 확인, 최소 정보 문의 알림(격리 수신기 검증, 버튼 기본 비활성).<br>2차: `?date=` 리포트·현재 스냅샷 시각 분리·중복 발송 및 `DELIVERY_UNKNOWN` 타임아웃 자동 재발송 차단·브리핑 버튼 발송 기준 `end` 전달, `comments.hidden_at` 숨김/복구 및 공개 전 경로 일관 필터 | Web에 한·영 요청/응답 예시 및 구버전 호환 표 선전달, 격리 DB 검증, 구 Web `/threads` 배열 호환, 경합·재시도 저장·알림 `0건`, 댓글 숨김·복구 시 `watch_logs`·이력·동기화·`author_name` 순번 변경 `0건`, `Verify API` 통과 | 실행 카드 [#367](https://github.com/chawon/ott/issues/367) (**높음 · 대기**) |
+| **Web/PWA ([#368](https://github.com/chawon/ott/issues/368))** | 1차: `/admin/analytics` 완료일 `14·28일`+`end`·카드별 실제 기간·달력 고정 28일·`미측정`/`추정 불가` 표시, `/admin/feedback?thread=` 인증 후 경로·쿼리 복귀·첫 페이지 밖 단건 열기·`404` 오선택 방지·답변/답변 후 종료/종료/재개·검색/페이지 이동, 사용자 [`FeedbackInbox.tsx`](../../apps/web/components/FeedbackInbox.tsx) 한·영 추가 답글 및 `409` 작성 내용 보존.<br>2차: `/admin` 통합 개요 홈(`?date=` 현재 상태 기준 시각 분리), `/admin/together` 숨김·복구, `no-store` 및 `admin-boundary.test.mjs` 4탭 확장 | 360px 모바일·PC·키보드·한/영, 구 화면 롤백 시 배열 목록 호환, 첫 페이지 밖·미존재 문의·권한 만료 처리, 관리자 정보·문의 본문 캐시/분석/공유 비노출, 격리 API 결합 및 `Verify Web` 통과 | 실행 카드 [#368](https://github.com/chawon/ott/issues/368) (**높음 · 대기**) |
 | **Android ([#369](https://github.com/chawon/ott/issues/369))** | 현행 설치판(`2.0.12`) 문의·종료 상태·진단 정보 누락 호환 선확인 후, 차기 정기 업데이트에서 선택 진단 정보 전송·추가 답글·`409` 본문 보존·재시도 중복 `0건` 반영 | 이번 Web 출시 비차단, 합성 사례 기준 한·영 및 공개 댓글 숨김·개인 기록/동기화 보존 확인 | 실행 카드 [#369](https://github.com/chawon/ott/issues/369) (**보통 · 대기**) |
 | **iPhone ([#370](https://github.com/chawon/ott/issues/370))** | 현행 설치판(`2.0.5`) 호환 선확인 후 차기 정기 업데이트에서 `apple-core` 공유 문의 후속 반영 (*Apple `2.0.6` 보완 제출과 분리하여 현재 제출 상태 유지*) | 이번 Web 출시 비차단, iPhone 실기기 한·영 검증 | 실행 카드 [#370](https://github.com/chawon/ott/issues/370) (**보통 · 대기**) |
 | **iPad ([#370](https://github.com/chawon/ott/issues/370))** | iPhone과 동일(`#370`, `2.0.6` 분리) | iPad 레이아웃 및 한·영 검증 | 실행 카드 [#370](https://github.com/chawon/ott/issues/370) (**보통 · 대기**) |
@@ -246,10 +267,10 @@
 ## 출시와 복구
 
 - **단계별 검증 · 배포 · 활성화 분리 절차**:
-  1. **선행 확인**: 운영 담당 비공개 카드의 선행 점검을 먼저 확인한다. 기획안 보완 검증, 구현 착수, 운영 배포, 실제 알림 활성화, 네이티브 스토어 제출은 각각 별도로 판단한다.
+  1. **선행 작업 상태**: 배포 알림 발송 격리 선행 작업([`PR #372`](https://github.com/chawon/ott/pull/372))은 운영 수신 확인까지 완료되었다. 기획안 보완 검증, 구현 착수, 운영 배포, 실제 알림 활성화, 네이티브 스토어 제출은 각각 별도로 판단한다.
   2. **API 선배포 및 격리 검증 (`#367`)**: 새 알림 버튼 스위치(`TELEGRAM_ADMIN_LINKS_ENABLED=false`)와 주간 스케줄(`WEEKLY_REPORT_SCHEDULE_ENABLED=false`)을 끈 상태로 검증된 `main` 전체 SHA의 API를 먼저 배포한다. 실제 운영 수신처 발송 없이 기존 Web(`/admin/feedback` 배열 목록 포함)과 현행 설치 앱(`Android 2.0.12`, `Apple 2.0.5`, `Windows 2.0.7.0`)의 하위 호환 및 완료일 집계 응답을 확인한다.
   3. **동일 `main` SHA Web 배포 및 경로 검증 (`#368`)**: API 확인 뒤 **동일한 `main` SHA**로 Web을 배포하고 Cloudflare Access 인증 복귀(`/admin/feedback?thread=...`), 14·28일 완료일 판정 보드, `함께` 숨김·복구 전 경로 반영을 확인한다.
-  4. **알림 버튼 · 주간 브리핑 활성화 별도 판단**: Web 대상 경로가 실제 운영에서 준비된 것을 본부가 확인한 뒤에만 새 알림 링크 버튼과 주간 브리핑 활성화를 별도 결정한다.
+  4. **알림 버튼 · 주간 브리핑 활성화 별도 판단**: Web 대상 경로가 실제 운영에서 준비된 것을 본부가 확인한 뒤에만 새 알림 링크 버튼(발송 기준 `end` 고정 포함)과 주간 브리핑 활성화를 별도 결정한다.
 - **되돌리기(롤백) 안전성**:
   - 모든 신규 DB 컬럼은 `NULL` 허용 additive 컬럼이고 기존 `GET /internal/admin/feedback/threads` 배열 응답이 보존되므로, Web 이미지를 이전 SHA로 되돌려도 기존 관리자 문의함과 통계 화면이 즉시 정상 동작한다.
   - 새 알림 버튼은 환경 스위치 `false` 전환만으로 코드 재배포 없이 즉시 기존 텍스트 전용 알림으로 되돌릴 수 있으며, `함께` 숨김 댓글은 `hidden=false` 복구 시 기존 `author_name` 순번과 원문이 그대로 복원된다.
