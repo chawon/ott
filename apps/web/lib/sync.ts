@@ -1,8 +1,9 @@
 import { currentAiFirstRecordScope } from "./ai/firstRecordScope";
 import { ApiError, apiForSync, ensureAuthIds } from "./api";
 import { normalizeBookIsbn13 } from "./bookshelf";
-import { db, type OutboxItem } from "./db";
+import { db, type LocalWatchLog, type OutboxItem } from "./db";
 import { waitForLocalData } from "./localDataDeadline";
+import { compareRecordVersions } from "./recordDate";
 import {
   findTitleByProvider,
   getTitleLocal,
@@ -12,6 +13,7 @@ import {
   isDeviceDisconnectPending,
   LOG_CACHE_CHECKPOINT_KEY,
   listOutbox,
+  mergeLocalLogAliases,
   outboxLogId as logId,
   recordOutboxError,
   remapLogsForTitle,
@@ -20,6 +22,7 @@ import {
   restoreDetachedRecords,
   resumeLocalDeviceDisconnect,
   setLogSyncStatus,
+  transferLocalHistoryOwnership,
   upsertLogLocal,
   upsertTitleLocal,
 } from "./localStore";
@@ -125,7 +128,7 @@ type PullResponse = {
   changes: { logs: PulledLog[]; titles: Title[] };
 };
 type OutboxPayload = {
-  log?: { id: string; op?: string; updatedAt?: string };
+  log?: { id: string; op?: string; updatedAt?: string; payload?: Record<string, unknown> };
   title?: { id: string; payload: Omit<Title, "id"> };
   verifyBook?: boolean;
   updatedAt?: string;
@@ -170,20 +173,8 @@ function sameOperation(current: OutboxItem, sent: OutboxItem) {
   );
 }
 
-// OffsetDateTime can include fractions finer than the browser's milliseconds.
-const zonedTimestamp =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,9}))?(?:Z|[+-]\d{2}:\d{2})$/i;
-
 function newerVersion(candidate?: string, previous?: string) {
-  if (!candidate || !previous) return false;
-  const left = zonedTimestamp.exec(candidate);
-  const right = zonedTimestamp.exec(previous);
-  if (!left || !right) return false;
-  const epoch = Date.parse(candidate);
-  const base = Date.parse(previous);
-  if (epoch !== base) return epoch > base;
-  const submillis = (fraction = "") => fraction.padEnd(9, "0").slice(3);
-  return Number.isFinite(epoch) && submillis(left[1]) > submillis(right[1]);
+  return (compareRecordVersions(candidate, previous) ?? 0) > 0;
 }
 
 function isOffline() {
@@ -306,7 +297,7 @@ async function cacheLog(
   // A targeted conflict read proves this ID only. The account pull can
   // reconcile siblings after it has applied their tombstones.
   if (!row.deletedAt && !verifiedConflict)
-    await removeLogsByTitleExcept(titleId, row.id, pendingIds);
+    await removeLogsByTitleExcept(titleId, row, pendingIds);
   if (verifiedConflict || row.deletedAt || existing?.deletedAt) {
     // Old installations may have bumped updatedAt just for a failed badge.
     // The checked wire operation supplies the version; keep local history intact.
@@ -353,7 +344,58 @@ async function pullChanges(auth: SyncIdentity) {
   return res.changes.logs.length > 0 || res.changes.titles.length > 0;
 }
 
+async function readAcceptedRepresentative(auth: SyncIdentity, sent: OutboxItem) {
+  const change = payload(sent).log;
+  if (sent.type === "delete_log" || change?.op === "delete") return;
+  const local = await db.logs.get(logId(sent));
+  if (!local || local.deletedAt || newerVersion(local.updatedAt, change?.updatedAt)) return;
+  const sibling = await db.logs.where("titleId").equals(local.titleId)
+    .filter((log) => log.id !== local.id && log.cachedFor === auth.userId && !log.deletedAt)
+    .first();
+  if (!sibling) return;
+
+  // A lost acknowledgement can advance the pull cursor past the representative.
+  // An identical replay acknowledges the wire ID without publishing another change.
+  requireAccount(auth);
+  const query = new URLSearchParams({ titleId: local.titleId, limit: "2" });
+  const records = await apiForSync<WatchLog[]>(`/logs?${query}`, auth);
+  const representative = records?.length === 1 ? records[0] : undefined;
+  const version = compareRecordVersions(representative?.updatedAt, change?.updatedAt);
+  if (
+    representative && representative.id !== local.id &&
+    representative.title?.id === local.titleId && !representative.deletedAt &&
+    version !== null && version >= 0
+  ) return representative;
+}
+
+async function rememberAcceptedHistory(auth: SyncIdentity, sent: OutboxItem, local: LocalWatchLog) {
+  const change = payload(sent).log;
+  const fields = change?.payload;
+  const version = change?.updatedAt;
+  if (
+    !fields || !version || fields.titleId !== local.titleId ||
+    fields.rating != null || fields.clearRating === true || change.op === "delete"
+  ) return;
+
+  const editedFields = [
+    "status", "note", "spoiler", "ott", "seasonNumber", "episodeNumber", "seasonYear",
+    "seasonPosterUrl", "origin", "watchedAt", "place", "occasion",
+  ] as const;
+  const drafts = await db.history.where("recordedAt").equals(version).filter((revision) => {
+    const owner = revision.recoveredFor ?? revision.cachedFor ?? local.cachedFor;
+    return revision.logId === local.id && !revision.cachedFromServer &&
+      (owner === auth.userId || owner === local.cachedFor) &&
+      editedFields.every((field) =>
+        !Object.hasOwn(fields, field) || (fields[field] ?? null) === (revision[field] ?? null),
+      );
+  }).toArray();
+  if (drafts.length === 1) {
+    await db.history.update(drafts[0].id, { acknowledgedEdit: { userId: auth.userId, version } });
+  }
+}
+
 async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
+  const representative = await readAcceptedRepresentative(auth, sent);
   await accountTransaction(auth, async () => {
     const current = await db.outbox.get(sent.id);
     if (!current) return;
@@ -362,10 +404,33 @@ async function finishAccepted(auth: SyncIdentity, sent: OutboxItem) {
       return;
     }
     await db.outbox.delete(sent.id);
-    if (
-      !(await db.outbox.filter((row) => logId(row) === logId(sent)).first())
-    ) {
-      await setLogSyncStatus(logId(sent), "synced");
+    const id = logId(sent);
+    const local = await db.logs.get(id);
+    if (!local) return;
+    await rememberAcceptedHistory(auth, sent, local);
+    if (await db.outbox.filter((row) => logId(row) === id).first()) return;
+    if (newerVersion(local.updatedAt, payload(sent).log?.updatedAt)) return;
+    if (local.deletedAt) {
+      await setLogSyncStatus(id, "synced");
+      return;
+    }
+    if (representative?.title.id === local.titleId) {
+      const cached = await db.logs.get(representative.id);
+      if (cached?.cachedFor === auth.userId && cached.titleId === local.titleId && !cached.deletedAt) {
+        if (
+          cached.syncStatus !== "pending" &&
+          !newerVersion(cached.updatedAt, representative.updatedAt) &&
+          !(await db.outbox.filter((row) => logId(row) === cached.id).first())
+        ) {
+          await upsertLogLocal({ ...representative, syncStatus: "synced" });
+        }
+        await mergeLocalLogAliases([local], representative, auth.userId);
+        return;
+      }
+    }
+    await db.logs.update(id, { cachedFor: auth.userId, syncStatus: "synced" });
+    if (local.cachedFor !== auth.userId) {
+      await transferLocalHistoryOwnership([id], local.cachedFor, auth.userId);
     }
   });
 }
@@ -376,11 +441,7 @@ async function reconcileStale(
   snapshot: Map<string, OutboxItem>,
 ) {
   const version = payload(sent).log?.updatedAt;
-  if (
-    !version ||
-    !zonedTimestamp.test(version) ||
-    !Number.isFinite(Date.parse(version))
-  )
+  if (!version || compareRecordVersions(version, version) === null)
     return false;
   // A regular checkpoint may already be beyond this change. Ask from the
   // rejected wire version so the account's strictly newer row is eligible.
