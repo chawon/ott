@@ -1509,7 +1509,7 @@ public struct BookshelfScreen: View {
             }
             repository.trackEvent("bookshelf_open")
         }
-        .task(id: "\(locale)|\(repository.logs.filter { $0.title.type == .book }.count)|\(Set(repository.logs.filter { $0.title.type == .book }.compactMap { BookshelfBuilder.normalizeBookIsbn13($0.title) }).count)") {
+        .task(id: BookshelfBuilder.classificationPrefetchKey(locale: locale, titles: repository.logs.map(\.title))) {
             let books = repository.logs.map(\.title).filter { $0.type == .book }
             await repository.ensureBookClassificationsCached(titles: books)
         }
@@ -1607,9 +1607,9 @@ public struct BookshelfScreen: View {
     private func retryClassifications() async {
         guard !retrying else { return }
         retrying = true
+        defer { retrying = false }
         let books = repository.logs.map(\.title).filter { $0.type == .book }
         await repository.ensureBookClassificationsCached(titles: books, forceRetryNotFound: true)
-        retrying = false
     }
 }
 

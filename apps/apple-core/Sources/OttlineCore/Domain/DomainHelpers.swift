@@ -685,6 +685,18 @@ public enum BookshelfBuilder {
             ?? isbn10ToIsbn13(title.providerId)
     }
 
+    /// Deterministic `.task(id:)` key for KDC classification prefetching.
+    /// Distinguishes actual normalized ISBN-13 set changes (e.g. 1-book A -> 1-book B or ISBN correction)
+    /// while staying invariant to log/title ordering and duplicate ISBNs.
+    public static func classificationPrefetchKey(locale: String, titles: [Title]) -> String {
+        let sortedUniqueIsbns = Set(
+            titles
+                .filter { $0.type == .book }
+                .compactMap { normalizeBookIsbn13($0) }
+        ).sorted()
+        return "\(locale)|\(sortedUniqueIsbns.joined(separator: ","))"
+    }
+
     public static func kdcCategoryName(major: Int, locale: String) -> String {
         guard let found = kdcLabels.first(where: { $0.major == major }) else {
             return locale == "en" ? "Unclassified" : "미분류"

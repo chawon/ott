@@ -794,8 +794,7 @@ public struct MacBookshelfView: View {
 
     public var body: some View {
         let bookTitles = repository.logs.map(\.title).filter { $0.type == .book }
-        let bookIsbnCount = Set(bookTitles.compactMap { BookshelfBuilder.normalizeBookIsbn13($0) }).count
-        let bookResolveKey = "\(locale)|\(bookTitles.count)|\(bookIsbnCount)"
+        let bookResolveKey = BookshelfBuilder.classificationPrefetchKey(locale: locale, titles: bookTitles)
         let (gridShelves, unclassified) = BookshelfBuilder.buildShelfGrid(
             logs: repository.logs,
             classificationsByIsbn: repository.bookClassifications
@@ -1008,10 +1007,10 @@ public struct MacBookshelfView: View {
             repository.trackEvent("bookshelf_open")
         }
         .task(id: bookResolveKey) {
-            guard !bookTitles.isEmpty else { return }
+            guard bookTitles.contains(where: { BookshelfBuilder.normalizeBookIsbn13($0) != nil }) else { return }
             loadingClassifications = true
+            defer { loadingClassifications = false }
             await repository.ensureBookClassificationsCached(titles: bookTitles)
-            loadingClassifications = false
         }
     }
 
@@ -1089,9 +1088,9 @@ public struct MacBookshelfView: View {
     private func retryClassifications() async {
         guard !retrying else { return }
         retrying = true
+        defer { retrying = false }
         let books = repository.logs.map(\.title).filter { $0.type == .book }
         await repository.ensureBookClassificationsCached(titles: books, forceRetryNotFound: true)
-        retrying = false
     }
 }
 
