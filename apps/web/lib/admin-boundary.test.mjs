@@ -84,7 +84,9 @@ test("retired curator UI redirects while its history BFF stays private", () => {
 
 test("admin server pages use internal backend routes and acquisition contract", () => {
   const analytics = read("app", "admin", "analytics", "page.tsx");
+  const overview = read("app", "admin", "page.tsx");
   const report = read("app", "admin", "report", "page.tsx");
+  const serverRead = read("lib", "admin-read.ts");
 
   assert.match(analytics, /\/internal\/admin\/analytics\/overview/);
   assert.match(analytics, /\/internal\/admin\/analytics\/events/);
@@ -104,8 +106,15 @@ test("admin server pages use internal backend routes and acquisition contract", 
   ]) {
     assert.match(analytics, new RegExp(field));
   }
-  assert.match(report, /\/internal\/admin\/report\/daily/);
-  assert.doesNotMatch(`${analytics}\n${report}`, /\/api\/admin\//);
+  assert.match(overview, /\/internal\/admin\/report\/daily\?\$\{new URLSearchParams\(\{ date \}\)\}/);
+  assert.match(overview, /\/internal\/admin\/analytics\/migration-status/);
+  assert.match(report, /redirect\(adminOverviewHref\(/);
+  assert.match(analytics, /adminOverviewHref\(window.last\)/);
+  assert.match(serverRead, /import "server-only"/);
+  assert.match(serverRead, /"X-Admin-Token": token/);
+  assert.match(serverRead, /cache: "no-store"/);
+  assert.match(serverRead, /redirect: "error"/);
+  assert.doesNotMatch(`${analytics}\n${overview}\n${report}`, /\/api\/admin\/|\/report\/(?:daily|weekly)\/send/);
 });
 
 test("completed windows exclude the KST end date and keep calendar at 28 days", () => {

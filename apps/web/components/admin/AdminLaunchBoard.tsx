@@ -185,7 +185,7 @@ function coverageText(coverage: Pick<Metric, "availability" | "collectedFrom">, 
   return null;
 }
 
-function MetricValues({ metrics, labels }: { metrics: Metrics; labels: Record<string, string> }) {
+export function MetricValues({ metrics, labels }: { metrics: Metrics; labels: Record<string, string> }) {
   return (
     <dl className="grid grid-cols-2 gap-2">
       {Object.entries(labels).map(([id, label]) => {
@@ -307,7 +307,7 @@ export default function AdminLaunchBoard({
 }) {
   return (
     <section aria-labelledby="admin-launches-heading" className="space-y-3">
-      <h2 id="admin-launches-heading" className="text-lg font-semibold">출시 기능 판정</h2>
+      <h2 id="admin-launches-heading" tabIndex={-1} className="scroll-mt-48 text-lg font-semibold">출시 기능 판정</h2>
       {!supported ? (
         <div className={surface}>
           <p className="text-sm">출시 기능 판정은 완료 14일·28일(보조 30일) 기준만 제공합니다.</p>

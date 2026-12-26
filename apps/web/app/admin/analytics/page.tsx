@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import AdminLaunchBoard, { adminPlatformLabel, type AdminCalendarAnalytics, type AdminLaunches } from "@/components/admin/AdminLaunchBoard";
 import AdminRetentionBoard from "@/components/admin/AdminRetentionBoard";
+import { adminOverviewHref } from "@/lib/admin-overview.mjs";
 import { normalizeRetentionScope, retentionScope } from "@/lib/admin-retention.mjs";
 import { analyticsPeriods, calendarPeriod, completedWindow, isCompletedEnd, launchPeriods, matchesCompletedWindow, seoulDate } from "@/lib/admin-analytics.mjs";
 
@@ -346,9 +347,14 @@ export default async function AdminAnalyticsPage({ searchParams }: Props) {
       <header className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
         <p className="text-sm text-muted-foreground">{t("completedPeriod", window)}</p>
-        <a href="#record-retention" className="inline-flex min-h-12 items-center text-sm font-semibold text-brand-navy underline underline-offset-4">
-          기록 정착·잔존 보기
-        </a>
+        <div className="flex flex-wrap gap-x-4">
+          <a href={adminOverviewHref(window.last)} className="inline-flex min-h-12 items-center text-sm font-semibold text-brand-navy underline underline-offset-4">
+            {window.last} 개요 보기
+          </a>
+          <a href="#record-retention" className="inline-flex min-h-12 items-center text-sm font-semibold text-brand-navy underline underline-offset-4">
+            기록 정착·잔존 보기
+          </a>
+        </div>
       </header>
       <section aria-label={t("periodSelection")} className="sticky top-0 z-10 space-y-2 rounded-lg border border-border bg-card p-2.5 sm:p-3">
         <nav aria-label={t("periodDays")} className="grid grid-cols-6 gap-1 sm:flex sm:flex-wrap sm:gap-2">

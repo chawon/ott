@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { feedbackCategories, isFeedbackThreadId } from "@/lib/feedback";
@@ -84,6 +84,7 @@ export default function AdminFeedbackConsole() {
   const t = useTranslations("AdminFeedback");
   const locale = useLocale();
   const params = useSearchParams();
+  const router = useRouter();
   const ids = params.getAll("thread");
   const requested = ids.length > 0;
   const threadId = ids.length === 1 && isFeedbackThreadId(ids[0]) ? ids[0].toLowerCase() : null;
@@ -218,6 +219,7 @@ export default function AdminFeedbackConsole() {
       });
       if (next.id.toLowerCase() !== threadId) throw new AdminFeedbackError(502);
       if (reply) setDrafts((previous) => ({ ...previous, [threadId]: "" }));
+      router.refresh();
       setListRevision((revision) => revision + 1);
       if (new URLSearchParams(window.location.search).get("thread")?.toLowerCase() === threadId) {
         setDetailState({ threadId, detail: next });

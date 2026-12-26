@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
+import { Suspense } from "react";
+import { z } from "zod";
+import AdminNavigation from "@/components/admin/AdminNavigation";
+import { readAdminJson } from "@/lib/admin-read";
 import messages from "@/messages/ko.json";
 import "../globals.css";
 
@@ -21,6 +25,21 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
+const inboxCounts = z.object({ counts: z.object({ open: z.number().int().nonnegative() }) });
+
+async function FeedbackBadge() {
+  const response = await readAdminJson("/internal/admin/feedback/threads/page?status=OPEN&limit=1");
+  const open = inboxCounts.safeParse(response).data?.counts.open;
+  if (open === undefined) return null;
+
+  return (
+    <span className="rounded-lg bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground">
+      <span aria-hidden="true">{open > 99 ? "99+" : open}</span>
+      <span className="sr-only">미답변 {open}건</span>
+    </span>
+  );
+}
+
 export default function AdminLayout({
   children,
 }: {
@@ -31,42 +50,11 @@ export default function AdminLayout({
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         <NextIntlClientProvider locale="ko" messages={messages}>
           <header className="border-b border-border bg-card">
-            <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
-              <a
-                href="/admin/analytics"
-                className="font-semibold text-brand-navy"
-              >
+            <div className="mx-auto grid max-w-6xl gap-1 px-4 py-2 md:flex md:items-center md:justify-between md:gap-4">
+              <a href="/admin" className="inline-flex min-h-12 w-fit items-center font-semibold text-brand-navy">
                 ottline 관리
               </a>
-              <nav
-                aria-label="관리자 메뉴"
-                className="flex flex-wrap items-center gap-4 text-sm"
-              >
-                <a
-                  className="text-muted-foreground hover:text-foreground"
-                  href="/admin/analytics"
-                >
-                  기능·유입 분석
-                </a>
-                <a
-                  className="text-muted-foreground hover:text-foreground"
-                  href="/admin/report"
-                >
-                  데일리 리포트
-                </a>
-                <a
-                  className="text-muted-foreground hover:text-foreground"
-                  href="/admin/feedback"
-                >
-                  문의함
-                </a>
-                <a
-                  className="text-muted-foreground hover:text-foreground"
-                  href="/admin/logout"
-                >
-                  로그아웃
-                </a>
-              </nav>
+              <AdminNavigation feedbackBadge={<Suspense fallback={null}><FeedbackBadge /></Suspense>} />
             </div>
           </header>
           <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
