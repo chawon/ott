@@ -7,5 +7,5 @@ export default async function AdminReportPage({
   searchParams: Promise<{ date?: string | string[] }>;
 }) {
   const { date } = await searchParams;
-  redirect(adminOverviewHref(typeof date === "string" ? date : undefined));
+  redirect(adminOverviewHref(date));
 }

@@ -128,9 +128,13 @@ export function completedReportSelection(rawDate, now = new Date()) {
   return { date, latestDate, end: nextDay.toISOString().slice(0, 10), invalid: rawDate !== undefined && !valid };
 }
 
-/** @param {string | undefined} date */
+/** @param {string | string[] | undefined} date */
 export function adminOverviewHref(date) {
-  return date === undefined ? "/admin" : `/admin?${new URLSearchParams({ date })}`;
+  if (date === undefined) return "/admin";
+
+  const query = new URLSearchParams();
+  for (const value of Array.isArray(date) ? date : [date]) query.append("date", value);
+  return query.size ? `/admin?${query}` : "/admin";
 }
 
 /** @param {string} end @param {number} days @param {string} [section] */

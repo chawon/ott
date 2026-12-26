@@ -54,12 +54,13 @@ test("dated report links preserve the KST day across midnight, month and year bo
 
 test("incomplete, malformed and repeated dates do not select an unfinished report", () => {
   const now = new Date("2026-12-30T01:00:00Z");
-  for (const input of ["", "2026-12-30", "2026-12-31", "2026-2-01", "2026-02-29", ["2026-12-27", "2026-12-28"]]) {
+  for (const input of ["", "2026-12-30", "2026-12-31", "2026-2-01", "2026-02-29", "0000-12-27", ["2026-12-27", "2026-12-28"]]) {
     assert.deepEqual(completedReportSelection(input, now), {
       date: "2026-12-29", latestDate: "2026-12-29", end: "2026-12-30", invalid: true,
     });
   }
   assert.equal(adminOverviewHref("2026-12-27&token=irrelevant"), "/admin?date=2026-12-27%26token%3Dirrelevant");
+  assert.equal(adminOverviewHref(["2026-12-27", "2026-12-28"]), "/admin?date=2026-12-27&date=2026-12-28");
   assert.equal(adminOverviewHref(undefined), "/admin");
 });
 
@@ -74,7 +75,7 @@ test("daily report uses a dated response and checks the preceding seven complete
       average: { qualifiedActors: 3, appOpenSessions: 5, firstLogCreateUsers: 0, logCreateUsers: 2, dbLogCreateCount: 4, loginUsers: 1 },
     },
     feedback: { createdOnDateCount: 0, body: "do not project" },
-    currentStatus: { asOf: "2026-12-30T09:00:00+09:00", openFeedbackCount: 3, openFeedbackOver24hCount: 1 },
+    currentStatus: { asOf: "2026-12-30T09:00:00+09:00", openFeedbackCount: 3, openFeedbackOver24hCount: 1, apiVersion: "api-synthetic" },
     aiActivity: { mcpReadAccounts: { value: null, availability: "not_collected", reasonCode: "mcp_read_activity_not_collected" } },
   };
   const report = readDailyReport(fixture, selected);
