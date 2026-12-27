@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         _isHeadlessCapture = isHeadlessCapture;
         _vm = viewModel ?? new MainViewModel();
         DataContext = _vm;
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
         _vm.TitleDetailOpened += () =>
         {
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
@@ -479,10 +480,53 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.Strings)) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            InvalidateLocaleButtons(this);
+            UpdateLayout();
+        });
+    }
+
+    private static void InvalidateLocaleButtons(DependencyObject node)
+    {
+        if (node is System.Windows.Controls.Primitives.ButtonBase btn)
+        {
+            InvalidateSubtreeMeasure(btn);
+            if (VisualTreeHelper.GetParent(btn) is UIElement parent)
+            {
+                parent.InvalidateMeasure();
+            }
+            return;
+        }
+
+        var count = VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++)
+        {
+            InvalidateLocaleButtons(VisualTreeHelper.GetChild(node, i));
+        }
+    }
+
+    private static void InvalidateSubtreeMeasure(DependencyObject node)
+    {
+        if (node is UIElement ui)
+        {
+            ui.InvalidateMeasure();
+        }
+        var count = VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++)
+        {
+            InvalidateSubtreeMeasure(VisualTreeHelper.GetChild(node, i));
+        }
+    }
+
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_isHeadlessCapture)
         {
+            _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _desktop.Dispose();
             return;
         }
@@ -498,6 +542,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _vm.PropertyChanged -= OnViewModelPropertyChanged;
         Activated -= MainWindow_Activated;
         CompositionTarget.Rendering -= OnIntroRendering;
         _desktop.Dispose();

@@ -341,7 +341,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _strings = OttlineStrings.ForLocale(_settings.Locale);
         _selectedHomeMonth = RecordDate.CurrentMonth();
 
-        _editDisplayName = _settings.DisplayName;
+        _editDisplayName = ProfileDisplayName.NormalizeCustomName(_settings.DisplayName) ?? string.Empty;
         _editHandle = _settings.Handle;
         _editBio = _settings.Bio;
         _editAvatarKey = _settings.AvatarPreset;
@@ -645,17 +645,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    public string ProfileDisplayNameText => ProfileDisplayName.ResolveForDisplay(_settings.DisplayName, _settings.Locale);
+
     public string SplashEyebrowText
     {
         get
         {
-            var name = _settings.DisplayName?.Trim();
-            var hasCustomNickname = !string.IsNullOrWhiteSpace(name) && name != "나의 기록실";
-            if (hasCustomNickname)
+            var customName = ProfileDisplayName.NormalizeCustomName(_settings.DisplayName);
+            if (customName != null)
             {
                 return IsEnglishLocale
-                    ? $"{name}'s timeline notebook"
-                    : $"{name}님의 기록 수첩";
+                    ? $"{customName}’s timeline notebook"
+                    : $"{customName}님의 기록 수첩";
             }
             return IsEnglishLocale
                 ? "Your personal timeline notebook"
@@ -663,18 +664,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    public string SplashMessageText => _splashMessageIndex switch
+    public static string FormatSplashMessage(int index, bool isEnglish) => index switch
     {
-        0 => IsEnglishLocale
+        0 => isEnglish
             ? "Revisiting the warmth of the scenes\nand lines you loved."
-            : "지나간 장면과 문장,\n그날의 온기를 다시 꺼내봅니다.",
-        1 => IsEnglishLocale
+            : "지나간 장면과 문장,\n그날의 온기를 다시 꺼내 봐요.",
+        1 => isEnglish
             ? "Keep the moments you watch and read\non your own timeline."
             : "보고 읽은 순간이 사라지지 않도록,\n나만의 타임라인에 남겨요.",
-        _ => IsEnglishLocale
+        _ => isEnglish
             ? "A quiet notebook where the stories\nyou love gather over time."
             : "기억하고 싶은 이야기들이\n차곡차곡 쌓이는 공간"
     };
+
+    public string SplashMessageText => FormatSplashMessage(_splashMessageIndex, IsEnglishLocale);
 
     public string SyncStatusText
     {
@@ -744,20 +747,40 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public bool HasActiveWatchBanner => _activeWatchBanner != null;
-    public string ActiveWatchBannerText => _activeWatchBanner == null
-        ? string.Empty
-        : $"방금 {WatchReminderEngine.GetKoreanPlatformName(_activeWatchBanner.PlatformName)}에서 {_activeWatchBanner.DurationMinutes}분 이상 시청하셨나요? 잊기 전에 타임라인에 남겨보세요.";
+    public string ActiveWatchBannerText
+    {
+        get
+        {
+            if (_activeWatchBanner == null) return string.Empty;
+            var platformDisplay = IsEnglishLocale
+                ? _activeWatchBanner.PlatformName
+                : WatchReminderEngine.GetKoreanPlatformName(_activeWatchBanner.PlatformName);
+            return _strings.FormatWatchBannerText(platformDisplay, _activeWatchBanner.DurationMinutes);
+        }
+    }
 
     // Timeline properties
-    public string TimelineHeadingTitle =>
-        string.IsNullOrWhiteSpace(_settings.DisplayName) || _settings.DisplayName == "나의 기록실"
-            ? (IsEnglishLocale ? "My Timeline" : "내 타임라인")
-            : (IsEnglishLocale ? $"{_settings.DisplayName}’s timeline" : $"{_settings.DisplayName}의 타임라인");
+    public string TimelineHeadingTitle
+    {
+        get
+        {
+            var customName = ProfileDisplayName.NormalizeCustomName(_settings.DisplayName);
+            return customName == null
+                ? (IsEnglishLocale ? "My timeline" : "내 타임라인")
+                : (IsEnglishLocale ? $"{customName}’s timeline" : $"{customName}의 타임라인");
+        }
+    }
 
-    public string FutureButtonLabel =>
-        string.IsNullOrWhiteSpace(_settings.DisplayName) || _settings.DisplayName == "나의 기록실"
-            ? (IsEnglishLocale ? "✨ My future?" : "✨ 내 미래는?")
-            : (IsEnglishLocale ? $"✨ {_settings.DisplayName}’s future?" : $"✨ {_settings.DisplayName}의 미래는?");
+    public string FutureButtonLabel
+    {
+        get
+        {
+            var customName = ProfileDisplayName.NormalizeCustomName(_settings.DisplayName);
+            return customName == null
+                ? (IsEnglishLocale ? "✨ My future?" : "✨ 내 미래는?")
+                : (IsEnglishLocale ? $"✨ {customName}’s future?" : $"✨ {customName}의 미래는?");
+        }
+    }
 
     public string TimelineSearchQuery
     {
@@ -2353,18 +2376,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         : (IsEnglishLocale ? "Auto-registered via MSIX" : "MSIX 설치 시 Win + W 자동 등록");
     public string? WidgetPosterUrl => _widgetPreviewSnapshot.ContinueItem?.PosterUrl;
     public bool HasWidgetPoster => !string.IsNullOrWhiteSpace(WidgetPosterUrl);
-    public string WidgetHeroEyebrow => _widgetPreviewSnapshot.ContinueItem is { } c
-        ? (c.IsInProgress
-            ? (IsEnglishLocale ? $"Continue · {c.StatusLabel}" : $"이어보는 작품 · {c.StatusLabel}")
-            : (IsEnglishLocale ? $"Latest memory · {c.StatusLabel}" : $"최근 남긴 온기 · {c.StatusLabel}"))
-        : (IsEnglishLocale ? "Ottline Widget" : "ottline 위젯");
+    public string WidgetHeroEyebrow => OttlineWidgetSnapshotBuilder.FormatHeroEyebrow(_widgetPreviewSnapshot.ContinueItem, IsEnglishLocale);
     public string WidgetHeroTitle => _widgetPreviewSnapshot.ContinueItem?.TitleName
         ?? (IsEnglishLocale ? "Keep what you watch and read" : "보고 읽은 순간을 그날의 온기로");
     public string WidgetHeroMeta => _widgetPreviewSnapshot.ContinueItem?.MetaText ?? string.Empty;
     public bool HasWidgetHeroMeta => !string.IsNullOrWhiteSpace(WidgetHeroMeta);
     public string WidgetHeroNote => _widgetPreviewSnapshot.ContinueItem?.NoteSnippet
         ?? (IsEnglishLocale
-            ? "Log a film, series, or book today with one click."
+            ? "Keep a film, series, or book on your timeline with one click."
             : "오늘 본 영상이나 읽은 책을 한 번의 클릭으로 타임라인에 남겨보세요.");
 
     public void SelectHomeMonth(string monthKey)
@@ -2385,7 +2404,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         if (!_isProfileEditorOpen)
         {
-            _editDisplayName = _settings.DisplayName;
+            _editDisplayName = ProfileDisplayName.NormalizeCustomName(_settings.DisplayName) ?? string.Empty;
             _editAvatarKey = _settings.AvatarPreset;
         }
 
@@ -2625,6 +2644,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         OnPropertyChanged(nameof(CurrentAvatarImageUri));
         OnPropertyChanged(nameof(CurrentAvatarPersonaLabel));
+        OnPropertyChanged(nameof(ProfileDisplayNameText));
+        OnPropertyChanged(nameof(ActiveWatchBannerText));
         OnPropertyChanged(nameof(EditDisplayName));
         OnPropertyChanged(nameof(EditAvatarKey));
         OnPropertyChanged(nameof(SplashEyebrowText));
@@ -2638,6 +2659,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(WidgetHeroMeta));
         OnPropertyChanged(nameof(HasWidgetHeroMeta));
         OnPropertyChanged(nameof(WidgetHeroNote));
+
+        if (_isShareSheetOpen)
+        {
+            RebuildSharePreview();
+        }
 
         Widgets.OttlineWidgetProvider.RefreshAllWidgetsIfPackaged();
     }
@@ -3947,7 +3973,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 Body: bodyToSend,
                 Spoiler: false,
                 CreatedAt: RecordDate.FormatDisplayDate(RecordDate.TodayDate(), null, _settings.Locale),
-                Author: new PublicAuthorProfile(_settings.UserId, _settings.DisplayName, _settings.Handle, _settings.AvatarPreset),
+                Author: new PublicAuthorProfile(_settings.UserId, ProfileDisplayName.ResolveForDisplay(_settings.DisplayName, _settings.Locale), _settings.Handle, _settings.AvatarPreset),
                 Mentions: mentions,
                 IsMine: true
             );
@@ -4003,7 +4029,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             Spoiler: draftSpoiler,
             CreatedAt: RecordDate.FormatDisplayDate(RecordDate.TodayDate(), null, _settings.Locale),
             UpdatedAt: RecordDate.TodayDate(),
-            Author: new PublicAuthorProfile(_settings.UserId, _settings.DisplayName, _settings.Handle, _settings.AvatarPreset),
+            Author: new PublicAuthorProfile(_settings.UserId, ProfileDisplayName.ResolveForDisplay(_settings.DisplayName, _settings.Locale), _settings.Handle, _settings.AvatarPreset),
             Reactions: new DiscussionReactionSummary(1, 0, 0, new[] { DiscussionReactionType.DONE }),
             CommentCount: 0,
             IsMine: true,
@@ -4025,7 +4051,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         var updated = _repo.UpdateSettings(s => s with
         {
-            DisplayName = string.IsNullOrWhiteSpace(EditDisplayName) ? _strings.DefaultProfileDisplayName : EditDisplayName.Trim(),
+            DisplayName = ProfileDisplayName.NormalizeForStorage(EditDisplayName),
             Handle = EditHandle.Trim().TrimStart('@'),
             Bio = EditBio.Trim(),
             AvatarPreset = EditAvatarKey
@@ -4124,6 +4150,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                           EstimatedMergedCount: localCount + 12,
                           RecoveryCode: PairCodeInput.Trim()
                       );
+        if (ProfileDisplayName.IsDefaultOrEmpty(preview.TargetDisplayName))
+        {
+            preview = preview with { TargetDisplayName = _strings.DefaultPairPreviewDisplayName };
+        }
         PairPreview = preview;
     }
 
@@ -4579,7 +4609,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             MetaLine: metaLine,
             MomentSummary: moment,
             NotePreview: notePreview,
-            RevisionBadge: IsEnglishLocale ? $"Polished {log.Revision}x" : $"남겨온 기록 {log.Revision}회",
+            RevisionBadge: IsEnglishLocale ? $"Edited {log.Revision}x" : $"남겨온 기록 {log.Revision}회",
             DateShortLabel: dateShort,
             MonthShortLabel: monthShort,
             DayNumberText: dayNumber,

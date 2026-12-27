@@ -121,6 +121,8 @@ public sealed record OttlineStrings(
     public string HeaderQuickLogCta => IsEn ? "Leave a record" : "기록 남기기";
     public string HeaderQuickLogToolTip => IsEn ? "Leave a record (Ctrl+K)" : "기록 남기기 (Ctrl+K)";
     public string HeaderOpenMySpaceToolTip => IsEn ? "My profile" : "내 프로필";
+    public string HeaderSwitchToKoLabel => IsEn ? "Switch to Korean" : "한국어로 전환";
+    public string HeaderSwitchToEnLabel => IsEn ? "Switch to English" : "영어로 전환";
 
     // Home View (HomeTimelineView.tsx + app/[locale]/page.tsx + FirstLogActivationPanel.tsx)
     public string HomeEyebrow => IsEn ? "MY TIMELINE" : "나의 타임라인";
@@ -148,8 +150,8 @@ public sealed record OttlineStrings(
         ? "Have you watched any of these lately?"
         : "요즘 많이 남기는 작품 중 본 게 있나요?";
     public string ActivationVideoDescription => IsEn
-        ? "Pick a poster and it opens the regular logging flow."
-        : "포스터를 고르면 바로 기록하기 화면으로 이어져요.";
+        ? "Pick a poster to open the record window."
+        : "포스터를 고르면 바로 기록 창으로 이어져요.";
     public string ActivationPopularSection => IsEn ? "Popular now" : "요즘 인기 작품";
     public string ActivationFindOtherVideo => IsEn ? "Find another title →" : "다른 작품 찾기 →";
     public string HomeRecordTodayButton => IsEn ? "Keep today’s story" : "오늘의 기록 남기기";
@@ -175,6 +177,10 @@ public sealed record OttlineStrings(
     public string HomePublicTitle => IsEn ? "Stories to share" : "함께 만나는 이야기";
     public string HomePublicViewAllLink => IsEn ? "View all →" : "전체 보기 →";
     public string HomePublicItemAction => IsEn ? "Open →" : "이야기 →";
+    public string WatchBannerEyebrow => IsEn ? "WATCH REMINDER" : "시청 기록 알림";
+    public string FormatWatchBannerText(string platformDisplayName, long durationMinutes) => IsEn
+        ? $"Watched on {platformDisplayName} for {durationMinutes}+ min? Keep it on your timeline before the feeling fades."
+        : $"방금 {platformDisplayName}에서 {durationMinutes}분 이상 보셨나요? 잊기 전에 타임라인에 남겨보세요.";
     public string WatchBannerRecordNow => IsEn ? "Leave a record" : "기록 남기기";
     public string CommonClose => IsEn ? "Close" : "닫기";
     public string CommonCloseWithX => IsEn ? "✕ Close" : "✕ 닫기";
@@ -201,6 +207,7 @@ public sealed record OttlineStrings(
     public string TimelineExportCsvAction => IsEn ? "⬇ Export CSV" : "⬇ CSV 다운로드";
     public string TimelineShortcutReport => IsEn ? "📊 My usage report →" : "📊 내 이용 리포트 →";
     public string TimelineShortcutBookshelf => IsEn ? "📖 Open my bookshelf →" : "📖 서가 보기 →";
+    public string TimelineRecsEyebrow => IsEn ? "WHAT’S NEXT ON YOUR TIMELINE" : "다음에 만날 이야기";
     public string TimelineRecsTitle => IsEn
         ? "Future timeline"
         : "미래의 타임라인";
@@ -383,6 +390,8 @@ public sealed record OttlineStrings(
     public string MySpaceTabFeedback => IsEn ? "💬 My inbox" : "💬 내 문의함";
     public string MySpaceTabGuides => IsEn ? "📘 Recording guides" : "📘 기록 가이드";
     public string MySpaceProfileLabel => IsEn ? "My profile" : "내 프로필";
+    public string MySpaceProfileNicknameLabel => IsEn ? "Nickname" : "닉네임";
+    public string MySpaceProfileBioLabel => IsEn ? "Short bio" : "한 줄 소개";
     public string MySpaceProfilePrivacyHint => IsEn
         ? "Your nickname and avatar appear only on your own screens."
         : "닉네임과 아바타는 내 화면에서만 보여요.";
@@ -474,7 +483,7 @@ public sealed record OttlineStrings(
         ? "Watch reminder settings"
         : "시청 기록 알림 설정";
     public string WatchPrefHeadingSubtitle => IsEn
-        ? "Get a notification that opens the logging screen after you close an OTT app."
+        ? "Get a notification that opens the record window after you close an OTT app."
         : "OTT 앱을 닫은 뒤 기록 화면으로 이어지는 알림을 받을 수 있어요.";
     public string WatchPrefToggleWatch => IsEn
         ? "Turn on watch reminders after closing an OTT app (Netflix, TVING, Wavve, Coupang Play, Disney+, etc.)"
@@ -669,6 +678,9 @@ public sealed record OttlineStrings(
     public string ToastWatchReminderTestSent => IsEn
         ? "Sent a test watch reminder notification."
         : "시청 기록 알림 테스트를 보냈어요.";
+    public string FormatNetflixImportNote(string rawTitle) => IsEn
+        ? $"Netflix viewing history: {rawTitle}"
+        : $"넷플릭스 시청 기록: {rawTitle}";
     public string DialogImportNetflixCsvTitle => IsEn ? "Choose Netflix ViewingActivity.csv" : "넷플릭스 ViewingActivity.csv 선택";
     public string FormatToastNetflixImported(int count) => IsEn
         ? $"Imported {count} Netflix {(count == 1 ? "record" : "records")} to your timeline."
@@ -977,7 +989,7 @@ public sealed record OttlineStrings(
         ExportRecapCardButton: "Share weekly card",
         BookshelfTitle: "My bookshelf",
         WatchReminderTitle: "Watch reminder settings",
-        WatchReminderDescription: "Get a notification that opens the logging screen after you close an OTT app.",
+        WatchReminderDescription: "Get a notification that opens the record window after you close an OTT app.",
         WatchReminderTestButton: "Turn on watch reminders",
         FeedbackTitle: "My inbox",
         GuidesTitle: "Recording guides",

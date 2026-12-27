@@ -77,11 +77,14 @@
                     </StackPanel>
 
                     <!-- Center-Right Top Navigation (.topNav: margin-left auto, gap 20px, icon 18px + 7px gap + 14px text, centered 18x2 #FF9933 active bar) -->
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Margin="0,0,20,0">
+                    <Viewbox Grid.Column="1"
+                             Stretch="Uniform"
+                             StretchDirection="DownOnly"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center"
+                             Margin="8,0,12,0">
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center">
                         <!-- 홈 (Home) -->
                         <Button Click="NavHome_Click"
                                 Background="Transparent"
@@ -289,6 +292,7 @@
                             </Button.Template>
                         </Button>
                     </StackPanel>
+                    </Viewbox>
 
                     <!-- Right Actions (.actions: gap 8px — KO/EN + Theme Icon + '+ 기록 남기기' + ProfileAvatar) -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -300,7 +304,8 @@
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
-                                    Padding="0">
+                                    Padding="0"
+                                    AutomationProperties.Name="{Binding Strings.HeaderSwitchToKoLabel}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Grid MinWidth="34" MinHeight="48" Background="Transparent">
@@ -331,7 +336,8 @@
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
-                                    Padding="0">
+                                    Padding="0"
+                                    AutomationProperties.Name="{Binding Strings.HeaderSwitchToEnLabel}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Grid MinWidth="34" MinHeight="48" Background="Transparent">
@@ -366,7 +372,8 @@
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Cursor="Hand"
-                                ToolTip="{Binding ThemeToggleToolTip}">
+                                ToolTip="{Binding ThemeToggleToolTip}"
+                                AutomationProperties.Name="{Binding ThemeToggleToolTip}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Grid Background="Transparent">
@@ -426,7 +433,8 @@
                                 BorderThickness="0"
                                 Cursor="Hand"
                                 Padding="4"
-                                ToolTip="{Binding Strings.HeaderOpenMySpaceToolTip}">
+                                ToolTip="{Binding Strings.HeaderOpenMySpaceToolTip}"
+                                AutomationProperties.Name="{Binding Strings.HeaderOpenMySpaceToolTip}">
                             <Border Width="40"
                                     Height="40"
                                     CornerRadius="20"
@@ -471,14 +479,16 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="WINDOWS DESKTOP OTT WATCH DETECTED"
+                                <TextBlock Text="{Binding Strings.WatchBannerEyebrow}"
                                            FontSize="10"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource PrimaryBrush}" />
                                 <TextBlock Text="{Binding ActiveWatchBannerText}"
                                            FontSize="15"
                                            FontWeight="SemiBold"
-                                           Margin="0,3,0,0" />
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,16,0" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource PrimaryActionButtonStyle}"
@@ -1716,7 +1726,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="WHAT'S NEXT ON YOUR TIMELINE"
+                                    <TextBlock Text="{Binding Strings.TimelineRecsEyebrow}"
                                                FontSize="10"
                                                FontWeight="Bold"
                                                Foreground="{DynamicResource PrimaryBrush}" />
@@ -3094,7 +3104,7 @@
                                         <TextBlock Text="{Binding Strings.MySpaceProfileLabel}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource ForegroundMutedBrush}" />
-                                        <TextBlock Text="{Binding Settings.DisplayName}"
+                                        <TextBlock Text="{Binding ProfileDisplayNameText}"
                                                    FontSize="24"
                                                    FontWeight="Bold"
                                                    Margin="0,2,0,0" />
@@ -3164,21 +3174,35 @@
 
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="280" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="16" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0"
-                                                     Style="{StaticResource OttlineTextBoxStyle}"
-                                                     Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
-                                            <TextBox Grid.Column="2"
-                                                     Style="{StaticResource OttlineTextBoxStyle}"
-                                                     Text="{Binding EditBio, UpdateSourceTrigger=PropertyChanged}"
-                                                     Margin="0,0,12,0" />
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Strings.MySpaceProfileNicknameLabel}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundMutedBrush}"
+                                                           Margin="0,0,0,6" />
+                                                <TextBox Style="{StaticResource OttlineTextBoxStyle}"
+                                                         AutomationProperties.Name="{Binding Strings.MySpaceProfileNicknameLabel}"
+                                                         Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Strings.MySpaceProfileBioLabel}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundMutedBrush}"
+                                                           Margin="0,0,0,6" />
+                                                <TextBox Style="{StaticResource OttlineTextBoxStyle}"
+                                                         AutomationProperties.Name="{Binding Strings.MySpaceProfileBioLabel}"
+                                                         Text="{Binding EditBio, UpdateSourceTrigger=PropertyChanged}" />
+                                            </StackPanel>
                                             <Button Grid.Column="3"
                                                     Style="{StaticResource PrimaryActionButtonStyle}"
                                                     Content="{Binding Strings.MySpaceSavePersonaButton}"
+                                                    VerticalAlignment="Bottom"
                                                     Click="SaveProfile_Click" />
                                         </Grid>
                                     </StackPanel>
@@ -3536,24 +3560,28 @@
                                       IsChecked="{Binding Settings.WatchReminderEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleWatch}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="RevisitReminderToggleBox"
                                       IsChecked="{Binding Settings.RevisitReminderEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleRevisit}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="GlobalHotkeyToggleBox"
                                       IsChecked="{Binding Settings.GlobalHotkeyEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleHotkey}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="MinimizeToTrayToggleBox"
                                       IsChecked="{Binding Settings.MinimizeToTray}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleTray}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,20" />
 
@@ -3581,14 +3609,14 @@
                                                    FontWeight="Bold"
                                                    VerticalAlignment="Center" />
                                         <Border Grid.Column="1"
-                                                Background="{DynamicResource AccentOrangeSoftBrush}"
+                                                Background="{DynamicResource BrandNavySoftBrush}"
                                                 CornerRadius="999"
                                                 Padding="10,4"
                                                 VerticalAlignment="Center">
                                             <TextBlock Text="{Binding WidgetStatusBadgeText}"
                                                        FontSize="11.5"
                                                        FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource BrandNavyBrush}" />
+                                                       Foreground="{DynamicResource PrimaryBrush}" />
                                         </Border>
                                     </Grid>
                                     <TextBlock Text="{Binding Strings.WidgetSectionSubtitle}"
@@ -3620,7 +3648,7 @@
                                                            Text="ottline"
                                                            FontSize="13"
                                                            FontWeight="Bold"
-                                                           Foreground="{DynamicResource BrandNavyBrush}" />
+                                                           Foreground="{DynamicResource PrimaryBrush}" />
                                                 <TextBlock Grid.Column="1"
                                                            Text="{Binding WidgetPreviewSnapshot.MonthBadge}"
                                                            FontSize="12"
@@ -3658,7 +3686,7 @@
                                                         <TextBlock Text="{Binding WidgetHeroEyebrow}"
                                                                    FontSize="11.5"
                                                                    FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource BrandNavyBrush}"
+                                                                   Foreground="{DynamicResource PrimaryBrush}"
                                                                    TextTrimming="CharacterEllipsis" />
                                                         <TextBlock Text="{Binding WidgetHeroTitle}"
                                                                    FontSize="14.5"

@@ -1021,6 +1021,21 @@ public static class OttlineWidgetSnapshotBuilder
         _ => isEn ? (isBook ? "Read" : "Watched") : (isBook ? "읽었어요" : "봤어요")
     };
 
+    public static string FormatHeroEyebrow(WidgetContinueItem? cont, bool isEn)
+    {
+        if (cont == null)
+        {
+            return isEn ? "ottline widget" : "ottline 위젯";
+        }
+        if (cont.IsInProgress)
+        {
+            return cont.IsBook
+                ? (isEn ? $"Continue reading · {cont.StatusLabel}" : $"이어 읽는 책 · {cont.StatusLabel}")
+                : (isEn ? $"Continue watching · {cont.StatusLabel}" : $"이어보는 작품 · {cont.StatusLabel}");
+        }
+        return isEn ? $"Latest memory · {cont.StatusLabel}" : $"최근 남긴 온기 · {cont.StatusLabel}";
+    }
+
     public static OttlineWidgetSnapshot BuildSnapshot(
         IReadOnlyList<WatchLog> logs,
         string locale = "ko",
@@ -1037,7 +1052,7 @@ public static class OttlineWidgetSnapshotBuilder
         var monthBadge = thisMonthCount > 0
             ? (isEn
                 ? $"{refNow.ToString("MMM", CultureInfo.InvariantCulture)} · {thisMonthCount}"
-                : $"{refNow.Month}월 · {thisMonthCount}편")
+                : $"{refNow.Month}월 · {thisMonthCount}건")
             : (isEn ? "Timeline" : "타임라인");
 
         var heroLog = logs.FirstOrDefault(l => l.Status == LogStatus.IN_PROGRESS)
@@ -1084,14 +1099,18 @@ public static class OttlineWidgetSnapshotBuilder
             }
             else if (isInProgress)
             {
-                noteSnippet = isEn
-                    ? "Click to update status or leave a quick note"
-                    : "클릭해서 감상 상태를 바꾸거나 메모를 이어 남겨보세요";
+                noteSnippet = isBook
+                    ? (isEn
+                        ? "Click to update your reading status or add a note"
+                        : "클릭해서 읽기 상태를 바꾸거나 메모를 이어 남겨보세요")
+                    : (isEn
+                        ? "Click to update your watching status or add a note"
+                        : "클릭해서 시청 상태를 바꾸거나 메모를 이어 남겨보세요");
             }
             else
             {
                 noteSnippet = isEn
-                    ? "Click to revisit or refine this memory"
+                    ? "Click to revisit or edit this record"
                     : "클릭해서 남긴 기록을 돌아보거나 다듬어보세요";
             }
 
@@ -1320,7 +1339,7 @@ public static class OttlineWidgetSnapshotBuilder
                     new JsonObject
                     {
                         ["type"] = "TextBlock",
-                        ["text"] = isEn ? "Log a film, series, or book today" : "오늘 본 작품이나 읽은 책을 남겨보세요",
+                        ["text"] = isEn ? "Keep a film, series, or book today" : "오늘 본 작품이나 읽은 책을 남겨보세요",
                         ["size"] = "Small",
                         ["weight"] = "Bolder",
                         ["wrap"] = true,
@@ -1405,7 +1424,7 @@ public static class OttlineWidgetSnapshotBuilder
                     {
                         ["type"] = "TextBlock",
                         ["text"] = isEn
-                            ? "Log a film, series, or book today with one click."
+                            ? "Keep a film, series, or book on your timeline with one click."
                             : "오늘 본 영상이나 읽은 책을 한 번의 클릭으로 타임라인에 남겨보세요.",
                         ["size"] = "Small",
                         ["isSubtle"] = true,
@@ -1417,9 +1436,7 @@ public static class OttlineWidgetSnapshotBuilder
             };
         }
 
-        var eyebrow = cont.IsInProgress
-            ? (isEn ? $"Continue · {cont.StatusLabel}" : $"이어보는 작품 · {cont.StatusLabel}")
-            : (isEn ? $"Latest memory · {cont.StatusLabel}" : $"최근 남긴 온기 · {cont.StatusLabel}");
+        var eyebrow = FormatHeroEyebrow(cont, isEn);
 
         var textItems = new JsonArray
         {

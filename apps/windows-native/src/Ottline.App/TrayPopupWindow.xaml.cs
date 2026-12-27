@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Ottline.Core.Models;
+using Ottline.Core.WatchDetection;
 
 namespace Ottline.App;
 
@@ -68,7 +69,10 @@ public partial class TrayPopupWindow : Window
 
         if (!string.IsNullOrWhiteSpace(activeOttPlatform))
         {
-            StatusTextBlock.Text = isEn ? $"Watching {activeOttPlatform}" : $"{activeOttPlatform} 시청 중";
+            var platformDisplay = isEn
+                ? activeOttPlatform
+                : WatchReminderEngine.GetKoreanPlatformName(activeOttPlatform);
+            StatusTextBlock.Text = isEn ? $"Watching {platformDisplay}" : $"{platformDisplay} 시청 중";
             StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentOrangeBrush");
         }
         else

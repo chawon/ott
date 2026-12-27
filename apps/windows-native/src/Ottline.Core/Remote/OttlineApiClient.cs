@@ -1310,7 +1310,7 @@ public sealed class OttlineApiClient : IDisposable
         var pairingCode = GetNullableString(root, "pairingCode") ?? GetNullableString(root, "recoveryCode");
         return new AccountProfile(
             UserId: GetStringOrDefault(root, "userId", ""),
-            DisplayName: string.IsNullOrWhiteSpace(nickname) ? "나의 기록실" : nickname.Trim(),
+            DisplayName: ProfileDisplayName.NormalizeForStorage(nickname),
             Handle: GetStringOrDefault(root, "handle", ""),
             AvatarPreset: string.IsNullOrWhiteSpace(personaKey) ? "cinema_keeper" : personaKey.Trim(),
             Bio: GetStringOrDefault(root, "bio", ""),
@@ -1325,7 +1325,7 @@ public sealed class OttlineApiClient : IDisposable
         {
             var payload = new
             {
-                nickname = profile.DisplayName == "나의 기록실" ? "" : profile.DisplayName,
+                nickname = ProfileDisplayName.NormalizeForStorage(profile.DisplayName),
                 personaKey = profile.AvatarPreset
             };
             using var req = CreateRequest(HttpMethod.Patch, "/api/auth/profile", payload);
@@ -1387,7 +1387,7 @@ public sealed class OttlineApiClient : IDisposable
     {
         return Task.FromResult<PairPreviewResult?>(new PairPreviewResult(
             TargetUserId: "remote-user",
-            TargetDisplayName: "연결할 기록실",
+            TargetDisplayName: "",
             TargetLogCount: 0,
             LocalLogCount: localLogCount,
             EstimatedMergedCount: localLogCount,

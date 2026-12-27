@@ -103,6 +103,14 @@ public static class CardImageExporter
         }
     }
 
+    public static string? ResolveShareSignatureDisplayName(
+        LocalSettings? settings,
+        ShareCardOptions options,
+        string locale) =>
+        !options.ShowProfileSignature || settings == null
+            ? null
+            : ProfileDisplayName.ResolveForDisplay(settings.DisplayName, locale);
+
     /// <summary>
     /// 1:1 port of apps/web/app/[locale]/og/share-card/route.tsx (renderShareCard)
     /// </summary>
@@ -261,7 +269,8 @@ public static class CardImageExporter
             var watermarkFontSize = S(26);
             var watermarkBrush = FrozenBrush(Color.FromArgb(191, 255, 255, 255)); // rgba(255,255,255,0.75)
 
-            var hasSignature = opts.ShowProfileSignature && settings != null && !string.IsNullOrWhiteSpace(settings.DisplayName);
+            var signatureName = ResolveShareSignatureDisplayName(settings, opts, locale);
+            var hasSignature = !string.IsNullOrWhiteSpace(signatureName);
             if (hasSignature)
             {
                 var sigX = padX;
@@ -289,7 +298,7 @@ public static class CardImageExporter
                 var nickBrush = FrozenBrush(Color.FromArgb(224, 255, 255, 255)); // 0.88
                 var dotBrush = FrozenBrush(Color.FromArgb(107, 255, 255, 255));  // 0.42
 
-                var nickFt = CreateFormattedText(ClampText(settings.DisplayName.Trim(), 32), MediumTypeface, watermarkFontSize, nickBrush, 500);
+                var nickFt = CreateFormattedText(ClampText(signatureName!, 32), MediumTypeface, watermarkFontSize, nickBrush, 500);
                 dc.DrawText(nickFt, new System.Windows.Point(sigX, bottomY));
                 sigX += nickFt.WidthIncludingTrailingWhitespace + S(14);
 

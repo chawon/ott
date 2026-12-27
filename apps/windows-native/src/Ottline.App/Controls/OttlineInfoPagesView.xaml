@@ -449,15 +449,23 @@
                                                    TextWrapping="Wrap"
                                                    Margin="0,6,0,0" />
                                     </StackPanel>
-                                    <Button Grid.Row="1"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding LinkLabel}"
-                                            Foreground="{DynamicResource PrimaryBrush}"
-                                            HorizontalAlignment="Left"
-                                            Padding="12,6"
-                                            Margin="0,14,0,0"
-                                            Tag="{Binding Url}"
-                                            Click="OpenExternalUrl_Click" />
+                                    <WrapPanel Grid.Row="1" Margin="0,14,0,0">
+                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="{Binding LinkLabel}"
+                                                Foreground="{DynamicResource PrimaryBrush}"
+                                                Padding="12,6"
+                                                Margin="0,0,8,4"
+                                                Tag="{Binding Url}"
+                                                Click="OpenExternalUrl_Click" />
+                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="{Binding SecondaryLinkLabel}"
+                                                Foreground="{DynamicResource PrimaryBrush}"
+                                                Padding="12,6"
+                                                Margin="0,0,0,4"
+                                                Visibility="{Binding HasSecondaryLink, Converter={StaticResource BoolToVis}}"
+                                                Tag="{Binding SecondaryUrl}"
+                                                Click="OpenExternalUrl_Click" />
+                                    </WrapPanel>
                                 </Grid>
                             </Border>
                         </DataTemplate>
