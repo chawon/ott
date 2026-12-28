@@ -185,7 +185,7 @@ public static class StorybookAvatarPresetExtensions
         StorybookAvatarPreset.DEEP_WATCHER => "시리즈의 복선과 디테일을 깊이 파고드는 관찰자",
         StorybookAvatarPreset.MIDNIGHT_LOGGER => "새벽의 고요함 속에서 조용히 한 줄을 남기는 이",
         StorybookAvatarPreset.WEEKEND_CURATOR => "주말의 여유와 취향을 정성껏 고르는 수집가",
-        StorybookAvatarPreset.ARCHIVE_COLLECTOR => "본 것과 읽은 것을 차곡차곡 쌓아두는 아카이비스트",
+        StorybookAvatarPreset.ARCHIVE_COLLECTOR => "본 것과 읽은 것을 차곡차곡 쌓아두는 기록가",
         _ => ""
     };
 
@@ -610,7 +610,7 @@ public sealed record OutboxEvent(
 
 public sealed record PublicAuthorProfile(
     string? UserId = null,
-    string DisplayName = "익명 기록자",
+    string DisplayName = "",
     string? Handle = null,
     string? AvatarPreset = "cinema_keeper",
     string? Bio = null
@@ -743,7 +743,7 @@ public sealed record FeedbackThread(
 
 public sealed record AccountProfile(
     string UserId = "",
-    string DisplayName = "나의 기록실",
+    string DisplayName = "",
     string Handle = "",
     string AvatarPreset = "cinema_keeper",
     string Bio = "",
@@ -831,7 +831,7 @@ public sealed record LocalSettings(
     string DeviceName = "Windows Desktop",
     string Locale = "ko",
     ThemeMode ThemeMode = ThemeMode.LIGHT,
-    string DisplayName = "나의 기록실",
+    string DisplayName = "",
     string Handle = "",
     string AvatarPreset = "cinema_keeper",
     string Bio = "",
