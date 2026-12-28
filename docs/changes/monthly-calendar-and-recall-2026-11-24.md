@@ -158,6 +158,12 @@
 
 [본부 인수](https://github.com/chawon/ott/issues/347#issuecomment-8018290733)에서 응답 유실은 [기록 재전송과 타 기기 조회 자동 검사](https://github.com/chawon/ott/blob/cd7b2f087f81df37a6d676309e7a6206e9a881a4/apps/windows-native/tests/Ottline.Tests/FeelingScoreAndCsvContractTests.cs#L626-L667)로 확인했다. 정식판에서 응답을 강제로 끊는 시험은 하지 않았다. x64는 패키지만 검증했다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
 
+### 12월 28일 Apple 모바일 공개 확인
+
+12월 28일 12시 33분(KST)에 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)의 최신 공개 버전은 **2.0.6**이었다. Apple 조회 API의 [한국](https://itunes.apple.com/lookup?country=kr&id=6780318110)·[미국](https://itunes.apple.com/lookup?country=us&id=6780318110) 출시 시각은 모두 12월 27일 07시 01분(KST)이다. iPad 실기기의 두 단 달력과 외장 키보드 확인은 남아 있다.
+
+같은 시각 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)·[미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)의 최신 공개 버전은 **2.0.5**였다. Apple팀은 2.0.6 공개 후 정식판 업데이트와 서가 분류를 확인한다. 여섯 공개 페이지의 앱 이름과 부제는 [제출 문구](https://github.com/chawon/ott/issues/187#issuecomment-8087430792)와 일치했다.
+
 ### 12월 26일 Apple 보완판 심사 제출
 
 [Apple팀의 제출 보고](https://github.com/chawon/ott/issues/346#issuecomment-8087433150)에 따르면 16시 14분(KST) iOS·iPadOS와 macOS의 **2.0.6 (33)**이 모두 심사 대기(`Waiting for Review`) 상태였다. 양쪽 모두 승인 후 자동 출시하도록 설정했다. 본부가 16시 28분에 확인한 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)의 공개판은 모두 2.0.5였다.
