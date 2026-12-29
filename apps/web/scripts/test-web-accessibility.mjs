@@ -230,7 +230,8 @@ try {
         await page.waitForFunction(
           () => document.documentElement.dataset.theme === "light",
         );
-        await opener.click();
+        const originalOpener = await opener.elementHandle();
+        await originalOpener.click();
         const dialog = page.getByRole("dialog"),
           search = page.getByTestId("title-search");
         await search.fill("audit");
@@ -295,9 +296,11 @@ try {
         }
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
-        assert.equal(
-          await opener.evaluate((el) => el === document.activeElement),
-          true,
+        // The dialog can disappear before its focus scope restores focus.
+        await page.waitForFunction(
+          (button) => document.activeElement === button,
+          originalOpener,
+          { timeout: 1_000 },
         );
 
         await opener.click();
