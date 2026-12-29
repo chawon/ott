@@ -307,6 +307,82 @@ class AnalyticsMetricsQueryTest {
     }
 
     @Test
+    void nativeCalendarUsesOperatorEvidenceAcrossPlatformsWithoutChangingWebIdentity() {
+        var window = new AdminAnalyticsWindow(28, LocalDate.of(2026, 12, 29));
+        var at = window.to().minusDays(2);
+        var launch = new AdminLaunchAnalyticsQuery(jdbcTemplate, observation);
+        UUID operator = AnalyticsObservation.EXCLUDED_ADMIN_ID;
+        UUID other = UUID.randomUUID();
+        UUID newlyLinkedClient = UUID.randomUUID();
+        UUID legacyOperatorClient = UUID.randomUUID();
+        UUID evaluationId = UUID.randomUUID();
+        String eligible = """
+                {"eligibility":"eligible","complete":true,"source":"server","policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        String detail = """
+                {"policyVersion":"v1","evaluationId":"%s"}
+                """.formatted(evaluationId);
+        insertEvent("recall_eligibility", null, newlyLinkedClient, "web", at.plusHours(1), "web", eligible);
+        insertEvent("recall_detail_open", null, newlyLinkedClient, "web", at.plusHours(2), "web", detail);
+        var webBefore = metricsQuery.summarizeCalendar(window.from(), window.to());
+        var datedBefore = launch.calendarSummary(window);
+        var launchBefore = card(launch.summarize(window), "calendar");
+        assertThat(webBefore.recallEligibleActors()).isEqualTo(1);
+        assertThat(webBefore.recallDetailOpenActors()).isEqualTo(1);
+        assertThat(datedBefore).isEqualTo(webBefore);
+        assertThat(launchBefore.metrics().get("recallDetailActors").value()).isEqualTo(1L);
+
+        insertEvent("recall_eligibility", operator, newlyLinkedClient, "operator", at.plusHours(3), "android_native", eligible);
+        insertEvent("app_open", operator, legacyOperatorClient, "operator", at.minusHours(1), "ios_native", "{}");
+        insertEvent("recall_eligibility", null, newlyLinkedClient, "anonymous", at.plusHours(4), "macos_native", eligible);
+        insertEvent("recall_detail_open", null, newlyLinkedClient, "anonymous", at.plusHours(5), "macos_native", detail);
+        insertEvent("recall_eligibility", null, legacyOperatorClient, "anonymous", at.plusHours(4), "macos_native", eligible);
+        insertEvent("recall_detail_open", null, legacyOperatorClient, "anonymous", at.plusHours(5), "macos_native", detail);
+        insertEvent("recall_eligibility", other, legacyOperatorClient, "known", at.plusHours(6), "macos_native", eligible);
+        insertEvent("recall_detail_open", other, legacyOperatorClient, "known", at.plusHours(7), "macos_native", detail);
+
+        assertThat(metricsQuery.summarizeCalendar(window.from(), window.to())).isEqualTo(webBefore);
+        assertThat(launch.calendarSummary(window)).isEqualTo(datedBefore);
+        assertThat(card(launch.summarize(window), "calendar")).isEqualTo(launchBefore);
+        assertThat(metricsQuery.summarizeCalendar(window.from(), window.to(), "android_native").recallEligibleActors()).isZero();
+        var mac = metricsQuery.summarizeCalendar(window.from(), window.to(), "macos_native");
+        assertThat(mac.recallEligibleActors()).isEqualTo(1);
+        assertThat(mac.recallDetailOpenActors()).isEqualTo(1);
+    }
+
+    @Test
+    void nativeCalendarHonorsConfiguredAccountsAndDurableMergeLinksAfterTheWindow() {
+        var from = kstDayStart();
+        var to = from.plusDays(28);
+        var operator = UUID.randomUUID();
+        var reviewer = UUID.randomUUID();
+        var regular = UUID.randomUUID();
+        var operatorClient = UUID.randomUUID();
+        var mergeClient = UUID.randomUUID();
+        var observation = new AnalyticsObservation(jdbcTemplate, createAccount(operator), createAccount(reviewer));
+        var scoped = new AnalyticsMetricsQuery(jdbcTemplate, observation);
+        var at = from.plusHours(1);
+
+        insertEvent("calendar_open", operator, operatorClient, "late-operator", to.plusHours(1), "android_native", "{}");
+        insertEvent("calendar_open", null, mergeClient, "server-merge-origin", to, "ios_native", "{}");
+        jdbcTemplate.update("update analytics_events set excluded_origin_event = true where session_id = 'server-merge-origin'");
+
+        insertEvent("calendar_open", null, operatorClient, "anonymous-client", at, "windows_native", "{}");
+        insertEvent("calendar_open", null, null, "late-operator", at, "windows_native", "{}");
+        insertEvent("calendar_open", null, mergeClient, "from-merge-client", at, "windows_native", "{}");
+        insertEvent("calendar_open", null, null, "server-merge-origin", at, "windows_native", "{}");
+        insertEvent("calendar_open", reviewer, null, "reviewer", at, "windows_native", "{}");
+        insertEvent("calendar_open", null, null, "qa", at, "windows_native", "{\"test\":true}");
+        insertEvent("calendar_open", null, null, "on-end-boundary", to, "windows_native", "{}");
+        insertEvent("calendar_open", regular, mergeClient, "server-merge-origin", at, "windows_native",
+                "{\"excluded_origin_event\":true}");
+
+        assertThat(scoped.summarizeCalendar(from, to, "windows_native").calendarOpenActors()).isOne();
+        assertThat(scoped.summarizeCalendar(from, to, "android_native").calendarOpenActors()).isZero();
+        assertThat(scoped.summarizeCalendar(from, to, "ios_native").calendarOpenActors()).isZero();
+    }
+
+    @Test
     void osFamilyDimensionMergesHistoricalAndNormalizedIosKeys() {
         OffsetDateTime from = kstDayStart();
         insertEvent("app_open", null, UUID.randomUUID(), "session-1", from.plusHours(1), "ios_native", "{\"osFamily\":\"iOS\"}");

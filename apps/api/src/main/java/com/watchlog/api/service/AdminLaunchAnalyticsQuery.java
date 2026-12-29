@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 import static com.watchlog.api.service.AnalyticsMetricsQuery.RESOLVED_EVENTS_CTE;
+import static com.watchlog.api.service.AnalyticsMetricsQuery.WEB_CALENDAR_RESOLVED_EVENTS_CTE;
 
 final class AdminLaunchAnalyticsQuery {
     private static final LocalDate CALENDAR_FROM = LocalDate.of(2026, 12, 22);
@@ -31,7 +32,7 @@ final class AdminLaunchAnalyticsQuery {
             "daySelectActors", "eligibleActors", "ineligibleActors", "unknownActors", "recallImpressionActors",
             "recallDetailActors"};
 
-    private static final String OBSERVED = RESOLVED_EVENTS_CTE + """
+    private static final String OBSERVED_ROWS = """
             , observed as (
                 select e.*, nullif(btrim(e.session_id), '') as session_key,
             """ + AnalyticsPlatform.CASE + """
@@ -39,6 +40,8 @@ final class AdminLaunchAnalyticsQuery {
                 from base e
             )
             """;
+
+    private static final String OBSERVED = RESOLVED_EVENTS_CTE + OBSERVED_ROWS;
 
     private static final String CALENDAR_EVENTS = """
             , calendar_events as (
@@ -79,7 +82,7 @@ final class AdminLaunchAnalyticsQuery {
 
     private Card calendar(AdminAnalyticsWindow window) {
         var coverage = new Coverage(window, CALENDAR_FROM);
-        var row = query(coverage, CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
+        var row = calendarRow(coverage);
         var metrics = new LinkedHashMap<String, Metric>();
         String[] columns = {"entry_actors", "open_actors", "month_actors", "day_actors", "eligible_actors",
                 "ineligible_actors", "unknown_actors", "impression_actors", "detail_actors"};
@@ -90,11 +93,18 @@ final class AdminLaunchAnalyticsQuery {
     }
 
     AdminCalendarAnalyticsDto calendarSummary(AdminAnalyticsWindow window) {
-        var row = query(new Coverage(window, window.start()), CALENDAR_EVENTS + AnalyticsMetricsQuery.CALENDAR_ROLLUP);
+        var row = calendarRow(new Coverage(window, window.start()));
         return new AdminCalendarAnalyticsDto(window.from(), window.to(), number(row, "entry_actors"),
                 number(row, "open_actors"), number(row, "month_actors"), number(row, "day_actors"),
                 number(row, "eligible_actors"), number(row, "ineligible_actors"), number(row, "unknown_actors"),
                 number(row, "impression_actors"), number(row, "detail_actors"));
+    }
+
+    private Map<String, Object> calendarRow(Coverage coverage) {
+        if (!coverage.hasDays()) return Map.of();
+        var to = coverage.window().to();
+        return jdbc.queryForMap(WEB_CALENDAR_RESOLVED_EVENTS_CTE + OBSERVED_ROWS + CALENDAR_EVENTS
+                + AnalyticsMetricsQuery.CALENDAR_ROLLUP, observation.parameters(to, coverage.from(), to));
     }
 
     private static final String TICKET_EVENTS = """

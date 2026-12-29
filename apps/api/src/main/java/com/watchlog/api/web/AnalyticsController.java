@@ -26,9 +26,10 @@ public class AnalyticsController {
     public TrackAnalyticsEventResponse trackEvent(
             @Valid @RequestBody TrackAnalyticsEventRequest req,
             @RequestHeader(value = "X-User-Id", required = false) UUID userId,
-            @RequestHeader(value = "X-Client-Id", required = false) UUID clientId
+            @RequestHeader(value = "X-Client-Id", required = false) UUID clientId,
+            @RequestHeader(value = "X-Client-Platform", required = false) String clientPlatform
     ) {
-        return analyticsService.trackEvent(req, userId, clientId);
+        return analyticsService.trackEvent(req, userId, clientId, clientPlatform);
     }
 
     @GetMapping("/me/report")

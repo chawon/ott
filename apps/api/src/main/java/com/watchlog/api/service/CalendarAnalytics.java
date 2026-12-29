@@ -13,7 +13,9 @@ final class CalendarAnalytics {
     private static final Set<String> CALENDAR_EVENTS = Set.of(
             "calendar_entry_impression", "calendar_open", "calendar_month_change", "calendar_day_select");
     private static final Set<String> RECALL_EVENTS = Set.of("recall_eligibility", "recall_impression", "recall_detail_open");
-    private static final Set<String> PLATFORMS = Set.of("web", "pwa", "twa");
+    private static final Set<String> WEB_PLATFORMS = Set.of("web", "pwa", "twa");
+    private static final Set<String> NATIVE_PLATFORMS = Set.of(
+            "android_native", "ios_native", "macos_native", "windows_native");
     private static final Set<String> ELIGIBILITY = Set.of("eligible", "ineligible", "unknown");
     private static final Set<String> SOURCES = Set.of("server", "local", "unknown");
 
@@ -23,8 +25,17 @@ final class CalendarAnalytics {
         return name.startsWith("calendar_") || name.startsWith("recall_");
     }
 
-    static Map<String, Object> properties(TrackAnalyticsEventRequest request, Map<String, Object> incoming) {
-        if (request.eventId() == null || request.occurredAt() == null || !PLATFORMS.contains(request.platform())) {
+    static boolean isNativePlatform(String platform) {
+        return platform != null && NATIVE_PLATFORMS.contains(platform);
+    }
+
+    static Map<String, Object> properties(TrackAnalyticsEventRequest request, Map<String, Object> incoming,
+                                          String clientPlatform) {
+        if (isNativePlatform(clientPlatform) && !clientPlatform.equals(request.platform())) {
+            throw new IllegalArgumentException("Calendar platform must match X-Client-Platform");
+        }
+        if (request.eventId() == null || request.occurredAt() == null
+                || !(WEB_PLATFORMS.contains(request.platform()) || isNativePlatform(request.platform()))) {
             throw invalid();
         }
         var safe = new LinkedHashMap<String, Object>();

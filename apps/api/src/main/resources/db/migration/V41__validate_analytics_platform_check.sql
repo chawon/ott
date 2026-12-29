@@ -1,0 +1,1 @@
+alter table analytics_events validate constraint analytics_events_platform_check;

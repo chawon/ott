@@ -150,13 +150,18 @@ public class AnalyticsService {
     }
 
     @Transactional
-    public TrackAnalyticsEventResponse trackEvent(TrackAnalyticsEventRequest req, UUID userId, UUID clientId) {
+    public TrackAnalyticsEventResponse trackEvent(TrackAnalyticsEventRequest req, UUID userId, UUID clientId,
+                                                  String clientPlatform) {
         UUID eventId = req.eventId() == null ? UUID.randomUUID() : req.eventId();
         OffsetDateTime occurredAt = req.occurredAt() == null ? OffsetDateTime.now() : req.occurredAt();
         Map<String, Object> properties = req.properties() == null ? Map.of() : req.properties();
         boolean calendarEvent = CalendarAnalytics.applies(req.eventName());
         boolean ticketEvent = !calendarEvent && StoryTicketAnalytics.applies(req.eventName(), properties);
-        if (calendarEvent) properties = CalendarAnalytics.properties(req, properties);
+        if (calendarEvent) {
+            properties = CalendarAnalytics.properties(req, properties, clientPlatform);
+        } else if (CalendarAnalytics.isNativePlatform(req.platform()) && !"ios_native".equals(req.platform())) {
+            throw new IllegalArgumentException("This platform is only supported for calendar and recall events");
+        }
         UUID eventUserId = ticketEvent ? null : userId;
         String incomingSession = ticketEvent ? StoryTicketAnalytics.sessionId(req.sessionId()) : req.sessionId();
         String sessionId = (incomingSession == null || incomingSession.isBlank())
@@ -707,9 +712,15 @@ public class AnalyticsService {
     }
 
     @Transactional(readOnly = true)
-    public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end) {
+    public AdminCalendarAnalyticsDto adminCalendarAnalytics(String token, LocalDate end, String platform) {
         verifyAdminToken(token);
+        if (platform != null && !CalendarAnalytics.isNativePlatform(platform)) {
+            throw new IllegalArgumentException("platform must be a native calendar platform");
+        }
         var window = AdminAnalyticsWindow.completed(28, end, OffsetDateTime.now(reportClock.withZone(KST)));
+        if (platform != null) {
+            return analyticsMetricsQuery.summarizeCalendar(window.from(), window.to(), platform);
+        }
         var legacy = end == null ? analyticsMetricsQuery.summarizeCalendar(window.from(), window.to())
                 : launchAnalytics.calendarSummary(window);
         return new AdminCalendarAnalyticsDto(legacy.from(), legacy.to(), legacy.calendarEntryActors(),

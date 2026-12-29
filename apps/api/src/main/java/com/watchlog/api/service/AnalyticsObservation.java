@@ -25,19 +25,23 @@ public class AnalyticsObservation {
             """;
 
     // All retained evidence participates. The event range belongs to the caller's query.
-    static final String EVENT_EXCLUSIONS = EXCLUDED_ACCOUNTS + """
-            , excluded_links as (
-                select e.client_id, nullif(btrim(e.session_id), '') as session_id
-                from analytics_events e join excluded_accounts account on account.id = e.user_id
-                union all
-                select e.client_id, nullif(btrim(e.session_id), '')
-                from analytics_events e where e.excluded_origin_event
-            ), excluded_clients as (
-                select distinct client_id from excluded_links where client_id is not null
-            ), excluded_sessions as (
-                select distinct session_id from excluded_links where session_id is not null
-            )
-            """;
+    static final String EVENT_EXCLUSIONS = EXCLUDED_ACCOUNTS + excludedEventLinks("analytics_events");
+
+    static String excludedEventLinks(String evidenceRelation) {
+        return """
+                , excluded_links as (
+                    select e.client_id, nullif(btrim(e.session_id), '') as session_id
+                    from %1$s e join excluded_accounts account on account.id = e.user_id
+                    union all
+                    select e.client_id, nullif(btrim(e.session_id), '')
+                    from %1$s e where e.excluded_origin_event
+                ), excluded_clients as (
+                    select distinct client_id from excluded_links where client_id is not null
+                ), excluded_sessions as (
+                    select distinct session_id from excluded_links where session_id is not null
+                )
+                """.formatted(evidenceRelation);
+    }
 
     // An explicitly identified different account takes precedence over a shared client or session.
     static final String EVENT_FILTER = """
