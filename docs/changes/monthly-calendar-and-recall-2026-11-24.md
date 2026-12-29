@@ -186,7 +186,7 @@ Android팀이 12월 22일 15시 38분(KST)에 [`main` `65781d7`에서 정식 트
 | 정식 앱의 TalkBack | 한·영 음성 합성과 날짜 간 포커스 이동을 확인했다. 실제 안내 문구를 듣고 상세에서 돌아온 뒤 포커스가 복원되는지 확인하는 일이 남았다. |
 | 별도 앱 `app.ottline.dev`, 합성 계정 | 오프라인 편집 후 앱을 업데이트해도 연결 정보와 기록·이력 ID, 미전송 편집이 유지됐다. 서버 오류 두 차례와 추가 편집 후 재연결했을 때 서버가 변경을 한 번 수락했고 대기열이 비었다. 정식 앱에서는 내부 DB와 미전송 편집을 직접 대조하지 않았다. |
 
-[Android #345](https://github.com/chawon/ott/issues/345)에서 TalkBack 확인과 폴더블 접기·펼치기, 태블릿의 600dp·700dp 화면 전환을 이어간다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인할 때까지 신규 달력·회상 이벤트 전송은 꺼 둔다.
+[Android #345](https://github.com/chawon/ott/issues/345)에서 TalkBack 확인과 폴더블 접기·펼치기, 태블릿의 600dp·700dp 화면 전환을 이어간다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인하기 전까지는 신규 달력·회상 이벤트 전송을 보류했다.
 
 ## 선행 기술 검토 연결 (`#179` · `#180`)
 
@@ -217,3 +217,11 @@ Android팀이 12월 22일 15시 38분(KST)에 [`main` `65781d7`에서 정식 트
 - Web 교체 직후 공개 버전 경로에서 502가 한 번 발생했다. 이후 버전 경로 10회와 한·영 타임라인 각 4회 모두 200을 반환했다. 원인은 미확정이며 다음 배포에서 Web의 트래픽 수신 시점과 준비 상태를 대조한다.
 - 설치형 Chromium의 오프라인 재실행과 재연결은 [격리 검증](https://github.com/chawon/ott/issues/324#issuecomment-7901098919)에서 확인했다. 실제 휴대폰 설치판과 화면 읽기 음성은 추가 확인이 필요하다.
 - 2026년 12월 22일부터 2027년 1월 18일까지 온전한 28일(KST)을 집계한다. [본부 #158](https://github.com/chawon/ott/issues/158)에서 1월 19일 이후 달력 탐색과 회상 자격 대비 상세 진입을 검토해 월간 이미지 저장·공유 여부를 결정한다.
+
+## 12월 29일 네이티브 이벤트 운영 수신
+
+[API #348](https://github.com/chawon/ott/pull/348)을 병합한 [`e584255`](https://github.com/chawon/ott/commit/e58425563a577c584f3a9cd4d1c739889f469ced)에서 [API 테스트 367건](https://github.com/chawon/ott/actions/runs/52421988562)이 통과했다. [격리 검증](https://github.com/chawon/ott/issues/344#issuecomment-8169383991)에서는 달력 4종·회상 3종과 교차 플랫폼 구분, 이전 설치판 호환, 운영자 제외를 대조했다.
+
+- [운영 API](https://github.com/chawon/ott/actions/runs/52422940498)의 V40·V41 적용과 플랫폼 제약 검증을 확인했다. [본부 수신 검사](https://github.com/chawon/ott/issues/344#issuecomment-8170160470)에서 플랫폼별로 `test:true`인 달력 열기와 회상 자격을 한 번씩 보냈다. 최초 8건만 수락했고 같은 8건의 재전송에는 모두 `accepted:false`를 반환했다. 확인 후 합성 이벤트 8건을 정리했다.
+- Web 기본 조회, 종료일 지정 조회와 출시 보드의 28일 집계가 배포 전후에 일치했다. [같은 커밋의 Web 배포](https://github.com/chawon/ott/actions/runs/52423411658) 후에도 세 응답을 재확인했다.
+- [Android](https://github.com/chawon/ott/issues/345#issuecomment-8170166451)·[Apple](https://github.com/chawon/ott/issues/346#issuecomment-8170166960)·[Windows](https://github.com/chawon/ott/issues/347#issuecomment-8170167456) 담당에게 수신 확인을 전달했다. 앱의 실제 전송 시작 버전과 재시도 결과는 플랫폼별로 확인한다.
