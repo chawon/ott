@@ -120,10 +120,6 @@ function buildQuery(params: Record<string, string | undefined>) {
   return s ? `?${s}` : "";
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 const FUTURE_LOADING_MESSAGES_KO = [
   "남겨둔 이야기를 펼쳐보고 있어요.",
   "마음에 남았던 작품들을 살펴보고 있어요.",
@@ -1114,7 +1110,7 @@ function TimelinePageContent({ scope }: { scope: string }) {
     const d = String(now.getDate()).padStart(2, "0");
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
-    return `watchlog-timeline-${y}${m}${d}-${hh}${mm}.csv`;
+    return `ottline-timeline-${y}${m}${d}-${hh}${mm}.csv`;
   }
 
   async function exportTimelineCsv() {
@@ -1144,8 +1140,8 @@ function TimelinePageContent({ scope }: { scope: string }) {
         tQuick,
       );
       setExportStatus(tAccount("statusExportSuccess"));
-    } catch (error) {
-      setExportStatus(getErrorMessage(error, tAccount("statusExportFailed")));
+    } catch {
+      setExportStatus(tAccount("statusExportFailed"));
     } finally {
       setExporting(false);
     }
@@ -1272,6 +1268,7 @@ function TimelinePageContent({ scope }: { scope: string }) {
             {recallRecord && recallEvaluation ? (
               <TimelineRecallCard
                 log={recallRecord}
+                recallWindow={recallEvaluation.candidate?.window}
                 href={calendarDetailHref(recallRecord, calendar, "recall")}
                 onVisible={trackRecallImpression}
                 onOpen={() => {

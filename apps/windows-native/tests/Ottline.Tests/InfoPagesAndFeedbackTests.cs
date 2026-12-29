@@ -49,12 +49,13 @@ public sealed class InfoPagesAndFeedbackTests
         var about = InfoPagesContent.GetAbout(locale);
         Assert.Equal(6, about.Platforms.Count);
         Assert.Single(about.Platforms, p => p.IsCurrentPlatform);
-        Assert.DoesNotContain(about.Platforms, p => p.Title.Contains("ChatGPT", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(about.Platforms, p => p.Number == "06" && p.Title.Contains("ChatGPT", StringComparison.OrdinalIgnoreCase) && p.HasSecondaryLink);
+        Assert.DoesNotContain(about.Platforms, p => p.Title.Contains("토스", StringComparison.OrdinalIgnoreCase) || p.Title.Contains("Toss", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(3, about.ExtensionLinks.Count);
         Assert.Equal(3, about.GuideLinks.Count);
 
         var faq = InfoPagesContent.GetFaq(locale);
-        Assert.Equal(6, faq.Items.Count);
+        Assert.Equal(8, faq.Items.Count);
         Assert.All(faq.Items, item =>
         {
             Assert.False(string.IsNullOrWhiteSpace(item.Question));

@@ -29,7 +29,7 @@ const sharedAccess = {
     "연결한 앱에서는 기록을 읽을 수 있어요. 새 기록은 ottline에서 남겨요.",
   ],
   en: [
-    "The app can read the title, year, media type, cover, status, reaction, platform, and watch or reading date.",
+    "The app can read the title, year, media type, cover, status, feeling, platform, and watch or reading date.",
     "Notes, places, and occasions are shared only if you opt in during connection.",
     "The connection is read-only. You keep new records in ottline.",
   ],
@@ -51,7 +51,7 @@ const chatGptCopy = {
     widget: {
       metaTitle: "ottline ChatGPT 위젯",
       hero: {
-        eyebrow: "ottline for ChatGPT",
+        eyebrow: "ChatGPT용 ottline",
         title: "내 최근 기록",
         copy: "ottline에 동기화한 영화·시리즈·책 기록을 여기서 볼 수 있어요.",
       },
@@ -81,7 +81,7 @@ const chatGptCopy = {
       },
     },
     page: {
-      metaTitle: "ottline for ChatGPT",
+      metaTitle: "ChatGPT용 ottline",
       metaDescription: "ottline에 동기화한 최근 영화·시리즈·책 기록을 ChatGPT에서 확인하세요.",
       heroTitle: "최근 기록을 ChatGPT에서도 볼 수 있어요",
       heroDescription: "내 타임라인을 연결하면 ottline에 남긴 영화·시리즈·책 기록을 대화에서 불러올 수 있어요.",
@@ -137,7 +137,7 @@ const chatGptCopy = {
       hero: {
         eyebrow: "ottline for ChatGPT",
         title: "My recent records",
-        copy: "See the movies, series, and books you recently logged and synced to ottline.",
+        copy: "See the movies, series, and books you recently recorded and synced to ottline.",
       },
       status: {
         signedOut: "Load your recent records to connect ottline.",
@@ -166,7 +166,7 @@ const chatGptCopy = {
     },
     page: {
       metaTitle: "ottline for ChatGPT",
-      metaDescription: "See the movies, series, and books you recently logged in ottline, right in ChatGPT.",
+      metaDescription: "See the movies, series, and books you recently recorded in ottline, right in ChatGPT.",
       heroTitle: "See your recent records in ChatGPT",
       heroDescription: "Connect your ottline timeline to see what you watched and read recently right in the chat.",
       cards: {

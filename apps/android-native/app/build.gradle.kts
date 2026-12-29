@@ -21,6 +21,8 @@ val releaseVersionName = (project.findProperty("releaseVersionName") as String?)
 val debugApiBaseUrl = (project.findProperty("debugApiBaseUrl") as String?)
     ?: "https://unmellow-dimple-untouchably.ngrok-free.dev"
 val debugAppIdSuffix = (project.findProperty("debugAppIdSuffix") as String?) ?: ".dev"
+val calendarNativeAnalyticsEnabled =
+    (project.findProperty("calendarNativeAnalyticsEnabled") as String?)?.toBooleanStrictOrNull() ?: false
 
 android {
     namespace = "app.ottline"
@@ -45,6 +47,11 @@ android {
         versionName = releaseVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField(
+            "boolean",
+            "CALENDAR_NATIVE_ANALYTICS_ENABLED",
+            calendarNativeAnalyticsEnabled.toString()
+        )
         vectorDrawables {
             useSupportLibrary = true
         }

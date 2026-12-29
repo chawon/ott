@@ -609,24 +609,92 @@ public enum BookshelfBuilder {
         (9, "900", "역사", "History")
     ]
 
+    private static func isbn13CheckDigit(firstTwelveDigits: String) -> String {
+        var sum = 0
+        for (index, ch) in firstTwelveDigits.enumerated() {
+            let digit = ch.wholeNumberValue ?? 0
+            sum += digit * (index % 2 == 0 ? 1 : 3)
+        }
+        return String((10 - (sum % 10)) % 10)
+    }
+
+    public static func isValidIsbn13(_ value: String) -> Bool {
+        guard value.count == 13, value.allSatisfy({ $0.isNumber }) else { return false }
+        let prefix12 = String(value.prefix(12))
+        return isbn13CheckDigit(firstTwelveDigits: prefix12) == String(value.suffix(1))
+    }
+
+    public static func isValidIsbn10(_ value: String) -> Bool {
+        let upper = value.uppercased()
+        guard upper.count == 10 else { return false }
+        let chars = Array(upper)
+        var sum = 0
+        for index in 0..<10 {
+            let ch = chars[index]
+            let digit: Int
+            if index == 9 && ch == "X" {
+                digit = 10
+            } else if let d = ch.wholeNumberValue {
+                digit = d
+            } else {
+                return false
+            }
+            sum += digit * (10 - index)
+        }
+        return sum % 11 == 0
+    }
+
+    public static func isbn10ToIsbn13(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let tokens = raw.split { $0 == " " || $0 == "," || $0 == ";" || $0 == "/" }
+        for token in tokens {
+            let cleaned = token.uppercased().filter { $0.isNumber || $0 == "X" }
+            if isValidIsbn10(cleaned) {
+                let prefix12 = "978" + String(cleaned.prefix(9))
+                return prefix12 + isbn13CheckDigit(firstTwelveDigits: prefix12)
+            }
+        }
+        let allCleaned = raw.uppercased().filter { $0.isNumber || $0 == "X" }
+        if isValidIsbn10(allCleaned) {
+            let prefix12 = "978" + String(allCleaned.prefix(9))
+            return prefix12 + isbn13CheckDigit(firstTwelveDigits: prefix12)
+        }
+        return nil
+    }
+
     public static func normalizeIsbn13(_ raw: String?) -> String? {
         guard let raw else { return nil }
         let tokens = raw.split { $0 == " " || $0 == "," || $0 == ";" || $0 == "/" }
         for token in tokens {
-            let digits = token.filter { $0.isNumber }
-            if digits.count == 13 && (digits.hasPrefix("978") || digits.hasPrefix("979")) {
-                return String(digits)
+            let digits = String(token.filter { $0.isNumber })
+            if digits.count == 13 && (digits.hasPrefix("978") || digits.hasPrefix("979")) && isValidIsbn13(digits) {
+                return digits
             }
         }
-        let allDigits = raw.filter { $0.isNumber }
-        if allDigits.count == 13 && (allDigits.hasPrefix("978") || allDigits.hasPrefix("979")) {
-            return String(allDigits)
+        let allDigits = String(raw.filter { $0.isNumber })
+        if allDigits.count == 13 && (allDigits.hasPrefix("978") || allDigits.hasPrefix("979")) && isValidIsbn13(allDigits) {
+            return allDigits
         }
         return nil
     }
 
     public static func normalizeBookIsbn13(_ title: Title) -> String? {
-        normalizeIsbn13(title.isbn13) ?? normalizeIsbn13(title.providerId)
+        normalizeIsbn13(title.isbn13)
+            ?? normalizeIsbn13(title.providerId)
+            ?? isbn10ToIsbn13(title.isbn10)
+            ?? isbn10ToIsbn13(title.providerId)
+    }
+
+    /// Deterministic `.task(id:)` key for KDC classification prefetching.
+    /// Distinguishes actual normalized ISBN-13 set changes (e.g. 1-book A -> 1-book B or ISBN correction)
+    /// while staying invariant to log/title ordering and duplicate ISBNs.
+    public static func classificationPrefetchKey(locale: String, titles: [Title]) -> String {
+        let sortedUniqueIsbns = Set(
+            titles
+                .filter { $0.type == .book }
+                .compactMap { normalizeBookIsbn13($0) }
+        ).sorted()
+        return "\(locale)|\(sortedUniqueIsbns.joined(separator: ","))"
     }
 
     public static func kdcCategoryName(major: Int, locale: String) -> String {

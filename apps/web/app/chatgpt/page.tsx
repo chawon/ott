@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 
 import { getChatGptCopy, resolveChatGptLocale } from "@/lib/chatgpt/copy";
+import { localizedPath } from "@/lib/seo";
 
 const canonicalUrl = "https://ottline.app/chatgpt";
 
@@ -36,7 +37,7 @@ export default async function ChatGptPage() {
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
       <header className="max-w-2xl space-y-3">
         <p className="text-sm font-bold text-brand-navy dark:text-foreground">
-          ottline for ChatGPT
+          {copy.metaTitle}
         </p>
         <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
           {copy.heroTitle}
@@ -61,7 +62,7 @@ export default async function ChatGptPage() {
           <div className="space-y-1 border-t border-border pt-4">
             <h2 className="font-semibold">{copy.cards.disconnectTitle}</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">{copy.cards.disconnectBody}</p>
-            <a className={link + " inline-flex min-h-11 items-center text-sm"} href={`/${locale}/account`}>
+            <a className={link + " inline-flex min-h-11 items-center text-sm"} href={localizedPath(locale, "/account")}>
               {copy.cards.mySpaceLink}
             </a>
           </div>
@@ -76,7 +77,7 @@ export default async function ChatGptPage() {
       </div>
 
       <footer className="flex flex-wrap gap-x-5 text-sm text-muted-foreground">
-        <a className={link + " inline-flex min-h-11 items-center"} href={`/${locale}/privacy`}>
+        <a className={link + " inline-flex min-h-11 items-center"} href={localizedPath(locale, "/privacy")}>
           {copy.privacyLabel}
         </a>
         <a className={link + " inline-flex min-h-11 items-center"} href="mailto:contact@ottline.app">

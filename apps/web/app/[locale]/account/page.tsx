@@ -55,10 +55,6 @@ type DeviceSummary = {
   lastSeenAt: string;
 };
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 export default function AccountPage() {
   const tProfile = useTranslations("Profile");
   const tAccount = useTranslations("Account");
@@ -233,7 +229,7 @@ export default function AccountPage() {
       setStatus(tAccount("statusUnlinked"));
     } catch (error) {
       if (!(error instanceof LocalDataUnavailable))
-        setStatus(getErrorMessage(error, tAccount("statusUnlinkFailed")));
+        setStatus(tAccount("statusUnlinkFailed"));
     } finally {
       setLoading(false);
     }
@@ -259,7 +255,7 @@ export default function AccountPage() {
       setStatus(tAccount("statusResetAll"));
     } catch (error) {
       if (!(error instanceof LocalDataUnavailable))
-        setStatus(getErrorMessage(error, tAccount("statusResetFailed")));
+        setStatus(tAccount("statusResetFailed"));
     } finally {
       setLoading(false);
     }
@@ -282,8 +278,8 @@ export default function AccountPage() {
       await resetLocalState();
       setStatus(tAccount("statusAccountDeleted"));
       window.location.reload();
-    } catch (error) {
-      setStatus(getErrorMessage(error, tAccount("statusAccountDeleteFailed")));
+    } catch {
+      setStatus(tAccount("statusAccountDeleteFailed"));
     } finally {
       setLoading(false);
     }
@@ -294,7 +290,7 @@ export default function AccountPage() {
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
-    return `watchlog-export-${y}${m}${d}.csv`;
+    return `ottline-export-${y}${m}${d}.csv`;
   }
 
   function recoveryCardFileName() {
@@ -302,7 +298,7 @@ export default function AccountPage() {
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
-    return `ottline-code-card-${y}${m}${d}.png`;
+    return `ottline-recovery-card-${y}${m}${d}.png`;
   }
 
   async function saveRecoveryCard() {
@@ -323,10 +319,8 @@ export default function AccountPage() {
       });
       await downloadBlob(blob, recoveryCardFileName());
       setRecoveryCardStatus(tAccount("statusRecoveryCardSaved"));
-    } catch (error) {
-      setRecoveryCardStatus(
-        getErrorMessage(error, tAccount("statusRecoveryCardFailed")),
-      );
+    } catch {
+      setRecoveryCardStatus(tAccount("statusRecoveryCardFailed"));
     } finally {
       setRecoveryCardSaving(false);
     }
@@ -355,8 +349,8 @@ export default function AccountPage() {
         tQuick,
       );
       setExportStatus(tAccount("statusExportSuccess"));
-    } catch (error) {
-      setExportStatus(getErrorMessage(error, tAccount("statusExportFailed")));
+    } catch {
+      setExportStatus(tAccount("statusExportFailed"));
     } finally {
       setExporting(false);
     }
@@ -386,7 +380,7 @@ export default function AccountPage() {
     } catch {
       setRecoveryCardStatus(
         copy(
-          "복사하지 못했어요. 코드를 직접 선택하거나 보관 카드로 저장해 주세요.",
+          "복사하지 못했어요. 코드를 직접 선택하거나 복구 카드로 저장해 주세요.",
           "Could not copy. Select the code or save a recovery card.",
         ),
       );
@@ -395,7 +389,7 @@ export default function AccountPage() {
 
   const heading = (
       <header className={styles.heading}>
-        <p className={styles.eyebrow}>{copy("나의 공간", "MY SPACE")}</p>
+        <p className={styles.eyebrow}>{copy("내 공간", "MY SPACE")}</p>
         <h1>{copy("어디서든, 나의 기록", "Your records, wherever you are")}</h1>
         <p>
           {copy(
@@ -441,13 +435,13 @@ export default function AccountPage() {
       )}
       <section
         className={styles.panel}
-        aria-label={copy("나의 프로필", "My profile")}
+        aria-label={copy("내 프로필", "My profile")}
       >
         <div className={styles.profile}>
           <ProfileAvatar personaKey={profile?.personaKey} size={80} />
           <div className={styles.profileCopy}>
             <p className={styles.eyebrow}>
-              {copy("나의 프로필", "My profile")}
+              {copy("내 프로필", "My profile")}
             </p>
             <h2>
               {profile?.nickname ||
@@ -630,7 +624,7 @@ export default function AccountPage() {
             </summary>
             <p>
               {copy(
-                "기록이 남아 있는 다른 기기의 내 공간이나, 개인적으로 보관한 보관 카드에서 코드를 찾아보세요.",
+                "기록이 남아 있는 다른 기기의 내 공간이나, 개인적으로 저장해 둔 복구 카드에서 코드를 찾아보세요.",
                 "Look in My space on a device that still has your records, or in a recovery card you saved privately.",
               )}
             </p>

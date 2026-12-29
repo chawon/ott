@@ -83,6 +83,7 @@ export async function readCalendarMonth(
 }
 
 export type RecallEligibility = "eligible" | "ineligible" | "unknown";
+export type RecallWindow = "year" | "six_months" | "month";
 
 export type RecallEvaluation = {
   eligibility: "eligible" | "ineligible";
@@ -91,7 +92,7 @@ export type RecallEvaluation = {
   evaluatedAt: string;
   localDate: string;
   weekStart: string;
-  candidate: { window: "year" | "six_months" | "month"; record: WatchLog } | null;
+  candidate: { window?: RecallWindow; record: WatchLog } | null;
 };
 
 export async function readRecallEvaluation(

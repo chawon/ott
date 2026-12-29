@@ -1130,7 +1130,7 @@ public sealed class CopyAlignmentAndToastTests
         }
     }
 
-    private static class WpfDispatcherTestHost
+    internal static class WpfDispatcherTestHost
     {
         private static readonly Lazy<System.Windows.Threading.Dispatcher> LazyDispatcher = new(StartStaDispatcher, isThreadSafe: true);
 

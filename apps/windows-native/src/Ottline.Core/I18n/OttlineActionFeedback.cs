@@ -47,9 +47,7 @@ public static class RecoveryCardCopy
         var isEn = strings.IsEn;
         var preset = StorybookAvatarPresetExtensions.FromKey(settings.AvatarPreset);
         var presetLabel = isEn ? preset.LabelEn() : preset.LabelKo();
-        var displayName = string.IsNullOrWhiteSpace(settings.DisplayName)
-            ? strings.DefaultProfileDisplayName
-            : settings.DisplayName.Trim();
+        var displayName = ProfileDisplayName.ResolveForDisplay(settings.DisplayName, settings.Locale);
         var code = RecoveryCodeValidator.NormalizeUsableCode(settings.RecoveryCode)
                    ?? throw new InvalidOperationException(
                        "A verified record connection code is required to build a recovery card.");
@@ -93,9 +91,7 @@ public static class RecapCardCopy
         var effectivePeriod = string.IsNullOrWhiteSpace(periodLabel)
             ? strings.RecapCardDefaultPeriodLabel
             : periodLabel.Trim();
-        var displayName = string.IsNullOrWhiteSpace(settings.DisplayName)
-            ? strings.DefaultProfileDisplayName
-            : settings.DisplayName.Trim();
+        var customName = ProfileDisplayName.NormalizeCustomName(settings.DisplayName);
 
         var topPlatform = report.TopPlatforms.FirstOrDefault().Label ?? (isEn ? "Various platforms" : "다양한 곳");
         var rawTopPlace = report.TopPlaces.FirstOrDefault().Label;
@@ -109,11 +105,13 @@ public static class RecapCardCopy
 
         return new RecapCardCopyData(
             Header: isEn ? $"ottline · {effectivePeriod}" : $"ottline · {effectivePeriod} 리캡",
-            Headline: isEn ? $"{displayName}’s timeline recap" : $"{displayName}님의 타임라인 돌아보기",
+            Headline: customName != null
+                ? (isEn ? $"{customName}’s timeline recap" : $"{customName}님의 타임라인 돌아보기")
+                : (isEn ? "My timeline recap" : "내 타임라인 돌아보기"),
             TotalLabel: isEn ? "Total records" : "함께한 전체 기록",
             TotalValue: isEn
                 ? $"{report.TotalLogs} {(report.TotalLogs == 1 ? "record" : "records")} ({report.DoneCount} finished)"
-                : $"{report.TotalLogs}편 (완주 {report.DoneCount})",
+                : $"{report.TotalLogs}건 (완료 {report.DoneCount})",
             BreakdownLabel: isEn ? "Video · books" : "영상 · 책 비중",
             BreakdownValue: isEn
                 ? $"Video {report.VideoCount} · Books {report.BookCount}"

@@ -8,8 +8,8 @@ import java.time.OffsetDateTime;
 @Component
 public class CuratedAnalyticsQuery {
 
-    private static final String CURATED_EVENTS_CTE = """
-            with client_identity as (
+    private static final String CURATED_EVENTS_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + """
+            , client_identity as (
                 select
                     client_id,
                     case
@@ -37,18 +37,17 @@ public class CuratedAnalyticsQuery {
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
                   and e.event_name in ('curated_impression', 'curated_open', 'curated_human_action')
-            ),
-            base as (
-                select *
-                from resolved
-                where actor_key is distinct from ?
+                  and
+            """ + AnalyticsObservation.EVENT_FILTER + """
             )
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
 
-    public CuratedAnalyticsQuery(JdbcTemplate jdbcTemplate) {
+    public CuratedAnalyticsQuery(JdbcTemplate jdbcTemplate, AnalyticsObservation observation) {
         this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
     }
 
     public Summary summarize(OffsetDateTime from, OffsetDateTime to) {
@@ -59,7 +58,7 @@ public class CuratedAnalyticsQuery {
                             count(*) filter (where event_name = 'curated_open') as opens,
                             count(*) filter (where event_name = 'curated_human_action') as human_actions,
                             count(distinct actor_key) filter (where event_name = 'curated_human_action') as human_action_actors
-                        from base
+                        from resolved
                         """,
                 (rs, rowNum) -> new Summary(
                         rs.getLong("impressions"),
@@ -67,10 +66,7 @@ public class CuratedAnalyticsQuery {
                         rs.getLong("human_actions"),
                         rs.getLong("human_action_actors")
                 ),
-                to,
-                from,
-                to,
-                AnalyticsMetricsQuery.EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 

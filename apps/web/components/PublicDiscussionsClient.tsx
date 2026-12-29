@@ -60,7 +60,7 @@ export default function PublicDiscussionsClient({
   return (
     <div className={styles.container}>
       <p className="text-sm text-muted-foreground">
-        {failed ? t("loadErrorStable") : t("description")}
+        {failed ? t("loadError") : t("description")}
       </p>
       <div
         className={styles.workspace}

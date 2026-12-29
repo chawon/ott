@@ -478,7 +478,7 @@ function TitlePageContent() {
         `/logs/${current.id}/history?limit=50`,
         device,
       );
-      await upsertHistoryLocal(h, device.userId, device.deviceId);
+      await upsertHistoryLocal(h, device.userId, device.deviceId, "server");
       const latest = await readLocalRecord();
       if (latest?.id === current.id) {
         setHistory(
@@ -662,9 +662,11 @@ function TitlePageContent() {
         op: "upsert",
         updatedAt: now,
         payload: {
+          titleId: log.title.id,
           status,
           ott: ott.trim() ? ott.trim() : null,
           note: note.trim() ? note.trim() : null,
+          spoiler: log.spoiler,
           seasonNumber: selectedSeason === "" ? null : selectedSeason,
           episodeNumber: selectedEpisode === "" ? null : selectedEpisode,
           seasonPosterUrl: seasonPosterUrl ?? null,
@@ -701,7 +703,7 @@ function TitlePageContent() {
         status,
         rating: updatedLocal.rating,
         note: note.trim() ? note.trim() : null,
-        spoiler: false,
+        spoiler: updatedLocal.spoiler,
         ott: ott.trim() ? ott.trim() : null,
         seasonNumber: selectedSeason === "" ? null : selectedSeason,
         episodeNumber: selectedEpisode === "" ? null : selectedEpisode,
@@ -718,14 +720,12 @@ function TitlePageContent() {
       setRatingDraft(undefined);
       await syncOutbox();
       setEditOpen(false);
-    } catch (error) {
+    } catch {
       setUpdateError(
-        error instanceof Error
-          ? error.message
-          : copy(
-              "수정 내용을 보관하지 못했어요. 다시 시도해 주세요.",
-              "Your changes could not be kept. Please try again.",
-            ),
+        copy(
+          "수정 내용을 보관하지 못했어요. 다시 시도해 주세요.",
+          "Your changes could not be kept. Please try again.",
+        ),
       );
     } finally {
       setSaving(false);

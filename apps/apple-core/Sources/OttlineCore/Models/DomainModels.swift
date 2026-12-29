@@ -402,6 +402,7 @@ public struct WatchLog: Codable, Equatable, Identifiable, Hashable, Sendable {
     public var place: Place?
     public var occasion: Occasion?
     public var updatedAt: String?
+    public var deletedAt: String?
 
     public init(
         id: String,
@@ -420,7 +421,8 @@ public struct WatchLog: Codable, Equatable, Identifiable, Hashable, Sendable {
         watchedAt: String = "",
         place: Place? = nil,
         occasion: Occasion? = nil,
-        updatedAt: String? = nil
+        updatedAt: String? = nil,
+        deletedAt: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -439,6 +441,7 @@ public struct WatchLog: Codable, Equatable, Identifiable, Hashable, Sendable {
         self.place = place
         self.occasion = occasion
         self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
     }
 }
 

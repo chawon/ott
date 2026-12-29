@@ -58,6 +58,7 @@ final class StoryTicketAnalytics {
         }
         if (ENTRY_SOURCE.equals(properties.get("entrySource"))) safe.put("entrySource", ENTRY_SOURCE);
         if (properties.get("isFirstLog") instanceof Boolean first) safe.put("isFirstLog", first);
+        if (Boolean.TRUE.equals(properties.get("test"))) safe.put("test", true);
         return safe;
     }
 

@@ -190,6 +190,18 @@ class OttlineRepository(
         trackEvent = { eventName, props -> trackEvent(eventName, props) }
     )
 
+    val calendar: TimelineCalendarCoordinator = TimelineCalendarCoordinator(
+        appContext = appContext,
+        db = db,
+        prefs = prefs,
+        api = api,
+        repoScope = repoScope,
+        sessionId = sessionId,
+        isNetworkOnline = { isNetworkOnline() },
+        isAccountProtected = { isAwaitingRecoveryChoice() || prefs.current.authRevokedReconnectPending },
+        upsertLogsFromServerPage = { logs -> upsertLogsFromServerPage(logs) }
+    )
+
     init {
         api.onAuthRevoked = {
             repoScope.launch {
@@ -1130,6 +1142,7 @@ class OttlineRepository(
         if (outcome.logModel.status != LogStatus.IN_PROGRESS) {
             RevisitReminderNotifier.dismissIfActiveSeriesTargetMatches(appContext, outcome.matchedTitleIds)
         }
+        calendar.notifyRecordsChanged()
         refreshWidgetsSafe()
         prefs.incrementNativeLogSavesCount()
 
@@ -1694,6 +1707,9 @@ class OttlineRepository(
                 prefs.setPendingFullPull(false)
             }
         }
+        if (pull.changes.logs.isNotEmpty() || pull.changes.titles.isNotEmpty()) {
+            calendar.notifyRecordsChanged()
+        }
     }
 
     /**
@@ -2116,6 +2132,7 @@ class OttlineRepository(
         prefs.setPairedAwaitingFullSync(false)
         prefs.setDismissedCloudUserId(null)
         prefs.saveAuth(res.userId, res.deviceId, res.pairingCode)
+        calendar.invalidateCheckedMonths()
         _recoveryPromptState.value = null
         repoScope.launch {
             runCatching { backfillVaultIfNeeded() }
@@ -2408,6 +2425,7 @@ class OttlineRepository(
     private suspend fun resetLocalDataInternal(notifyServerOnDisconnect: Boolean = true) {
         val previousUserId = prefs.current.userId
         recommendations.onAccountCleared(previousUserId)
+        calendar.onAccountCleared(previousUserId)
         runCatching { RevisitReminderNotifier.cancelActiveNotification(appContext) }
         if (notifyServerOnDisconnect) {
             runCatching { RevisitReminderScheduler.onAccountDisconnected(appContext) }
@@ -2526,6 +2544,7 @@ class OttlineRepository(
         if (snapshot.isNotEmpty()) {
             snapshot.joinAll()
         }
+        calendar.awaitFlushIdleForTest()
         repoScope.coroutineContext.cancelChildren()
     }
 

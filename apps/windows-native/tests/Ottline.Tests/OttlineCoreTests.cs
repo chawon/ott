@@ -317,7 +317,8 @@ public sealed class OttlineCoreTests
         """);
         var fallback = Ottline.Core.Remote.OttlineApiClient.ParseProfileElement(blankDoc.RootElement);
         Assert.Equal("u-456", fallback.UserId);
-        Assert.Equal("나의 기록실", fallback.DisplayName);
+        Assert.Equal(string.Empty, fallback.DisplayName);
+        Assert.True(ProfileDisplayName.IsDefaultOrEmpty(fallback.DisplayName));
         Assert.Equal("cinema_keeper", fallback.AvatarPreset);
     }
 
@@ -362,7 +363,7 @@ public sealed class OttlineCoreTests
         // KO snapshot prefers IN_PROGRESS as ContinueItem
         var snapKo = OttlineWidgetSnapshotBuilder.BuildSnapshot(logs, "ko", refNow);
         Assert.False(snapKo.IsEnglish);
-        Assert.Equal("11월 · 2편", snapKo.MonthBadge);
+        Assert.Equal("11월 · 2건", snapKo.MonthBadge);
         Assert.Equal(2, snapKo.ThisMonthCount);
         Assert.NotNull(snapKo.ContinueItem);
         Assert.Equal("tmdb:20", snapKo.ContinueItem!.TitleId);
@@ -508,7 +509,8 @@ public sealed class OttlineCoreTests
             Assert.Null(afterSettings.AuthToken);
             Assert.Null(afterSettings.RecoveryCode);
             Assert.Null(afterSettings.LastSyncCursor);
-            Assert.Equal("나의 기록실", afterSettings.DisplayName);
+            Assert.Equal(string.Empty, afterSettings.DisplayName);
+            Assert.True(ProfileDisplayName.IsDefaultOrEmpty(afterSettings.DisplayName));
             Assert.Equal("cinema_keeper", afterSettings.AvatarPreset);
             Assert.True(Guid.TryParse(afterSettings.DeviceId, out _));
             Assert.NotEqual(deviceId, afterSettings.DeviceId);

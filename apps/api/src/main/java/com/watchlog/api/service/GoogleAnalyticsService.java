@@ -11,7 +11,6 @@ import org.springframework.web.client.RestClient;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -28,14 +27,13 @@ public class GoogleAnalyticsService {
     @Value("${google-analytics.credentials-json:}")
     private String credentialsJson;
 
-    public Ga4StatsDto fetchYesterday() {
+    public Ga4StatsDto fetchDay(LocalDate day) {
         if (propertyId.isBlank() || credentialsJson.isBlank()) {
             return new Ga4StatsDto(0, 0, 0, 0, "GA4_PROPERTY_ID or GA4_CREDENTIALS_JSON not configured");
         }
         try {
             String accessToken = getAccessToken();
-            LocalDate yesterday = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1);
-            String date = yesterday.toString();
+            String date = day.toString();
 
             var body = Map.of(
                     "dateRanges", List.of(Map.of("startDate", date, "endDate", date)),
@@ -58,8 +56,8 @@ public class GoogleAnalyticsService {
 
             return parseResponse(response);
         } catch (Exception e) {
-            log.warn("GA4 API call failed", e);
-            return new Ga4StatsDto(0, 0, 0, 0, e.getMessage());
+            log.warn("GA4 report request failed ({})", e.getClass().getSimpleName());
+            return new Ga4StatsDto(0, 0, 0, 0, "GA4 조회 실패");
         }
     }
 
@@ -73,8 +71,12 @@ public class GoogleAnalyticsService {
     }
 
     @SuppressWarnings("unchecked")
-    private Ga4StatsDto parseResponse(Map<String, Object> response) {
+    Ga4StatsDto parseResponse(Map<String, Object> response) {
         try {
+            if (!(response.get("metadata") instanceof Map<?, ?> metadata)
+                    || !AdminAnalyticsWindow.KST.getId().equals(metadata.get("timeZone"))) {
+                return new Ga4StatsDto(0, 0, 0, 0, "GA4 보고 시간대를 KST로 확인할 수 없습니다");
+            }
             var rows = (List<Map<String, Object>>) response.get("rows");
             if (rows == null || rows.isEmpty()) return new Ga4StatsDto(0, 0, 0, 0, null);
 
@@ -86,8 +88,8 @@ public class GoogleAnalyticsService {
 
             return new Ga4StatsDto(sessions, activeUsers, pageViews, newUsers, null);
         } catch (Exception e) {
-            log.warn("Failed to parse GA4 response", e);
-            return new Ga4StatsDto(0, 0, 0, 0, "Parse error: " + e.getMessage());
+            log.warn("GA4 report response could not be read");
+            return new Ga4StatsDto(0, 0, 0, 0, "GA4 응답을 읽을 수 없습니다");
         }
     }
 

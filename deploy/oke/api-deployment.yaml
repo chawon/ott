@@ -19,7 +19,7 @@ spec:
         - name: ocir-pull-vault
       containers:
         - name: api
-          image: yny.ocir.io/axvqyylkrvmi/ott-api:b93b5b7504ec6a4e8b8789d09a4ea8e897093f93
+          image: yny.ocir.io/axvqyylkrvmi/ott-api:93cd1e41e4e50ee59baa05d075b114c7dbcd8531
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -31,7 +31,7 @@ spec:
             failureThreshold: 3
           env:
             - name: APP_VERSION
-              value: "b93b5b7"
+              value: "93cd1e4"
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -49,6 +49,12 @@ spec:
                   key: GOOGLE_BOOKS_API_KEY
                   optional: true
             - name: TELEGRAM_NOTIFY_ENABLED
+              value: "true"
+            - name: TELEGRAM_ADMIN_BASE_URL
+              value: "https://ottline.app"
+            - name: TELEGRAM_ADMIN_LINKS_ENABLED
+              value: "true"
+            - name: WEEKLY_REPORT_SCHEDULE_ENABLED
               value: "true"
             - name: TELEGRAM_SERVICE_NAME
               value: "ottline"

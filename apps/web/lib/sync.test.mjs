@@ -1070,6 +1070,269 @@ test("only a successful explicit account merge resumes the known source outbox i
   );
 });
 
+for (const [label, legacy, lostResponse, sourceSpoiler, destinationSpoiler, destinationRating = 4.5] of [
+  ["normal response", false, false, true, true],
+  ["lost response", false, true, true, true],
+  ["legacy detail edit", true, false, true, true],
+  ["legacy detail edit after a lost response", true, true, true, true],
+  ["legacy detail restores the source spoiler over a newer destination", true, true, true, false],
+  ["legacy detail preserves a source without spoilers over a newer destination", true, false, false, true],
+  ["memo edit keeps the newer destination rating", false, false, true, false, 3],
+  ["memo retry keeps the newer destination rating", false, true, true, false, 3],
+]) {
+  test(`paired offline edit settles on the server ID (${label})`, async () => {
+    const series = { ...title, type: "series" };
+    const book = { ...title, id: "other-title", name: "Other book", type: "book" };
+    const source = serverRow({
+      id: "before-pair",
+      spoiler: sourceSpoiler,
+      rating: 4.5,
+      seasonNumber: 2,
+      updatedAt: "2026-11-02T00:00:00Z",
+    });
+    const bookLog = serverRow({ id: "untouched-book", titleId: book.id, note: "book note" });
+    // Sort the representative after the alias to exercise the complete title lookup.
+    let canonical = {
+      ...source, id: "representative", spoiler: destinationSpoiler, rating: destinationRating,
+      updatedAt: sourceSpoiler === destinationSpoiler ? source.updatedAt : "2026-11-03T17:00:00Z",
+    };
+    let paired = false;
+    let pushes = 0;
+    let lookups = 0;
+    const indexedDB = new IDBFactory();
+    const options = {
+      indexedDB,
+      pairing: ({ oldUserId }) => {
+        assert.equal(oldUserId, "user");
+        paired = true;
+        return { userId: "paired", deviceId: "paired-device", pairingCode: "PAIR2" };
+      },
+      push: (log) => {
+        if (log.payload.titleId !== series.id) {
+          return { accepted: [], rejected: [{ id: log.id, reason: "invalid_log_payload" }] };
+        }
+        if (++pushes === 1) {
+          canonical = { ...canonical, ...log.payload, updatedAt: log.updatedAt };
+          if (lostResponse) throw new TypeError("The response was lost after commit");
+        }
+        return { accepted: [log.id], rejected: [] };
+      },
+      pull: (path) => serverPull(
+        path.includes("?") ? [] : [paired ? canonical : source, bookLog],
+        path.includes("?") ? [] : [series, book],
+      ),
+      otherRequest: (path, device) => {
+        assert.equal(path, `/logs?titleId=${title.id}&limit=2`);
+        assert.deepEqual(device, { user: "paired", device: "paired-device" });
+        lookups++;
+        return Response.json([{ ...canonical, title: series }]);
+      },
+    };
+    let h = await harness(options);
+    const restart = async () => {
+      const storage = h.storage;
+      h.db.close();
+      h = await harness(options);
+      for (const [key, value] of storage) h.storage.set(key, value);
+    };
+    await h.sync();
+    const cached = await h.db.logs.get(source.id);
+    const sourceHistory = { ...source, id: "source-history", logId: source.id, recordedAt: source.updatedAt };
+    await h.store.upsertHistoryLocal([sourceHistory], "user", "device", "server");
+    const edit = { note: "offline change", seasonNumber: 4, episodeNumber: 17, status: "DONE" };
+    const revision = {
+      ...source, ...edit, id: "offline-revision", logId: source.id, recordedAt: sentAt,
+      spoiler: legacy ? false : sourceSpoiler,
+    };
+    const wire = {
+      id: source.id, op: "upsert", updatedAt: sentAt,
+      payload: { ...edit, ...(legacy ? {} : { titleId: source.titleId, spoiler: sourceSpoiler }) },
+    };
+    h.online.onLine = false;
+    await h.store.saveLogEdit(
+      { ...cached, ...edit, updatedAt: sentAt, syncStatus: "pending" },
+      wire,
+      revision,
+    );
+    h.online.onLine = true;
+    await h.pair("PAIR2");
+    assert.equal((await h.queue())[0].payload.log.payload.titleId, series.id);
+    const sent = [];
+    await h.sync();
+    sent.push(...h.requests.filter((request) => request.log));
+    if (lostResponse) {
+      assertState(h, "failed", "request");
+      assert.equal((await h.queue()).length, 1);
+      assert.equal((await h.db.logs.get(canonical.id)).note, revision.note);
+      await restart();
+      await h.sync();
+      sent.push(...h.requests.filter((request) => request.log));
+      assert.ok(h.pullPaths.every((path) => path.includes("?since=")));
+    }
+    assert.equal(pushes, lostResponse ? 2 : 1);
+    assert.equal(lookups, lostResponse ? 1 : 0);
+    if (lostResponse) assert.equal(JSON.stringify(sent[0].log), JSON.stringify(sent[1].log));
+    for (const request of sent) {
+      assert.equal(request.user, "paired");
+      assert.deepEqual(request.log, {
+        ...wire,
+        payload: { ...wire.payload, titleId: series.id, spoiler: sourceSpoiler },
+      });
+    }
+    assert.deepEqual(await h.queue(), []);
+    for (const rows of [
+      await h.store.listLogsLocal({}),
+      await h.store.listAllLogsLocal(),
+    ]) {
+      assert.deepEqual(Array.from(rows, ({ id }) => id).sort(), [canonical.id, bookLog.id].sort());
+    }
+    assert.deepEqual(Array.from(await h.store.listLogsByTitleLocal(series.id, 10), ({ id }) => id), [canonical.id]);
+    assert.equal(await h.db.logs.get(source.id), undefined);
+    const current = await h.db.logs.get(canonical.id);
+    assert.deepEqual([current.note, current.spoiler, current.rating, current.seasonNumber, current.episodeNumber],
+      [edit.note, sourceSpoiler, destinationRating, 4, 17]);
+    assert.equal((await h.db.logs.get(bookLog.id)).note, bookLog.note);
+    const localHistory = await h.db.history.get(revision.id);
+    assert.equal(localHistory.logId, canonical.id);
+    assert.equal(localHistory.spoiler, sourceSpoiler);
+    assert.equal(localHistory.rating, 4.5);
+    const remoteHistory = [
+      { ...canonical, id: "server-edit", logId: canonical.id, recordedAt: serverAt },
+      { ...canonical, id: "destination-history", note: "destination note", logId: canonical.id, recordedAt: source.updatedAt },
+      { ...sourceHistory, logId: canonical.id },
+    ];
+    await h.store.upsertHistoryLocal(remoteHistory, "paired", "paired-device", "server");
+    const historyIds = (rows) => Array.from(rows, ({ id }) => id).sort();
+    assert.deepEqual(historyIds(await h.store.listHistoryWithRecoveredLocal(canonical.id, remoteHistory, 10)), historyIds(remoteHistory));
+    assert.equal((await h.db.history.where("logId").equals(canonical.id).count()), remoteHistory.length + 1);
+    await restart();
+    h.online.onLine = false;
+    assert.deepEqual(historyIds(await h.store.listHistoryLocal(canonical.id, 10)), historyIds(remoteHistory));
+    h.online.onLine = true;
+    await h.sync();
+    assert.equal(await h.db.logs.get(source.id), undefined);
+    assert.deepEqual(await h.queue(), []);
+    h.db.close();
+  });
+}
+
+test("pairing leaves other owners and deleted records alone and never guesses a legacy title", async () => {
+  const canonical = serverRow({ id: "paired-canonical" });
+  const h = await harness({
+    pairing: () => ({ userId: "paired", deviceId: "paired-device", pairingCode: "PAIR2" }),
+    pull: () => serverPull([canonical]),
+  });
+  const source = { ...serverRow({ id: "paired-source" }), title, cachedFor: "user", syncStatus: "synced" };
+  const foreign = { ...source, id: "foreign", cachedFor: "other" };
+  const tombstone = { ...source, id: "deleted", deletedAt: serverAt };
+  const foreignHistory = { ...history("foreign-history"), logId: foreign.id, cachedFor: foreign.cachedFor };
+  const deletedHistory = { ...history("deleted-history"), logId: tombstone.id, cachedFor: tombstone.cachedFor };
+  const foreignEdit = { ...operation("update_log", "foreign-edit", foreign.id), userId: "other" };
+  const unproven = { ...operation("update_log", "unproven-edit", "missing-cache"), userId: "user" };
+  delete unproven.payload.log.payload.titleId;
+  await h.db.logs.bulkPut([source, foreign, tombstone]);
+  await h.db.history.bulkPut([foreignHistory, deletedHistory]);
+  await h.enqueue(foreignEdit, unproven);
+  await h.pair("PAIR2");
+  assert.deepEqual(await h.db.outbox.get(foreignEdit.id), foreignEdit);
+  assert.deepEqual(await h.db.outbox.get(unproven.id), { ...unproven, userId: "paired" });
+  // The historical source has no queued update, but its ownership was verified
+  // by the explicit pair and the authoritative pull can replace its cached ID.
+  await h.db.outbox.delete(unproven.id);
+  await h.sync();
+  assert.equal(await h.db.logs.get(source.id), undefined);
+  assert.ok(await h.db.logs.get(canonical.id));
+  assert.deepEqual(await h.db.logs.get(foreign.id), foreign);
+  assert.deepEqual(await h.db.logs.get(tombstone.id), tombstone);
+  assert.deepEqual(await h.db.history.get(foreignHistory.id), foreignHistory);
+  assert.deepEqual(await h.db.history.get(deletedHistory.id), deletedHistory);
+  assert.deepEqual(await h.db.outbox.get(foreignEdit.id), foreignEdit);
+  assert.ok(h.requests.every(({ user }) => user === "paired"));
+});
+
+test("a newer local edit survives while the accepted alias is waiting for its representative", async () => {
+  const entered = deferred(), release = deferred();
+  const firstVersion = "2026-11-03T18:00:00.000Z";
+  const laterVersion = "2026-11-03T19:00:00.000Z";
+  let checks = 0;
+  let canonical = serverRow({ id: "representative", note: "first draft", updatedAt: firstVersion });
+  const h = await harness({
+    push: (log) => {
+      canonical = { ...canonical, ...log.payload, updatedAt: log.updatedAt };
+      return { accepted: [log.id], rejected: [] };
+    },
+    pull: () => serverPull([]),
+    otherRequest: async (path) => {
+      assert.equal(path, `/logs?titleId=${title.id}&limit=2`);
+      if (++checks === 1) {
+        entered.resolve();
+        await release.promise;
+      }
+      return Response.json([{ ...canonical, title }]);
+    },
+  });
+  const op = { ...operation("update_log", "first", "record", "first draft"), attempts: 1, userId: "user" };
+  const local = await seed(h, op);
+  await h.store.upsertLogsLocal([{ ...canonical, title }]);
+  const running = h.sync();
+  await entered.promise;
+  const edit = { ...local, note: "later draft", updatedAt: laterVersion };
+  const change = {
+    id: local.id, op: "upsert", updatedAt: laterVersion,
+    payload: { titleId: title.id, status: "DONE", note: edit.note },
+  };
+  try {
+    await h.store.saveLogEdit(edit, change, { ...history("later-history", edit.note), recordedAt: laterVersion });
+  } finally {
+    release.resolve();
+  }
+  await running;
+  assert.equal((await h.db.logs.get(local.id)).note, edit.note);
+  assert.deepEqual((await h.queue()).map((row) => row.payload.log), [change]);
+  assert.equal((await h.db.history.get("later-history")).logId, local.id);
+  await h.sync();
+  assert.equal((await h.db.logs.get(canonical.id)).note, edit.note);
+  assert.equal((await h.db.history.get("later-history")).logId, canonical.id);
+  assert.equal(await h.db.logs.get(local.id), undefined);
+  assert.deepEqual(await h.queue(), []);
+});
+
+test("an exact cached history ID cannot consume another recovered edit with the same fields", async () => {
+  const h = await harness();
+  const fields = { ...history("exact-server", "same content"), watchedAt: sentAt, spoiler: false };
+  await h.db.history.bulkPut([
+    { ...fields, cachedFor: "user", recoveredFor: "user" },
+    { ...fields, id: "already-replayed", recordedAt: serverAt, cachedFor: "user", recoveredFor: "user" },
+    { ...fields, id: "local-only", recordedAt: "2026-11-03T17:00:00Z", cachedFor: "user", recoveredFor: "user" },
+  ]);
+  const server = [fields, { ...fields, id: "new-server", recordedAt: "2026-11-03T19:00:00Z" }];
+  await h.store.upsertHistoryLocal(server, "user", "device", "server");
+  const ids = (rows) => Array.from(rows, ({ id }) => id);
+  const expected = ["new-server", "exact-server", "local-only"];
+  assert.deepEqual(ids(await h.store.listHistoryWithRecoveredLocal(fields.logId, server, 10)), expected);
+  assert.deepEqual(ids(await h.store.listHistoryLocal(fields.logId, 10)), expected);
+  assert.equal(await h.db.history.count(), 4);
+});
+
+test("only the acknowledged memo uses the verified remote rating to deduplicate", async () => {
+  const h = await harness();
+  const fields = { ...history("acknowledged", "same content"), watchedAt: sentAt, spoiler: false, rating: 4.5 };
+  await h.db.history.bulkPut([
+    { ...fields, cachedFor: "user", recoveredFor: "user",
+      acknowledgedEdit: { userId: "user", version: sentAt, serverRating: 3 } },
+    { ...fields, id: "unacknowledged", cachedFor: "user", recoveredFor: "user" },
+    { ...fields, id: "local-only", rating: 3, recordedAt: "2026-11-03T19:00:00Z",
+      cachedFor: "user", recoveredFor: "user" },
+  ]);
+  const server = [{ ...fields, id: "server-edit", rating: 3, recordedAt: serverAt }];
+  await h.store.upsertHistoryLocal(server, "user", "device", "server");
+  const ids = (rows) => Array.from(rows, ({ id }) => id).sort();
+  const expected = ["local-only", "server-edit", "unacknowledged"];
+  assert.deepEqual(ids(await h.store.listHistoryWithRecoveredLocal(fields.logId, server, 10)), expected);
+  assert.deepEqual(ids(await h.store.listHistoryLocal(fields.logId, 10)), expected);
+  assert.equal((await h.db.history.get("acknowledged")).rating, 4.5);
+});
+
 test("an unowned legacy operation with a different known checkpoint owner stays with that account", async () => {
   const h = await harness();
   h.storage.set("watchlog.lastSyncUserId", "previous");

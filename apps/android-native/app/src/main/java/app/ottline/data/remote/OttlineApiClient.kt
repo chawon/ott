@@ -5,6 +5,7 @@ import app.ottline.BuildConfig
 import app.ottline.data.local.AppPreferences
 import app.ottline.model.AuthPairRequest
 import app.ottline.model.AuthRegisterResponse
+import app.ottline.model.CalendarMonthPageResponse
 import app.ottline.model.Comment
 import app.ottline.model.CreateCommentRequest
 import app.ottline.model.CreateDiscussionRequest
@@ -20,6 +21,7 @@ import app.ottline.model.FeedbackCategory
 import app.ottline.model.FeedbackThreadDetail
 import app.ottline.model.FeedbackThreadSummary
 import app.ottline.model.PersonalReport
+import app.ottline.model.RecallEvaluationResponse
 import app.ottline.model.RecommendationExclusion
 import app.ottline.model.RecommendationExclusionItem
 import app.ottline.model.RecommendationGenerateRequest
@@ -69,8 +71,16 @@ import kotlin.coroutines.resumeWithException
 
 open class ApiException(
     val statusCode: Int,
-    override val message: String
+    override val message: String,
+    val errorCode: String? = null,
+    val rawBody: String = ""
 ) : IOException(message)
+
+enum class CalendarEventSendOutcome {
+    SENT,
+    DROP_BAD_REQUEST,
+    RETRYABLE_FAILURE
+}
 
 class RecommendationApiException(
     statusCode: Int,
@@ -239,14 +249,16 @@ class OttlineApiClient(
                         onAuthRevoked?.invoke()
                     }
                 }
-                val parsedMessage = runCatching {
-                    val obj = json.parseToJsonElement(raw).jsonObject
-                    obj["message"]?.jsonPrimitive?.content
-                        ?: obj["error"]?.jsonPrimitive?.content
-                }.getOrNull()
+                val parsedObj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                val parsedErrorCode = parsedObj?.get("error")?.jsonPrimitive?.content
+                    ?: parsedObj?.get("code")?.jsonPrimitive?.content
+                val parsedMessage = parsedObj?.get("message")?.jsonPrimitive?.content
+                    ?: parsedErrorCode
                 throw ApiException(
                     statusCode = response.code,
-                    message = parsedMessage?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"
+                    message = parsedMessage?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}",
+                    errorCode = parsedErrorCode?.takeIf { it.isNotBlank() },
+                    rawBody = raw
                 )
             }
             if (T::class == Unit::class) {
@@ -760,6 +772,46 @@ class OttlineApiClient(
             includeAuth = true
         )
 
+    suspend fun getCalendarMonthPage(
+        month: String,
+        timeZone: String,
+        contentType: String,
+        includeWishlist: Boolean,
+        limit: Int = 50,
+        cursor: String? = null,
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
+    ): CalendarMonthPageResponse {
+        val query = buildList {
+            add("month=${enc(month)}")
+            add("timeZone=${enc(timeZone)}")
+            add("contentType=${enc(contentType)}")
+            add("includeWishlist=$includeWishlist")
+            add("limit=$limit")
+            if (!cursor.isNullOrBlank()) add("cursor=${enc(cursor)}")
+        }.joinToString("&")
+        return executeJson(
+            path = "/logs/calendar/month?$query",
+            includeAuth = true,
+            extraHeaders = mapOf("Cache-Control" to "no-store"),
+            userIdOverride = userIdOverride,
+            deviceIdOverride = deviceIdOverride
+        )
+    }
+
+    suspend fun getCalendarRecall(
+        timeZone: String,
+        userIdOverride: String? = null,
+        deviceIdOverride: String? = null
+    ): RecallEvaluationResponse =
+        executeJson(
+            path = "/logs/calendar/recall?timeZone=${enc(timeZone)}",
+            includeAuth = true,
+            extraHeaders = mapOf("Cache-Control" to "no-store"),
+            userIdOverride = userIdOverride,
+            deviceIdOverride = deviceIdOverride
+        )
+
     suspend fun trackAnalyticsEvent(req: TrackAnalyticsEventRequest): Boolean {
         return runCatching {
             val extra = mutableMapOf("X-Client-Id" to prefs.analyticsClientId)
@@ -773,6 +825,35 @@ class OttlineApiClient(
             )
             true
         }.getOrDefault(false)
+    }
+
+    suspend fun trackCalendarAnalyticsEvent(
+        req: TrackAnalyticsEventRequest,
+        explicitClientId: String,
+        explicitOwnerUserId: String?
+    ): CalendarEventSendOutcome = withContext(Dispatchers.IO) {
+        val extra = mutableMapOf("X-Client-Id" to explicitClientId)
+        explicitOwnerUserId?.takeIf { it.isNotBlank() }?.let { extra["X-User-Id"] = it }
+        try {
+            val request = buildRequest(
+                path = "/nalytic/events",
+                method = "POST",
+                bodyJson = json.encodeToString(req),
+                includeAuth = false,
+                extraHeaders = extra
+            )
+            httpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> CalendarEventSendOutcome.SENT
+                    response.code == 400 -> CalendarEventSendOutcome.DROP_BAD_REQUEST
+                    else -> CalendarEventSendOutcome.RETRYABLE_FAILURE
+                }
+            }
+        } catch (_: IOException) {
+            CalendarEventSendOutcome.RETRYABLE_FAILURE
+        } catch (_: Exception) {
+            CalendarEventSendOutcome.RETRYABLE_FAILURE
+        }
     }
 
     suspend fun pingHealth(): Result<String> = withContext(Dispatchers.IO) {

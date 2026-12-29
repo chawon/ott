@@ -901,7 +901,7 @@ export async function GET(req: Request) {
         ? "불편한 편의점"
         : "Uncomfortable Convenience Store"
       : locale === "ko"
-        ? "듄: 파트 두"
+        ? "듄: 파트 투"
         : "Dune: Part Two",
     titleType: isBookSample ? "book" : "movie",
     format: "story",
@@ -916,8 +916,8 @@ export async function GET(req: Request) {
       ? tQuick("actionReadingComplete")
       : tQuick("actionWatched"),
     ratingLabel: isBookSample
-      ? tQuick("ratingBestBook")
-      : tQuick("ratingBestVideo"),
+      ? tQuick("ratingBestBookModern")
+      : tQuick("ratingBestModern"),
     ratingValue: 5,
     date: "2026.01.31",
     posterUrl,

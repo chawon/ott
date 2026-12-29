@@ -51,12 +51,20 @@ public sealed class OttlineRepository : IDisposable
 
     public LocalSettings GetSettings() => _db.LoadSettings();
 
+    private long _sessionGeneration;
+    public long SessionGeneration => Interlocked.Read(ref _sessionGeneration);
+
     public LocalSettings UpdateSettings(Func<LocalSettings, LocalSettings> mutator)
     {
         lock (_settingsLock)
         {
             var current = _db.LoadSettings();
             var updated = mutator(current);
+            if (!string.Equals(current.UserId, updated.UserId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(current.DeviceId, updated.DeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref _sessionGeneration);
+            }
             _db.SaveSettings(updated);
             RefreshApiConfiguration(updated);
             return updated;
@@ -135,6 +143,7 @@ public sealed class OttlineRepository : IDisposable
             CodeRejected: codeRejected || (existing?.CodeRejected ?? false)
         );
         _db.SetAppSetting(AuthRevokedReconnectPendingKey, JsonSerializer.Serialize(state));
+        Interlocked.Increment(ref _sessionGeneration);
     }
 
     private void ClearRevokedReconnectState()
@@ -392,6 +401,7 @@ public sealed class OttlineRepository : IDisposable
                 _db.SetAppSetting(ReconnectSyncPendingKey(userId), null);
             }
             var normalizedCode = RecoveryCodeValidator.NormalizeUsableCode(recoveryCode);
+            Interlocked.Increment(ref _sessionGeneration);
             var updated = UpdateSettings(s =>
             {
                 var nextUserId = string.IsNullOrWhiteSpace(userId) ? s.UserId : userId.Trim();
@@ -422,6 +432,7 @@ public sealed class OttlineRepository : IDisposable
         {
             var currentSettings = _db.LoadSettings();
             _db.ResetLocalData(preserveSettings: false);
+            Interlocked.Increment(ref _sessionGeneration);
             var resetSettings = new LocalSettings(
                 BaseUrl: currentSettings.BaseUrl,
                 AuthToken: null,
@@ -430,7 +441,7 @@ public sealed class OttlineRepository : IDisposable
                 DeviceName: currentSettings.DeviceName,
                 Locale: currentSettings.Locale,
                 ThemeMode: currentSettings.ThemeMode,
-                DisplayName: "나의 기록실",
+                DisplayName: "",
                 Handle: "",
                 AvatarPreset: "cinema_keeper",
                 Bio: "",
@@ -451,10 +462,21 @@ public sealed class OttlineRepository : IDisposable
             _db.SaveSettings(resetSettings);
             _db.SetAppSetting(LocalResetSuppressedKey, "1");
             _vault.DeleteLocalDeviceCredential();
+            Interlocked.Increment(ref _sessionGeneration);
             RefreshApiConfiguration(resetSettings);
             ClearCachedRecommendations();
         }
     }
+
+    public void MergeCalendarPulledLogs(IReadOnlyList<WatchLog> logs) => _db.MergeCalendarPulledLogs(logs);
+    public IReadOnlySet<string> GetActiveLogOutboxIds() => _db.GetActiveLogOutboxIds();
+    public IReadOnlyList<string> GetDismissedRecallIds(string userId, string weekStart) => _db.GetDismissedRecallIds(userId, weekStart);
+    public void AddDismissedRecallId(string userId, string weekStart, string logId) => _db.AddDismissedRecallId(userId, weekStart, logId);
+    public void EnqueueCalendarAnalyticsEvent(CalendarAnalyticsEventRecord evt) => _db.EnqueueCalendarAnalyticsEvent(evt);
+    public IReadOnlyList<CalendarAnalyticsEventRecord> GetPendingCalendarAnalyticsEvents() => _db.GetPendingCalendarAnalyticsEvents();
+    public void DeleteCalendarAnalyticsEvent(string eventId) => _db.DeleteCalendarAnalyticsEvent(eventId);
+    public void IncrementCalendarAnalyticsRetry(string eventId) => _db.IncrementCalendarAnalyticsRetry(eventId);
+    public void PruneOldCalendarAnalyticsEvents(DateTimeOffset cutoffUtc) => _db.PruneOldCalendarAnalyticsEvents(cutoffUtc);
 
     public bool ShouldShowSingleDeviceRecoveryHint()
     {
@@ -1019,6 +1041,7 @@ public sealed class OttlineRepository : IDisposable
             }
 
             _db.ResetLocalData(preserveSettings: false);
+            Interlocked.Increment(ref _sessionGeneration);
             var resetSettings = new LocalSettings(
                 BaseUrl: currentSettings.BaseUrl,
                 AuthToken: null,
@@ -1027,7 +1050,7 @@ public sealed class OttlineRepository : IDisposable
                 DeviceName: currentSettings.DeviceName,
                 Locale: currentSettings.Locale,
                 ThemeMode: currentSettings.ThemeMode,
-                DisplayName: "나의 기록실",
+                DisplayName: "",
                 Handle: "",
                 AvatarPreset: "cinema_keeper",
                 Bio: "",
@@ -1747,7 +1770,7 @@ public sealed class OttlineRepository : IDisposable
                     var profileCode = RecoveryCodeValidator.NormalizeUsableCode(profile.RecoveryCode);
                     updated = current with
                     {
-                        DisplayName = !string.IsNullOrWhiteSpace(profile.DisplayName) ? profile.DisplayName : current.DisplayName,
+                        DisplayName = ProfileDisplayName.NormalizeCustomName(profile.DisplayName) ?? ProfileDisplayName.NormalizeForStorage(current.DisplayName),
                         AvatarPreset = !string.IsNullOrWhiteSpace(profile.AvatarPreset) ? profile.AvatarPreset : current.AvatarPreset,
                         RecoveryCode = profileCode ?? current.RecoveryCode,
                         RecoveryCodeIssuedAt = !string.IsNullOrWhiteSpace(profile.RecoveryCodeIssuedAt)
@@ -2900,9 +2923,8 @@ public sealed class OttlineRepository : IDisposable
                         {
                             LastSyncCursor = recoveryCompleted ? pullRes.ServerCursor : s.LastSyncCursor,
                             LastSyncedAt = recoveryCompleted ? nowIso : s.LastSyncedAt,
-                            DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
-                                ? remoteProfile.DisplayName
-                                : s.DisplayName,
+                            DisplayName = ProfileDisplayName.NormalizeCustomName(remoteProfile?.DisplayName)
+                                ?? ProfileDisplayName.NormalizeForStorage(s.DisplayName),
                             AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
                                 ? remoteProfile.AvatarPreset
                                 : s.AvatarPreset,
@@ -2949,9 +2971,8 @@ public sealed class OttlineRepository : IDisposable
                     {
                         LastSyncCursor = hasValidServerTime ? pullRes.ServerCursor : s.LastSyncCursor,
                         LastSyncedAt = hasValidServerTime ? nowIso : s.LastSyncedAt,
-                        DisplayName = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.DisplayName)
-                            ? remoteProfile.DisplayName
-                            : s.DisplayName,
+                        DisplayName = ProfileDisplayName.NormalizeCustomName(remoteProfile?.DisplayName)
+                            ?? ProfileDisplayName.NormalizeForStorage(s.DisplayName),
                         AvatarPreset = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.AvatarPreset)
                             ? remoteProfile.AvatarPreset
                             : s.AvatarPreset,
@@ -3062,7 +3083,7 @@ public sealed class OttlineRepository : IDisposable
                             DeviceId = string.IsNullOrWhiteSpace(merged.SessionToken) ? s.DeviceId : merged.SessionToken,
                             AuthToken = null,
                             RecoveryCode = !string.IsNullOrWhiteSpace(merged.RecoveryCode) ? merged.RecoveryCode : cleanCode,
-                            DisplayName = cleanNick ?? s.DisplayName,
+                            DisplayName = ProfileDisplayName.NormalizeCustomName(cleanNick) ?? ProfileDisplayName.NormalizeForStorage(s.DisplayName),
                             AvatarPreset = cleanPersona ?? s.AvatarPreset,
                             LastSyncCursor = null,
                             HasCompletedBrowserHandoff = true,
@@ -3108,7 +3129,7 @@ public sealed class OttlineRepository : IDisposable
                 DeviceId = cleanDeviceId,
                 AuthToken = null,
                 RecoveryCode = cleanCode ?? s.RecoveryCode,
-                DisplayName = cleanNick ?? s.DisplayName,
+                DisplayName = ProfileDisplayName.NormalizeCustomName(cleanNick) ?? ProfileDisplayName.NormalizeForStorage(s.DisplayName),
                 AvatarPreset = cleanPersona ?? s.AvatarPreset,
                 LastSyncCursor = null,
                 HasCompletedBrowserHandoff = true,
@@ -3198,6 +3219,8 @@ public sealed class OttlineRepository : IDisposable
     public int ImportNetflixCsv(string csvContent)
     {
         var items = NetflixHistoryImporter.ParseCsv(csvContent);
+        var locale = GetSettings().Locale;
+        var strings = OttlineStrings.ForLocale(locale);
         var importedCount = 0;
         foreach (var item in items)
         {
@@ -3209,11 +3232,11 @@ public sealed class OttlineRepository : IDisposable
                 feeling: null,
                 watchedOnDate: item.WatchedOnDate,
                 ott: "Netflix",
-                place: "집",
+                place: "HOME",
                 occasion: null,
                 seasonNumber: item.SeasonNumber,
                 episodeNumber: null,
-                note: item.RawTitle != item.SeriesOrMovieTitle ? $"Netflix 시청: {item.RawTitle}" : null,
+                note: item.RawTitle != item.SeriesOrMovieTitle ? strings.FormatNetflixImportNote(item.RawTitle) : null,
                 feelingUpdateMode: FeelingUpdateMode.PreserveExisting
             );
             importedCount++;

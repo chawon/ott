@@ -120,6 +120,40 @@ object RecordDate {
         }
     }
 
+    fun formatCalendarMonthHeading(monthKey: String, locale: String): String {
+        val parts = monthKey.split("-")
+        if (parts.size != 2) return monthKey
+        val year = parts[0].toIntOrNull() ?: return monthKey
+        val month = parts[1].toIntOrNull() ?: return monthKey
+        return if (locale == "en") {
+            LocalDate.of(year, month, 1).format(DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.ENGLISH))
+        } else {
+            "${year}년 ${month}월"
+        }
+    }
+
+    fun formatCalendarDayFull(dayIso: String, locale: String): String {
+        val ld = runCatching { LocalDate.parse(dayIso, DATE_FMT) }.getOrNull() ?: return dayIso
+        return if (locale == "en") {
+            ld.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.ENGLISH))
+        } else {
+            ld.format(DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", java.util.Locale.KOREAN))
+        }
+    }
+
+    fun formatLastChecked(iso: String?, locale: String, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (iso.isNullOrBlank()) return null
+        val instant = runCatching { Instant.parse(iso) }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+            ?: return null
+        val zdt = instant.atZone(zone)
+        return if (locale == "en") {
+            zdt.format(DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", java.util.Locale.ENGLISH))
+        } else {
+            zdt.format(DateTimeFormatter.ofPattern("yyyy. M. d. HH:mm", java.util.Locale.KOREAN))
+        }
+    }
+
     fun formatMonthYearPart(monthKey: String): String {
         if (monthKey == "undated" || monthKey.length < 4) return ""
         return monthKey.take(4)

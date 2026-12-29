@@ -530,7 +530,7 @@ try {
             expected,
           );
           const href = await recommendation.getAttribute("href");
-          const directory = f.page.getByTestId(`about-${expected}-link`);
+          const directory = f.page.getByTestId(`about-${expected}-link`).filter({ visible: true });
           if (expected !== "android-play")
             assert.equal(await directory.getAttribute("href"), href);
           if (expected === "windows-store")
@@ -815,7 +815,8 @@ try {
       );
       const about = (item.locale === "en" ? "/en" : "") + "/about";
       await f.page.goto(base.origin + about);
-      const directory = f.page.getByTestId(`about-${platform}-link`);
+      // During streamed navigation a hidden copy of the list can still be in the DOM.
+      const directory = f.page.getByTestId(`about-${platform}-link`).filter({ visible: true });
       await directory.scrollIntoViewIfNeeded();
       await until(
         () =>
@@ -1265,7 +1266,7 @@ try {
         document.body.prepend(frame);
       });
       const frame = f.page.frameLocator('iframe[title="Embedded directory"]');
-      const directory = frame.getByTestId("about-ios-appstore-link");
+      const directory = frame.getByTestId("about-ios-appstore-link").filter({ visible: true });
       await directory.scrollIntoViewIfNeeded();
       await until(
         () =>
@@ -1312,7 +1313,7 @@ try {
     const f = await fixture({ locale, cooldown: String(Date.now()) });
     try {
       await f.page.goto(`${base.origin}/${locale === "en" ? "en/" : ""}about`);
-      const link = f.page.getByTestId("about-windows-store-link");
+      const link = f.page.getByTestId("about-windows-store-link").filter({ visible: true });
       await link.scrollIntoViewIfNeeded();
       checkWindowsUrl(
         await link.getAttribute("href"),

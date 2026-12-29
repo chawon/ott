@@ -781,7 +781,35 @@ data class PersonalReport(
 )
 
 @Serializable
+data class CalendarMonthPageResponse(
+    val items: List<WatchLog> = emptyList(),
+    val from: String,
+    val to: String,
+    val asOf: String,
+    val complete: Boolean,
+    val nextCursor: String? = null
+)
+
+@Serializable
+data class RecallCandidateDto(
+    val window: String,
+    val record: WatchLog
+)
+
+@Serializable
+data class RecallEvaluationResponse(
+    val eligibility: String,
+    val evaluationId: String,
+    val policyVersion: String,
+    val evaluatedAt: String,
+    val localDate: String,
+    val weekStart: String,
+    val candidate: RecallCandidateDto? = null
+)
+
+@Serializable
 data class TrackAnalyticsEventRequest(
+    val eventId: String? = null,
     val eventName: String,
     val sessionId: String,
     val platform: String = "twa",

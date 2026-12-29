@@ -1,7 +1,9 @@
 package com.watchlog.api.web;
 
-import com.watchlog.api.dto.CreateFeedbackMessageRequest;
+import com.watchlog.api.domain.FeedbackCategory;
+import com.watchlog.api.domain.FeedbackStatus;
 import com.watchlog.api.dto.FeedbackThreadDetailDto;
+import com.watchlog.api.dto.FeedbackThreadPageDto;
 import com.watchlog.api.dto.FeedbackThreadSummaryDto;
 import com.watchlog.api.service.FeedbackService;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +29,18 @@ public class AdminFeedbackController {
         return feedbackService.listAdminThreads(token, limit);
     }
 
+    @GetMapping("/threads/page")
+    public FeedbackThreadPageDto page(
+            @RequestHeader(value = "X-Admin-Token", required = false) String token,
+            @RequestParam(defaultValue = "ALL") String status,
+            @RequestParam(required = false) FeedbackCategory category,
+            @RequestParam(name = "q", required = false) String query,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "50") int limit
+    ) {
+        return feedbackService.pageAdminThreads(token, status, category, query, cursor, limit);
+    }
+
     @GetMapping("/threads/{id}")
     public FeedbackThreadDetailDto get(
             @RequestHeader(value = "X-Admin-Token", required = false) String token,
@@ -39,8 +53,21 @@ public class AdminFeedbackController {
     public FeedbackThreadDetailDto reply(
             @RequestHeader(value = "X-Admin-Token", required = false) String token,
             @PathVariable UUID id,
-            @RequestBody CreateFeedbackMessageRequest req
+            @RequestBody ReplyRequest request
     ) {
-        return feedbackService.replyAsAdmin(token, id, req.body());
+        return feedbackService.replyAsAdmin(token, id, request.body(), Boolean.TRUE.equals(request.closeAfterReply()),
+                request.lastKnownMessageId());
     }
+
+    @PatchMapping("/threads/{id}/status")
+    public FeedbackThreadDetailDto status(
+            @RequestHeader(value = "X-Admin-Token", required = false) String token,
+            @PathVariable UUID id,
+            @RequestBody StatusRequest request
+    ) {
+        return feedbackService.setStatus(token, id, request.status(), request.lastKnownMessageId());
+    }
+
+    record ReplyRequest(String body, Boolean closeAfterReply, UUID lastKnownMessageId) {}
+    record StatusRequest(FeedbackStatus status, UUID lastKnownMessageId) {}
 }

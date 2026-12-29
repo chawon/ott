@@ -43,6 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.ottline.data.OttlineRepository
@@ -76,7 +80,9 @@ fun TitleDetailScreen(
     onBack: () -> Unit,
     onOpenQuickRecord: (QuickRecordRequest) -> Unit,
     onNavigateToTitle: (String) -> Unit,
-    onReportContent: (String) -> Unit
+    onReportContent: (String) -> Unit,
+    returnToCalendar: Boolean = false,
+    onLoadedActiveLogId: (String) -> Unit = {}
 ) {
     val locale = LocalAppLocale.current
     val palette = LocalOttlinePalette.current
@@ -86,10 +92,18 @@ fun TitleDetailScreen(
         allLogs.firstOrNull { it.title.id == titleId }
     }
     var title by remember(titleId, reactiveLog) { mutableStateOf(reactiveLog?.title) }
+    var loadedLogId by remember(titleId) { mutableStateOf(reactiveLog?.id) }
     var history by remember(titleId) { mutableStateOf<List<WatchLogHistory>>(emptyList()) }
     var loading by remember { mutableStateOf(title == null) }
     var shareCardLog by remember { mutableStateOf<WatchLog?>(null) }
     var spoilerRevealed by rememberSaveable(titleId) { mutableStateOf(false) }
+
+    val effectiveLogId = reactiveLog?.id ?: loadedLogId
+    LaunchedEffect(loading, effectiveLogId) {
+        if (!loading && !effectiveLogId.isNullOrBlank()) {
+            onLoadedActiveLogId(effectiveLogId)
+        }
+    }
 
     LaunchedEffect(titleId, reactiveLog?.id, reactiveLog?.updatedAt, reactiveLog?.syncStatus) {
         // 1. Load local Room cache first (sorted by actual epoch instant descending)
@@ -100,6 +114,9 @@ fun TitleDetailScreen(
         }
         val activeLogId = reactiveLog?.id
             ?: repository.db.watchLogDao().getActiveByTitleId(titleId).firstOrNull()?.id
+        if (!activeLogId.isNullOrBlank()) {
+            loadedLogId = activeLogId
+        }
         val localHist = if (activeLogId != null) {
             repository.getLocalHistoryForLog(activeLogId, 50)
         } else {
@@ -128,6 +145,7 @@ fun TitleDetailScreen(
                         val targetLogId = repository.db.watchLogDao()
                             .getActiveByTitleId(titleId)
                             .firstOrNull()?.id ?: first.id
+                        loadedLogId = targetLogId
                         runCatching {
                             repository.reconcileRemoteHistoryForLog(
                                 logId = targetLogId,
@@ -154,19 +172,11 @@ fun TitleDetailScreen(
                 .fillMaxSize()
                 .padding(horizontal = metrics.horizontalPadding, vertical = 14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            TitleDetailBackBar(
+                returnToCalendar = returnToCalendar,
+                onBack = onBack,
                 modifier = Modifier.padding(bottom = 12.dp)
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
-                }
-                Text(
-                    text = tr("작품과 기록", "Story & moment"),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.ink
-                )
-            }
+            )
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -237,16 +247,10 @@ fun TitleDetailScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = tr("뒤로", "Back"), tint = palette.ink)
-                    }
-                    Text(
-                        text = tr("작품과 기록", "Story & moment"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.ink
-                    )
-                }
+                TitleDetailBackBar(
+                    returnToCalendar = returnToCalendar,
+                    onBack = onBack
+                )
             }
 
             if (loading && currentTitle == null) {
@@ -645,6 +649,59 @@ private fun RevisionHistoryItemCard(
             if (!h.note.isNullOrBlank()) {
                 Text(h.note, style = MaterialTheme.typography.bodySmall, color = palette.mutedInk)
             }
+        }
+    }
+}
+
+@Composable
+private fun TitleDetailBackBar(
+    returnToCalendar: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalOttlinePalette.current
+    if (returnToCalendar) {
+        val label = tr("달력으로 돌아가기", "Back to calendar")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = label
+                    role = Role.Button
+                }
+                .padding(horizontal = 4.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = null,
+                tint = if (palette.isDark) palette.ink else palette.brandNavy
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (palette.isDark) palette.ink else palette.brandNavy
+            )
+        }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = tr("뒤로", "Back"),
+                    tint = palette.ink
+                )
+            }
+            Text(
+                text = tr("작품과 기록", "Story & moment"),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.ink
+            )
         }
     }
 }

@@ -347,6 +347,12 @@ def calendar_report(platform=None):
     return request(ADMIN + "/calendar?" + urlencode(params), extra=admin_header)[1]
 
 
+def launch_calendar():
+    query = urlencode({"days": 14, "end": end.date().isoformat()})
+    return next(card for card in request(ADMIN + "/launches?" + query, extra=admin_header)[1]["cards"]
+                if card["key"] == "calendar")
+
+
 def assert_calendar_delta(before, after, **counts):
     assert (before["from"], before["to"]) == (after["from"], after["to"])
     for name, count in counts.items():
@@ -373,7 +379,10 @@ shared_client = str(uuid4())
 evaluation(None, "eligible", client=shared_client)
 evaluation(shared_account, "eligible")
 web_control = calendar_report()
+legacy_web_control = request(ADMIN + "/calendar", extra=admin_header)[1]
+launch_calendar_control = launch_calendar()
 assert_calendar_delta(after, web_control, recallEligibleActors=2)
+assert launch_calendar_control["days"] == 28
 
 shared_evaluation = str(uuid4())
 native_scope = {"evaluationId": shared_evaluation, "policyVersion": "v1"}
@@ -417,7 +426,9 @@ for platform, (_, state) in native_cases.items():
                          extra=admin_header)[1]
     assert any(json.loads(row["properties"]) == native_scope for row in raw_detail)
 assert calendar_report() == web_control
-print("PASS four native reports, shared evaluation IDs stay within platform and default Web/PWA metrics remain identical")
+assert request(ADMIN + "/calendar", extra=admin_header)[1] == legacy_web_control
+assert launch_calendar() == launch_calendar_control
+print("PASS four isolated native reports and unchanged default, dated and launch Web calendar reports")
 
 ios_before = calendar_report("ios_native")
 anonymous_client = str(uuid4())

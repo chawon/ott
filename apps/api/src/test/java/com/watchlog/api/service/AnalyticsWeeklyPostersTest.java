@@ -4,7 +4,6 @@ import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleEntity;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.domain.WatchLogEntity;
-import com.watchlog.api.repo.UserRepository;
 import com.watchlog.api.repo.WatchLogRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,7 +30,7 @@ class AnalyticsWeeklyPostersTest {
                 mock(AnalyticsMetricsQuery.class),
                 mock(AcquisitionAnalyticsQuery.class),
                 watchLogRepository,
-                mock(UserRepository.class),
+                mock(AnalyticsObservation.class),
                 "admin-secret"
         );
 

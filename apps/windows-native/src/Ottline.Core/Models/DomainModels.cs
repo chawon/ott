@@ -185,7 +185,7 @@ public static class StorybookAvatarPresetExtensions
         StorybookAvatarPreset.DEEP_WATCHER => "시리즈의 복선과 디테일을 깊이 파고드는 관찰자",
         StorybookAvatarPreset.MIDNIGHT_LOGGER => "새벽의 고요함 속에서 조용히 한 줄을 남기는 이",
         StorybookAvatarPreset.WEEKEND_CURATOR => "주말의 여유와 취향을 정성껏 고르는 수집가",
-        StorybookAvatarPreset.ARCHIVE_COLLECTOR => "본 것과 읽은 것을 차곡차곡 쌓아두는 아카이비스트",
+        StorybookAvatarPreset.ARCHIVE_COLLECTOR => "본 것과 읽은 것을 차곡차곡 쌓아두는 기록가",
         _ => ""
     };
 
@@ -573,7 +573,8 @@ public sealed record WatchLog(
     int Revision = 1,
     LogOrigin Origin = LogOrigin.LOG,
     string SyncState = "synced",
-    string? DeletedAt = null
+    string? DeletedAt = null,
+    string? SeasonPosterUrl = null
 );
 
 public sealed record WatchLogHistoryEntry(
@@ -609,7 +610,7 @@ public sealed record OutboxEvent(
 
 public sealed record PublicAuthorProfile(
     string? UserId = null,
-    string DisplayName = "익명 기록자",
+    string DisplayName = "",
     string? Handle = null,
     string? AvatarPreset = "cinema_keeper",
     string? Bio = null
@@ -742,7 +743,7 @@ public sealed record FeedbackThread(
 
 public sealed record AccountProfile(
     string UserId = "",
-    string DisplayName = "나의 기록실",
+    string DisplayName = "",
     string Handle = "",
     string AvatarPreset = "cinema_keeper",
     string Bio = "",
@@ -830,7 +831,7 @@ public sealed record LocalSettings(
     string DeviceName = "Windows Desktop",
     string Locale = "ko",
     ThemeMode ThemeMode = ThemeMode.LIGHT,
-    string DisplayName = "나의 기록실",
+    string DisplayName = "",
     string Handle = "",
     string AvatarPreset = "cinema_keeper",
     string Bio = "",
@@ -982,3 +983,115 @@ public sealed record SyncLogFeelingIntent(SyncFeelingIntentKind Kind, double? Ra
 }
 
 public sealed record SyncPushLogChange(WatchLog Log, SyncLogFeelingIntent FeelingIntent);
+
+public enum TimelineViewMode
+{
+    List,
+    Calendar
+}
+
+public enum CalendarLoadState
+{
+    Loading,
+    Complete,
+    Offline,
+    Partial,
+    Error,
+    Unconnected
+}
+
+public enum RecallEligibilityKind
+{
+    Eligible,
+    Ineligible,
+    Unknown
+}
+
+public enum RecallWindowKind
+{
+    Year,
+    SixMonths,
+    Month
+}
+
+public static class RecallWindowKindExtensions
+{
+    public static RecallWindowKind? FromWire(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "year" => RecallWindowKind.Year,
+        "six_months" => RecallWindowKind.SixMonths,
+        "month" => RecallWindowKind.Month,
+        _ => null
+    };
+
+    public static string ToWire(this RecallWindowKind kind) => kind switch
+    {
+        RecallWindowKind.Year => "year",
+        RecallWindowKind.SixMonths => "six_months",
+        _ => "month"
+    };
+}
+
+public sealed record CalendarMonthPageResponse(
+    IReadOnlyList<WatchLog> Items,
+    string From,
+    string To,
+    string AsOf,
+    bool Complete,
+    string? NextCursor
+);
+
+public sealed record CalendarMonthReadResult(
+    IReadOnlyList<WatchLog> Items,
+    IReadOnlySet<string> Ids,
+    string AsOf
+);
+
+public sealed record RecallCandidate(
+    RecallWindowKind? Window,
+    WatchLog Record
+);
+
+public sealed record RecallEvaluationResponse(
+    RecallEligibilityKind Eligibility,
+    string EvaluationId,
+    string PolicyVersion,
+    string EvaluatedAt,
+    string LocalDate,
+    string WeekStart,
+    RecallCandidate? Candidate
+);
+
+public sealed record CalendarAnalyticsEventRecord(
+    string EventId,
+    string EventName,
+    string OccurredAt,
+    string SessionId,
+    string? OwnerUserId,
+    string ClientId,
+    string PropertiesJson,
+    int RetryCount = 0
+);
+
+public enum CalendarAnalyticsPostOutcome
+{
+    Accepted,
+    DuplicateAcceptedFalse,
+    BadRequest400,
+    TransientFailure
+}
+
+public sealed class IncompleteCalendarReadException : Exception
+{
+    public IncompleteCalendarReadException(string message, Exception? inner = null) : base(message, inner) { }
+}
+
+public sealed class CalendarCursorStaleException : Exception
+{
+    public CalendarCursorStaleException(string message) : base(message) { }
+}
+
+public sealed class CalendarCursorScopeMismatchException : Exception
+{
+    public CalendarCursorScopeMismatchException(string message) : base(message) { }
+}

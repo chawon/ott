@@ -235,7 +235,7 @@ public sealed class WatchReminderEngine
         {
             return (
                 $"Just watched on {canonicalPlatformName}?",
-                "Capture your memory on the ottline timeline before the feeling fades."
+                "Keep your memory on your ottline timeline before the feeling fades."
             );
         }
 

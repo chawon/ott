@@ -532,6 +532,7 @@ public enum OttlineLucideIconKind: Sendable {
     case pencil
     case search
     case calendar
+    case list
 }
 
 public struct OttlineLucideIcon: View {
@@ -971,6 +972,22 @@ public struct OttlineLucideIcon: View {
                 ticks.move(to: pt(3, 10))
                 ticks.addLine(to: pt(21, 10))
                 context.stroke(ticks, with: .color(color), style: style)
+
+            case .list:
+                var lines = Path()
+                lines.move(to: pt(8, 6))
+                lines.addLine(to: pt(21, 6))
+                lines.move(to: pt(8, 12))
+                lines.addLine(to: pt(21, 12))
+                lines.move(to: pt(8, 18))
+                lines.addLine(to: pt(21, 18))
+                lines.move(to: pt(3, 6))
+                lines.addLine(to: pt(3.01, 6))
+                lines.move(to: pt(3, 12))
+                lines.addLine(to: pt(3.01, 12))
+                lines.move(to: pt(3, 18))
+                lines.addLine(to: pt(3.01, 18))
+                context.stroke(lines, with: .color(color), style: style)
             }
         }
         .frame(width: size, height: size)
@@ -1479,6 +1496,7 @@ public struct SyncNoticeBanner: View {
 
 public enum ActiveOverlayScreen: Equatable, Hashable, Sendable {
     case titleDetail(String)
+    case titleDetailFromCalendar(titleId: String, logId: String?, recallEvaluationId: String?, backToCalendar: Bool)
     case publicDiscussion(String)
     case report
     case bookshelf(Int?)

@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 class AnalyticsCalendarWindowsTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private final AnalyticsMetricsQuery query = new AnalyticsMetricsQuery(mock(JdbcTemplate.class));
+    private final AnalyticsMetricsQuery query = new AnalyticsMetricsQuery(mock(JdbcTemplate.class), mock(AnalyticsObservation.class));
 
     @Test
     void acquisitionWindowSupportsOneHundredEightyCalendarDays() {

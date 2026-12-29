@@ -8,6 +8,9 @@ public struct TitleDetailScreen: View {
     public var onOpenTitleDetail: (String) -> Void
     public var onOpenShareCard: (WatchLog) -> Void
     public var onReportUgc: (String) -> Void
+    public var preferredLogId: String?
+    public var backLabel: String?
+    public var onAppearResolvedLog: ((WatchLog) -> Void)?
 
     @Environment(\.ottlinePalette) private var palette
     @Environment(\.appLocale) private var locale
@@ -18,6 +21,7 @@ public struct TitleDetailScreen: View {
     @State private var loadedTitle: Title?
     @State private var historyItems: [WatchLogHistoryItem] = []
     @State private var loadingHistory: Bool = false
+    @State private var didNotifyResolvedLog: Bool = false
 
     private var matchingLogs: [WatchLog] {
         repository.logs
@@ -26,7 +30,11 @@ public struct TitleDetailScreen: View {
     }
 
     private var currentLog: WatchLog? {
-        matchingLogs.first
+        if let preferredLogId, !preferredLogId.isEmpty,
+           let matched = matchingLogs.first(where: { $0.id == preferredLogId }) {
+            return matched
+        }
+        return matchingLogs.first
     }
 
     private var resolvedTitle: Title? {
@@ -36,6 +44,9 @@ public struct TitleDetailScreen: View {
     public init(
         titleId: String,
         repository: OttlineRepository,
+        preferredLogId: String? = nil,
+        backLabel: String? = nil,
+        onAppearResolvedLog: ((WatchLog) -> Void)? = nil,
         onBack: @escaping () -> Void,
         onOpenQuickRecord: @escaping (QuickRecordRequest) -> Void,
         onOpenTitleDetail: @escaping (String) -> Void,
@@ -44,6 +55,9 @@ public struct TitleDetailScreen: View {
     ) {
         self.titleId = titleId
         self._repository = ObservedObject(wrappedValue: repository)
+        self.preferredLogId = preferredLogId
+        self.backLabel = backLabel
+        self.onAppearResolvedLog = onAppearResolvedLog
         self.onBack = onBack
         self.onOpenQuickRecord = onOpenQuickRecord
         self.onOpenTitleDetail = onOpenTitleDetail
@@ -191,17 +205,36 @@ public struct TitleDetailScreen: View {
     }
 
     private var topBar: some View {
-        HStack {
+        let resolvedBackLabel = backLabel ?? OttlineStrings.tr("뒤로", "Back", locale: locale)
+        return HStack {
+            #if os(macOS)
             Button(action: onBack) {
                 HStack(spacing: 6) {
                     OttlineLucideIcon(kind: .arrowLeft, size: 16, color: palette.mutedInk, strokeWidth: 2)
-                    Text(OttlineStrings.tr("뒤로", "Back", locale: locale))
+                    Text(resolvedBackLabel)
                         .font(OttlineFont.medium(14))
                         .foregroundStyle(palette.mutedInk)
                 }
                 .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(resolvedBackLabel)
+            #else
+            Button(action: onBack) {
+                HStack(spacing: 6) {
+                    OttlineLucideIcon(kind: .arrowLeft, size: 16, color: palette.mutedInk, strokeWidth: 2)
+                    Text(resolvedBackLabel)
+                        .font(OttlineFont.medium(14))
+                        .foregroundStyle(palette.mutedInk)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(resolvedBackLabel)
+            #endif
 
             Spacer()
         }
@@ -591,6 +624,7 @@ public struct TitleDetailScreen: View {
         }
 
         if let log = currentLog {
+            notifyResolvedLogIfNeeded(log)
             loadingHistory = true
             historyItems = repository.db.getHistoryForLog(log.id)
             if let remoteHistory = try? await repository.api.getLogHistory(logId: log.id) {
@@ -604,5 +638,11 @@ public struct TitleDetailScreen: View {
             }
             loadingHistory = false
         }
+    }
+
+    private func notifyResolvedLogIfNeeded(_ log: WatchLog) {
+        guard !didNotifyResolvedLog else { return }
+        didNotifyResolvedLog = true
+        onAppearResolvedLog?(log)
     }
 }

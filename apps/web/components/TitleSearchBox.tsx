@@ -17,10 +17,6 @@ import styles from "./recording.module.css";
 
 const TITLE_SUGGESTION_LIMIT = 6;
 
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 function filterRecentDiscussions(
   discussions: DiscussionListItem[],
   contentType: "video" | "book",
@@ -158,12 +154,7 @@ export default function TitleSearchBox({
             (result): result is PromiseFulfilledResult<TitleSearchItem[]> =>
               result.status === "fulfilled",
           );
-          if (!successful.length)
-            throw new Error(
-              locale === "ko"
-                ? "검색을 불러오지 못했어요. 잠시 후 다시 찾아보세요."
-                : "Search is unavailable. Please try again.",
-            );
+          if (!successful.length) throw new Error("All title searches failed");
           res = successful.flatMap((result) => result.value);
           if (!cancelled)
             setPartialSearch(successful.length !== results.length);
@@ -180,11 +171,11 @@ export default function TitleSearchBox({
             success: true,
           });
         }
-      } catch (e: unknown) {
+      } catch {
         if (!cancelled) {
           setItems([]);
           setActiveIndex(0);
-          setErr(errorMessage(e, "Search failed"));
+          setErr(tTitleSearch("searchError"));
           onSearchComplete?.({
             contentType,
             queryLength: query.length,
@@ -209,7 +200,7 @@ export default function TitleSearchBox({
     dialogLayout,
     searchType,
     onContentTypeChange,
-    locale,
+    tTitleSearch,
   ]);
 
   useEffect(() => {
@@ -253,11 +244,11 @@ export default function TitleSearchBox({
         } catch {
           if (!cancelled) setPopularSuggestions([]);
         }
-      } catch (e: unknown) {
+      } catch {
         if (!cancelled) {
           setRecent([]);
           setPopularSuggestions([]);
-          setRecentErr(errorMessage(e, "Failed to load discussions"));
+          setRecentErr(tTitleSearch("recentError"));
         }
       } finally {
         if (!cancelled) setRecentLoading(false);
@@ -267,7 +258,7 @@ export default function TitleSearchBox({
     return () => {
       cancelled = true;
     };
-  }, [open, query, showRecentDiscussions, contentType]);
+  }, [open, query, showRecentDiscussions, contentType, tTitleSearch]);
 
   useEffect(() => {
     if (!open || dialogLayout) return;

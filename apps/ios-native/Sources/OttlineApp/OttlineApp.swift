@@ -432,6 +432,8 @@ public struct OttlineRootContainerView: View {
                 if let sharedExtUrl = repository.prefs.consumeSharedExtensionPendingUrl() {
                     handleIncomingUrl(sharedExtUrl)
                 }
+                repository.calendarCoordinator.syncEnvironmentIfNeeded()
+                repository.calendarCoordinator.scheduleFlushCalendarEvents()
                 repository.initializeSessionAndSync()
                 RecapNotificationManager.shared.syncScheduleIfEnabled(prefs: repository.prefs)
                 RecapNotificationManager.shared.refreshEveningReminderIfEnabled(logs: repository.logs, prefs: repository.prefs)
@@ -494,12 +496,23 @@ public struct OttlineRootContainerView: View {
                 repository: repository,
                 initialPlaceFilter: pendingPlaceFilter,
                 initialOccasionFilter: pendingOccasionFilter,
+                isVisible: overlayStack.isEmpty,
                 onClearInitialMomentFilter: {
                     pendingPlaceFilter = nil
                     pendingOccasionFilter = nil
                 },
                 onOpenQuickRecord: { req in quickRecordRequest = req },
                 onOpenTitleDetail: { tid in overlayStack.append(.titleDetail(tid)) },
+                onOpenCalendarTitleDetail: { tid, logId, evalId, backToCalendar in
+                    overlayStack.append(
+                        .titleDetailFromCalendar(
+                            titleId: tid,
+                            logId: logId,
+                            recallEvaluationId: evalId,
+                            backToCalendar: backToCalendar
+                        )
+                    )
+                },
                 onOpenReport: { overlayStack.append(.report) },
                 onOpenBookshelf: { kdc in overlayStack.append(.bookshelf(kdc)) },
                 onOpenShareCard: { log in rootShareCardLog = log }
@@ -544,6 +557,25 @@ public struct OttlineRootContainerView: View {
             TitleDetailScreen(
                 titleId: tid,
                 repository: repository,
+                onBack: { _ = overlayStack.popLast() },
+                onOpenQuickRecord: { req in quickRecordRequest = req },
+                onOpenTitleDetail: { nextTid in overlayStack.append(.titleDetail(nextTid)) },
+                onOpenShareCard: { log in rootShareCardLog = log },
+                onReportUgc: { prefill in overlayStack.append(.feedback(prefill)) }
+            )
+        case .titleDetailFromCalendar(let tid, let logId, let recallEvalId, let backToCalendar):
+            TitleDetailScreen(
+                titleId: tid,
+                repository: repository,
+                preferredLogId: logId,
+                backLabel: backToCalendar
+                    ? OttlineStrings.tr("달력으로 돌아가기", "Back to calendar", locale: repository.prefs.snapshot.locale)
+                    : OttlineStrings.tr("타임라인", "Timeline", locale: repository.prefs.snapshot.locale),
+                onAppearResolvedLog: { log in
+                    if let recallEvalId, (logId == nil || log.id == logId) {
+                        repository.calendarCoordinator.trackRecallDetailOpened(evaluationId: recallEvalId)
+                    }
+                },
                 onBack: { _ = overlayStack.popLast() },
                 onOpenQuickRecord: { req in quickRecordRequest = req },
                 onOpenTitleDetail: { nextTid in overlayStack.append(.titleDetail(nextTid)) },

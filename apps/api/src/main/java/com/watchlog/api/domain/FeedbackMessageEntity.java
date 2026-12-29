@@ -25,15 +25,21 @@ public class FeedbackMessageEntity {
     private String body;
 
     @Column(name = "created_at", nullable = false)
-    private OffsetDateTime createdAt = OffsetDateTime.now();
+    private OffsetDateTime createdAt;
+
+    @Column(name = "client_message_id")
+    private UUID clientMessageId;
 
     protected FeedbackMessageEntity() {}
 
-    public FeedbackMessageEntity(UUID id, FeedbackThreadEntity thread, FeedbackAuthorRole authorRole, String body) {
+    public FeedbackMessageEntity(UUID id, FeedbackThreadEntity thread, FeedbackAuthorRole authorRole, String body,
+                                 UUID clientMessageId, OffsetDateTime createdAt) {
         this.id = id;
         this.thread = thread;
         this.authorRole = authorRole;
         this.body = body;
+        this.clientMessageId = clientMessageId;
+        this.createdAt = createdAt;
     }
 
     public UUID getId() { return id; }

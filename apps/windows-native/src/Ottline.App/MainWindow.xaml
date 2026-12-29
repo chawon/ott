@@ -77,11 +77,14 @@
                     </StackPanel>
 
                     <!-- Center-Right Top Navigation (.topNav: margin-left auto, gap 20px, icon 18px + 7px gap + 14px text, centered 18x2 #FF9933 active bar) -->
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Margin="0,0,20,0">
+                    <Viewbox Grid.Column="1"
+                             Stretch="Uniform"
+                             StretchDirection="DownOnly"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center"
+                             Margin="8,0,12,0">
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center">
                         <!-- 홈 (Home) -->
                         <Button Click="NavHome_Click"
                                 Background="Transparent"
@@ -289,6 +292,7 @@
                             </Button.Template>
                         </Button>
                     </StackPanel>
+                    </Viewbox>
 
                     <!-- Right Actions (.actions: gap 8px — KO/EN + Theme Icon + '+ 기록 남기기' + ProfileAvatar) -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -300,7 +304,8 @@
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
-                                    Padding="0">
+                                    Padding="0"
+                                    AutomationProperties.Name="{Binding Strings.HeaderSwitchToKoLabel}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Grid MinWidth="34" MinHeight="48" Background="Transparent">
@@ -331,7 +336,8 @@
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
-                                    Padding="0">
+                                    Padding="0"
+                                    AutomationProperties.Name="{Binding Strings.HeaderSwitchToEnLabel}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Grid MinWidth="34" MinHeight="48" Background="Transparent">
@@ -366,7 +372,8 @@
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Cursor="Hand"
-                                ToolTip="{Binding ThemeToggleToolTip}">
+                                ToolTip="{Binding ThemeToggleToolTip}"
+                                AutomationProperties.Name="{Binding ThemeToggleToolTip}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Grid Background="Transparent">
@@ -426,7 +433,8 @@
                                 BorderThickness="0"
                                 Cursor="Hand"
                                 Padding="4"
-                                ToolTip="{Binding Strings.HeaderOpenMySpaceToolTip}">
+                                ToolTip="{Binding Strings.HeaderOpenMySpaceToolTip}"
+                                AutomationProperties.Name="{Binding Strings.HeaderOpenMySpaceToolTip}">
                             <Border Width="40"
                                     Height="40"
                                     CornerRadius="20"
@@ -471,14 +479,16 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="WINDOWS DESKTOP OTT WATCH DETECTED"
+                                <TextBlock Text="{Binding Strings.WatchBannerEyebrow}"
                                            FontSize="10"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource PrimaryBrush}" />
                                 <TextBlock Text="{Binding ActiveWatchBannerText}"
                                            FontSize="15"
                                            FontWeight="SemiBold"
-                                           Margin="0,3,0,0" />
+                                           Foreground="{DynamicResource ForegroundBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,16,0" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource PrimaryActionButtonStyle}"
@@ -1520,8 +1530,12 @@
                  TAB 2: DESKTOP TIMELINE VIEW (app/[locale]/timeline/page.tsx + FiltersBar.tsx + LogCard.tsx)
                  Layout: .pageHeading + .timelineShortcuts + 5-Column Desktop Filter Grid + Month-Grouped 3-Col Rows
                  ========================================================================= -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="TimelineScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
+                          ScrollChanged="TimelineScrollViewer_ScrollChanged"
+                          SizeChanged="TimelineScrollViewer_SizeChanged"
+                          IsVisibleChanged="TimelineScrollViewer_IsVisibleChanged"
                           Visibility="{Binding IsTimelineTab, Converter={StaticResource BoolToVis}}">
                 <StackPanel MaxWidth="1280" Margin="32,28,32,56">
 
@@ -1558,30 +1572,144 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- .timelineShortcuts Row -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,22">
-                        <Button Background="Transparent"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                Padding="0,4"
-                                Margin="0,0,24,0"
-                                Click="OpenReportShortcut_Click">
-                            <TextBlock Text="{Binding Strings.TimelineShortcutReport}"
-                                       FontSize="13.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource PrimaryBrush}" />
-                        </Button>
-                        <Button Background="Transparent"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                Padding="0,4"
-                                Click="OpenBookshelfShortcut_Click">
-                            <TextBlock Text="{Binding Strings.TimelineShortcutBookshelf}"
-                                       FontSize="13.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource PrimaryBrush}" />
-                        </Button>
-                    </StackPanel>
+                    <!-- .timelineShortcuts Row + List/Calendar View Switcher (#347) -->
+                    <Grid Margin="0,0,0,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Background="Transparent"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Padding="0,4"
+                                    Margin="0,0,24,0"
+                                    Click="OpenReportShortcut_Click">
+                                <TextBlock Text="{Binding Strings.TimelineShortcutReport}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryBrush}" />
+                            </Button>
+                            <Button Background="Transparent"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Padding="0,4"
+                                    Click="OpenBookshelfShortcut_Click">
+                                <TextBlock Text="{Binding Strings.TimelineShortcutBookshelf}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryBrush}" />
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Segmented List | Calendar View Switcher (distinct from ALL/VIDEO/BOOK media filters) -->
+                        <Border x:Name="TimelineViewSwitcher"
+                                Grid.Column="1"
+                                Background="{DynamicResource BgCardBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="3"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding Strings.CalendarViewGroupLabel}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="TimelineListModeButton"
+                                        Click="SwitchTimelineListView_Click"
+                                        Cursor="Hand"
+                                        Padding="12,6"
+                                        BorderThickness="0"
+                                        AutomationProperties.Name="{Binding Strings.CalendarViewList}">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsTimelineListView}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource BrandNavyBrush}" />
+                                                    <Setter Property="Foreground" Value="#FFF8EF" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="ModeBorder"
+                                                    Background="{TemplateBinding Background}"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="2"
+                                                    CornerRadius="6"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Path Width="14" Height="14" Stretch="Uniform"
+                                                          Stroke="{TemplateBinding Foreground}"
+                                                          StrokeThickness="1.8"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                          Margin="0,0,6,0"
+                                                          Data="M 4,6 H 20 M 4,12 H 20 M 4,18 H 20" />
+                                                    <TextBlock Text="{Binding Strings.CalendarViewList}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               Foreground="{TemplateBinding Foreground}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="ModeBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <Button x:Name="TimelineCalendarModeButton"
+                                        Click="SwitchTimelineCalendarView_Click"
+                                        Cursor="Hand"
+                                        Padding="12,6"
+                                        BorderThickness="0"
+                                        AutomationProperties.Name="{Binding Strings.CalendarViewCalendar}">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource ForegroundSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsTimelineCalendarView}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource BrandNavyBrush}" />
+                                                    <Setter Property="Foreground" Value="#FFF8EF" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="ModeBorder"
+                                                    Background="{TemplateBinding Background}"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="2"
+                                                    CornerRadius="6"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Path Width="14" Height="14" Stretch="Uniform"
+                                                          Stroke="{TemplateBinding Foreground}"
+                                                          StrokeThickness="1.8"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                          Margin="0,0,6,0"
+                                                          Data="M 3,6 A 2,2 0 0 1 5,4 H 19 A 2,2 0 0 1 21,6 V 19 A 2,2 0 0 1 19,21 H 5 A 2,2 0 0 1 3,19 Z M 8,2 V 6 M 16,2 V 6 M 3,10 H 21" />
+                                                    <TextBlock Text="{Binding Strings.CalendarViewCalendar}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               Foreground="{TemplateBinding Foreground}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="ModeBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
 
                     <!-- Expandable '내 미래는?' Curated Recommendations Panel -->
                     <Border Background="{DynamicResource CardElevatedBrush}"
@@ -1598,7 +1726,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="WHAT'S NEXT ON YOUR TIMELINE"
+                                    <TextBlock Text="{Binding Strings.TimelineRecsEyebrow}"
                                                FontSize="10"
                                                FontWeight="Bold"
                                                Foreground="{DynamicResource PrimaryBrush}" />
@@ -1762,7 +1890,8 @@
                     <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="0,1,0,1"
                             Padding="0,14,0,18"
-                            Margin="0,0,0,28">
+                            Margin="0,0,0,28"
+                            Visibility="{Binding IsTimelineListView, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <!-- .filterTop Row -->
                             <Grid Margin="0,0,0,16">
@@ -1936,7 +2065,66 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Calendar Media Scope Row + Monthly Calendar & Recall View (#347) -->
+                    <StackPanel Visibility="{Binding IsTimelineCalendarView, Converter={StaticResource BoolToVis}}"
+                                Margin="0,0,0,32">
+                        <Border BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="0,1,0,1"
+                                Padding="0,10"
+                                Margin="0,0,0,18">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Click="FilterTimelineAll_Click"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource ForegroundBrush}"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Padding="4,6"
+                                        Margin="0,0,20,0">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Strings.FilterAll}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" />
+                                        <Border Height="2"
+                                                Background="{DynamicResource BrandNavyBrush}"
+                                                Margin="0,6,0,0"
+                                                Visibility="{Binding IsTimelineFilterAll, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="FilterTimelineVideo_Click"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource ForegroundBrush}"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Padding="4,6"
+                                        Margin="0,0,20,0">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Strings.FilterVideo}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" />
+                                        <Border Height="2"
+                                                Background="{DynamicResource BrandNavyBrush}"
+                                                Margin="0,6,0,0"
+                                                Visibility="{Binding IsTimelineFilterVideo, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="FilterTimelineBook_Click"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource ForegroundBrush}"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Padding="4,6">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Strings.FilterBook}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}" />
+                                        <Border Height="2"
+                                                Background="{DynamicResource BrandNavyBrush}"
+                                                Margin="0,6,0,0"
+                                                Visibility="{Binding IsTimelineFilterBook, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <controls:TimelineCalendarView x:Name="TimelineCalendarViewControl" />
+                    </StackPanel>
+
                     <!-- .emptyTimeline State (app/[locale]/timeline/page.tsx when 0 records match) -->
+                    <StackPanel Visibility="{Binding IsTimelineListView, Converter={StaticResource BoolToVis}}">
                     <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="0,1,0,1"
                             Padding="0,36"
@@ -2134,6 +2322,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </StackPanel>
 
                     <!-- Shared Desktop Footer -->
                     <controls:OttlineFooterControl />
@@ -2915,7 +3104,7 @@
                                         <TextBlock Text="{Binding Strings.MySpaceProfileLabel}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource ForegroundMutedBrush}" />
-                                        <TextBlock Text="{Binding Settings.DisplayName}"
+                                        <TextBlock Text="{Binding ProfileDisplayNameText}"
                                                    FontSize="24"
                                                    FontWeight="Bold"
                                                    Margin="0,2,0,0" />
@@ -2985,21 +3174,35 @@
 
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="280" />
+                                                <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="16" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0"
-                                                     Style="{StaticResource OttlineTextBoxStyle}"
-                                                     Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
-                                            <TextBox Grid.Column="2"
-                                                     Style="{StaticResource OttlineTextBoxStyle}"
-                                                     Text="{Binding EditBio, UpdateSourceTrigger=PropertyChanged}"
-                                                     Margin="0,0,12,0" />
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Strings.MySpaceProfileNicknameLabel}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundMutedBrush}"
+                                                           Margin="0,0,0,6" />
+                                                <TextBox Style="{StaticResource OttlineTextBoxStyle}"
+                                                         AutomationProperties.Name="{Binding Strings.MySpaceProfileNicknameLabel}"
+                                                         Text="{Binding EditDisplayName, UpdateSourceTrigger=PropertyChanged}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Strings.MySpaceProfileBioLabel}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ForegroundMutedBrush}"
+                                                           Margin="0,0,0,6" />
+                                                <TextBox Style="{StaticResource OttlineTextBoxStyle}"
+                                                         AutomationProperties.Name="{Binding Strings.MySpaceProfileBioLabel}"
+                                                         Text="{Binding EditBio, UpdateSourceTrigger=PropertyChanged}" />
+                                            </StackPanel>
                                             <Button Grid.Column="3"
                                                     Style="{StaticResource PrimaryActionButtonStyle}"
                                                     Content="{Binding Strings.MySpaceSavePersonaButton}"
+                                                    VerticalAlignment="Bottom"
                                                     Click="SaveProfile_Click" />
                                         </Grid>
                                     </StackPanel>
@@ -3357,24 +3560,28 @@
                                       IsChecked="{Binding Settings.WatchReminderEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleWatch}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="RevisitReminderToggleBox"
                                       IsChecked="{Binding Settings.RevisitReminderEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleRevisit}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="GlobalHotkeyToggleBox"
                                       IsChecked="{Binding Settings.GlobalHotkeyEnabled}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleHotkey}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,12" />
                             <CheckBox x:Name="MinimizeToTrayToggleBox"
                                       IsChecked="{Binding Settings.MinimizeToTray}"
                                       Click="DesktopPrefChanged_Click"
                                       Content="{Binding Strings.WatchPrefToggleTray}"
+                                      Foreground="{DynamicResource ForegroundBrush}"
                                       FontSize="14.5"
                                       Margin="0,0,0,20" />
 
@@ -3402,14 +3609,14 @@
                                                    FontWeight="Bold"
                                                    VerticalAlignment="Center" />
                                         <Border Grid.Column="1"
-                                                Background="{DynamicResource AccentOrangeSoftBrush}"
+                                                Background="{DynamicResource BrandNavySoftBrush}"
                                                 CornerRadius="999"
                                                 Padding="10,4"
                                                 VerticalAlignment="Center">
                                             <TextBlock Text="{Binding WidgetStatusBadgeText}"
                                                        FontSize="11.5"
                                                        FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource BrandNavyBrush}" />
+                                                       Foreground="{DynamicResource PrimaryBrush}" />
                                         </Border>
                                     </Grid>
                                     <TextBlock Text="{Binding Strings.WidgetSectionSubtitle}"
@@ -3441,7 +3648,7 @@
                                                            Text="ottline"
                                                            FontSize="13"
                                                            FontWeight="Bold"
-                                                           Foreground="{DynamicResource BrandNavyBrush}" />
+                                                           Foreground="{DynamicResource PrimaryBrush}" />
                                                 <TextBlock Grid.Column="1"
                                                            Text="{Binding WidgetPreviewSnapshot.MonthBadge}"
                                                            FontSize="12"
@@ -3479,7 +3686,7 @@
                                                         <TextBlock Text="{Binding WidgetHeroEyebrow}"
                                                                    FontSize="11.5"
                                                                    FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource BrandNavyBrush}"
+                                                                   Foreground="{DynamicResource PrimaryBrush}"
                                                                    TextTrimming="CharacterEllipsis" />
                                                         <TextBlock Text="{Binding WidgetHeroTitle}"
                                                                    FontSize="14.5"
@@ -3893,14 +4100,33 @@
                         HorizontalAlignment="Stretch">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <Button Background="Transparent"
+                            <Button x:Name="TitleDetailBackButton"
+                                    Background="Transparent"
                                     BorderThickness="0"
                                     Cursor="Hand"
                                     HorizontalAlignment="Left"
-                                    Padding="0,4"
+                                    Padding="4,4"
                                     Margin="0,0,0,18"
+                                    AutomationProperties.Name="{Binding DetailBackButtonText}"
                                     Click="CloseTitleDetail_Click">
-                                <TextBlock Text="{Binding Strings.DetailBackToTimeline}"
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="BackBorder"
+                                                Background="Transparent"
+                                                BorderBrush="Transparent"
+                                                BorderThickness="2"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <TextBlock Text="{Binding DetailBackButtonText}"
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource PrimaryBrush}" />

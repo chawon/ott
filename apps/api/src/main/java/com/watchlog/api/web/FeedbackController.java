@@ -38,7 +38,7 @@ public class FeedbackController {
             @RequestBody CreateFeedbackThreadRequest req
     ) {
         authService.requireActiveDevice(userId, deviceId);
-        return feedbackService.createThread(userId, req.category(), req.subject(), req.body());
+        return feedbackService.createThread(userId, req);
     }
 
     @GetMapping("/threads/{id}")
@@ -50,4 +50,17 @@ public class FeedbackController {
         authService.requireActiveDevice(userId, deviceId);
         return feedbackService.getOwnThread(userId, id);
     }
+
+    @PostMapping("/threads/{id}/messages")
+    public FeedbackThreadDetailDto addMessage(
+            @RequestHeader(value = "X-User-Id", required = false) UUID userId,
+            @RequestHeader(value = "X-Device-Id", required = false) UUID deviceId,
+            @PathVariable UUID id,
+            @RequestBody FollowUpRequest request
+    ) {
+        authService.requireActiveDevice(userId, deviceId);
+        return feedbackService.addUserMessage(userId, id, request.clientMessageId(), request.body());
+    }
+
+    record FollowUpRequest(UUID clientMessageId, String body) {}
 }

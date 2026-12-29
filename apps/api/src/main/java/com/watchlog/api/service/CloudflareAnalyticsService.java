@@ -69,13 +69,12 @@ public class CloudflareAnalyticsService {
     @Value("${cloudflare.request-host:}")
     private String requestHost;
 
-    public CloudflareStatsDto fetchYesterday() {
+    public CloudflareStatsDto fetchDay(LocalDate date) {
         if (apiToken.isBlank() || zoneId.isBlank()) {
             return new CloudflareStatsDto(0, 0, 0, "CF_API_TOKEN or CF_ZONE_ID not configured");
         }
         try {
-            LocalDate yesterday = LocalDate.now(KST).minusDays(1);
-            KstDayRange range = kstDayRange(yesterday);
+            KstDayRange range = kstDayRange(date);
             Map<String, Object> variables = Map.of(
                     "zoneTag", zoneId,
                     "accountTag", accountTag,
@@ -96,8 +95,8 @@ public class CloudflareAnalyticsService {
 
             return parseResponse(response);
         } catch (Exception e) {
-            log.warn("Cloudflare API call failed", e);
-            return new CloudflareStatsDto(0, 0, 0, e.getMessage());
+            log.warn("Cloudflare report request failed ({})", e.getClass().getSimpleName());
+            return new CloudflareStatsDto(0, 0, 0, "Cloudflare 조회 실패");
         }
     }
 
@@ -126,8 +125,8 @@ public class CloudflareAnalyticsService {
 
             return new CloudflareStatsDto(requests, visits, pageViews, null);
         } catch (Exception e) {
-            log.warn("Failed to parse Cloudflare response", e);
-            return new CloudflareStatsDto(0, 0, 0, "Parse error: " + e.getMessage());
+            log.warn("Cloudflare report response could not be read");
+            return new CloudflareStatsDto(0, 0, 0, "Cloudflare 응답을 읽을 수 없습니다");
         }
     }
 

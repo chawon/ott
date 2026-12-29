@@ -1,5 +1,6 @@
 package com.watchlog.api.service;
 
+import com.watchlog.api.domain.LogOrigin;
 import com.watchlog.api.domain.Status;
 import com.watchlog.api.domain.TitleType;
 import com.watchlog.api.dto.*;
@@ -10,6 +11,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
@@ -667,23 +669,294 @@ class SyncDeliveryDatabaseTest {
     @Test
     void canonicalAccountMergeCannotBeOverwrittenByAnOlderTargetAccountSync() throws Exception {
         var row = restore(OLD,"before account merge");
-        var fromUser = UUID.randomUUID();
+        var fromUser = mergeSourceUser();
         var fromLog = UUID.randomUUID();
-        jdbc.update("insert into users(id,pairing_code) values (?,?)",fromUser,fromUser.toString().substring(0,16));
         jdbc.update("insert into watch_logs(id,title_id,user_id,status,note,watched_at,updated_at) values (?,?,?,'DONE','merge winner',?,?)",
                 fromLog,row.title(),fromUser,OLD,OLD.plusYears(2));
-        var repositories = new JpaRepositoryFactory(SharedEntityManagerCreator.createSharedEntityManager(factory.getObject()));
-        var service = new AuthService(repositories.getRepository(com.watchlog.api.repo.UserRepository.class),
-                repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class),logs,
-                repositories.getRepository(com.watchlog.api.repo.CommentRepository.class),
-                repositories.getRepository(com.watchlog.api.repo.DiscussionReactionRepository.class),
-                mock(AndroidReminderService.class),mock(RecommendationAccountStore.class),writes);
-        String code = jdbc.queryForObject("select pairing_code from users where id = ?",String.class,user);
+        var service = pairingService();
+        String code = pairingCode();
         var result = mixedWriteRace(row,() -> service.pair(code,fromUser,"isolated merge","windows_native"));
         assertThat(result.rejected()).extracting(SyncReject::reason).contains("stale");
         assertThat(jdbc.queryForObject("select note from watch_logs where id = ?",String.class,row.log())).isEqualTo("merge winner");
         assertThat(jdbc.queryForObject("select count(*) from watch_logs where id = ?",Integer.class,fromLog)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from watch_logs where user_id = ? and title_id = ?",Integer.class,user,row.title())).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"source", "target", "both"})
+    void codePairPreservesMissingCurrentVersionsAndRollsBackBeforeSourceAccountDeletion(String missing) {
+        boolean sourceMissing = !missing.equals("target");
+        boolean targetMissing = !missing.equals("source");
+        OffsetDateTime targetVersion = OLD.plusDays(2);
+        OffsetDateTime sourceVersion = OLD.plusDays(missing.equals("source") ? 1 : 3);
+        var target = restore(targetVersion, "target tracked history");
+        var sourceUser = mergeSourceUser();
+        var sourceLog = UUID.randomUUID();
+        var sourceDevice = UUID.randomUUID();
+        jdbc.update("insert into user_devices(id, user_id) values (?, ?)", sourceDevice, sourceUser);
+        jdbc.update("""
+                insert into watch_logs(id, title_id, user_id, status, note, watched_at, updated_at)
+                values (?, ?, ?, 'DONE', 'source tracked history', ?, ?)
+                """, sourceLog, target.title(), sourceUser, OLD, sourceVersion);
+        tx.executeWithoutResult(status -> history.recordSnapshot(logs.findById(sourceLog).orElseThrow()));
+        var originalTarget = snapshots(user, target.log());
+        var originalSource = snapshots(sourceUser, sourceLog);
+        assertThat(originalTarget).hasSize(1);
+        assertThat(originalSource).hasSize(1);
+
+        String targetNote = targetMissing ? "target version without history" : "target tracked history";
+        String sourceNote = sourceMissing ? "source version without history" : "source tracked history";
+        if (targetMissing) {
+            jdbc.update("update watch_logs set note = ?, season_number = 1 where id = ?", targetNote, target.log());
+        }
+        if (sourceMissing) {
+            jdbc.update("""
+                    update watch_logs set note = ?, season_number = 2, episode_number = 7,
+                        season_year = 2024, origin = 'COMMENT' where id = ?
+                    """, sourceNote, sourceLog);
+        }
+        int pendingBefore = pendingForPair(target.log(), sourceLog);
+
+        jdbc.execute("""
+                create function fail_pair_before_account_delete() returns trigger language plpgsql as $$
+                begin
+                    if not exists (select 1 from watch_log_history where id = '%s' and log_id = '%s') then
+                        raise exception 'pair did not move the existing snapshot';
+                    end if;
+                    raise exception 'forced failure before deleting the source account';
+                end;
+                $$
+                """.formatted(originalSource.getFirst().id(), target.log()));
+        jdbc.execute("""
+                create trigger fail_pair_before_account_delete before delete on users for each row
+                when (old.id = '%s') execute function fail_pair_before_account_delete()
+                """.formatted(sourceUser));
+        var service = pairingService();
+        String code = pairingCode();
+        try {
+            assertThatThrownBy(() -> tx.execute(status -> service.pair(code, sourceUser, "isolated merge")))
+                    .hasStackTraceContaining("forced failure before deleting the source account");
+            assertThat(snapshots(user, target.log())).isEqualTo(originalTarget);
+            assertThat(snapshots(sourceUser, sourceLog)).isEqualTo(originalSource);
+            assertThat(jdbc.queryForObject("select note from watch_logs where id = ?", String.class, target.log()))
+                    .isEqualTo(targetNote);
+            assertThat(jdbc.queryForObject("select note from watch_logs where id = ?", String.class, sourceLog))
+                    .isEqualTo(sourceNote);
+            assertThat(jdbc.queryForObject("select count(*) from user_devices where user_id = ?", Integer.class, user))
+                    .isEqualTo(2);
+            assertThat(jdbc.queryForObject("select count(*) from user_devices where id = ?", Integer.class, sourceDevice))
+                    .isOne();
+            assertThat(pendingForPair(target.log(), sourceLog)).isEqualTo(pendingBefore);
+        } finally {
+            jdbc.execute("drop trigger fail_pair_before_account_delete on users");
+            jdbc.execute("drop function fail_pair_before_account_delete()");
+        }
+
+        tx.execute(status -> service.pair(code, sourceUser, "isolated merge"));
+        var merged = snapshots(user, target.log());
+        assertThat(merged).hasSize(2 + (sourceMissing ? 1 : 0) + (targetMissing ? 1 : 0))
+                .extracting(WatchLogHistoryDto::id)
+                .contains(originalTarget.getFirst().id(), originalSource.getFirst().id());
+        if (targetMissing) {
+            assertThat(merged).filteredOn(row -> targetNote.equals(row.note())).singleElement().satisfies(row -> {
+                assertThat(row.recordedAt().toInstant()).isEqualTo(targetVersion.toInstant());
+                assertThat(row.seasonNumber()).isEqualTo(1);
+            });
+        }
+        if (sourceMissing) {
+            assertThat(merged).filteredOn(row -> sourceNote.equals(row.note())).singleElement().satisfies(row -> {
+                assertThat(row.recordedAt().toInstant()).isEqualTo(sourceVersion.toInstant());
+                assertThat(row.seasonNumber()).isEqualTo(2);
+                assertThat(row.episodeNumber()).isEqualTo(7);
+                assertThat(row.seasonYear()).isEqualTo(2024);
+                assertThat(row.origin()).isEqualTo(LogOrigin.COMMENT);
+            });
+        }
+        assertThat(jdbc.queryForObject("select note from watch_logs where id = ?", String.class, target.log()))
+                .isEqualTo(sourceVersion.isAfter(targetVersion) ? sourceNote : targetNote);
+        tx.execute(status -> service.pair(code, sourceUser, "isolated replay"));
+        assertThat(snapshots(user, target.log())).isEqualTo(merged);
+    }
+
+    @Test
+    void aSourceTombstoneAndItsHistoryTransferSeparatelyFromTheActiveRecord() {
+        var target = restore(OLD, "target survives");
+        var sourceUser = mergeSourceUser();
+        var tombstone = UUID.randomUUID();
+        jdbc.update("""
+                insert into watch_logs(id, title_id, user_id, status, note, watched_at, updated_at)
+                values (?, ?, ?, 'DONE', 'deleted source', ?, ?)
+                """, tombstone, target.title(), sourceUser, OLD, OLD);
+        tx.executeWithoutResult(status -> history.recordSnapshot(logs.findById(tombstone).orElseThrow()));
+        String savedHistory = jdbc.queryForObject("select to_jsonb(h)::text from watch_log_history h where log_id = ?",
+                String.class, tombstone);
+        var deletedAt = OLD.plusDays(1);
+        jdbc.update("update watch_logs set deleted_at = ?, updated_at = ? where id = ?", deletedAt, deletedAt, tombstone);
+        var before = snapshots(user, target.log());
+        var service = pairingService();
+        String code = pairingCode();
+        tx.execute(status -> service.pair(code, sourceUser, "isolated merge"));
+        assertThat(jdbc.queryForObject("select note from watch_logs where id = ?", String.class, target.log()))
+                .isEqualTo("target survives");
+        assertThat(snapshots(user, target.log())).isEqualTo(before);
+        assertThat(jdbc.queryForObject("select user_id from watch_logs where id = ?", UUID.class, tombstone))
+                .isEqualTo(user);
+        assertThat(jdbc.queryForObject("select deleted_at from watch_logs where id = ?", OffsetDateTime.class, tombstone)
+                .toInstant()).isEqualTo(deletedAt.toInstant());
+        assertThat(jdbc.queryForObject("select to_jsonb(h)::text from watch_log_history h where log_id = ?",
+                String.class, tombstone)).isEqualTo(savedHistory);
+        assertThat(snapshots(user, tombstone)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void analyticsOriginFollowsPairingDirectionWithoutChangingTheRepresentativeOrHistory(
+            boolean sourceExcluded, boolean targetExcluded) {
+        var target = restore(OLD, "original target");
+        var separate = restore(OLD, "different source work");
+        var source = mergeSourceUser();
+        jdbc.update("update watch_logs set user_id = ? where id = ?", source, separate.log());
+        var collision = UUID.randomUUID();
+        var tombstone = UUID.randomUUID();
+        jdbc.update("""
+                insert into watch_logs (id, title_id, user_id, status, watched_at, updated_at, deleted_at)
+                values (?, ?, ?, 'DONE', ?, ?, null), (?, ?, ?, 'DONE', ?, ?, ?)
+                """, collision, target.title(), source, OLD, OLD.plusDays(1),
+                tombstone, target.title(), source, OLD, OLD.plusDays(2), OLD.plusDays(2));
+        tx.executeWithoutResult(status -> history.recordSnapshot(logs.findById(collision).orElseThrow()));
+        var sourceSnapshot = snapshots(source, collision).getFirst();
+        var targetSnapshot = snapshots(user, target.log()).getFirst();
+        var sourceEvent = insertAnalyticsEvent(source);
+        var targetEvent = insertAnalyticsEvent(user);
+        String targetCode = pairingCode();
+        String sourceCode = userCode(source);
+        var configured = List.of(sourceExcluded ? sourceCode : "", targetExcluded ? targetCode : "");
+        var service = pairingService(String.join(", ", configured));
+        boolean excludedOrigin = sourceExcluded && !targetExcluded;
+
+        tx.execute(status -> service.pair(targetCode, source, "isolated analytics merge"));
+        assertThat(jdbc.queryForObject("""
+                select excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, sourceEvent)).isEqualTo(excludedOrigin);
+        assertThat(jdbc.queryForObject("""
+                select user_id is not distinct from cast(? as uuid) from analytics_events where event_id = ?
+                """, Boolean.class, targetExcluded ? user : null, sourceEvent)).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select user_id = ? and not excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, user, targetEvent)).isTrue();
+        assertThat(analyticsOriginCount(separate.log(), tombstone)).isEqualTo(excludedOrigin ? 2 : 0);
+        assertThat(analyticsOriginCount(target.log(), collision)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from watch_logs where user_id = ? and id in (?, ?) and
+                    (id <> ? or deleted_at is not null)
+                """, Integer.class, user, separate.log(), tombstone, tombstone)).isEqualTo(2);
+        var retained = snapshots(user, target.log()).stream().map(WatchLogHistoryDto::id).toList();
+        assertThat(retained.containsAll(List.of(sourceSnapshot.id(), targetSnapshot.id()))).isTrue();
+
+        if (excludedOrigin) {
+            var third = mergeSourceUser();
+            String thirdCode = userCode(third);
+            tx.execute(status -> service.pair(thirdCode, user, "isolated analytics remerge"));
+            assertThat(analyticsOriginCount(separate.log(), tombstone)).isEqualTo(2);
+            assertThat(analyticsOriginCount(target.log(), collision)).isZero();
+            assertThat(snapshots(third, target.log()).stream().map(WatchLogHistoryDto::id).toList().equals(retained))
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void analyticsOriginAndEventOwnershipRollBackWithFailedAccountMergeAndRetry() {
+        var moved = restore(OLD, "source only");
+        var source = mergeSourceUser();
+        jdbc.update("update watch_logs set user_id = ? where id = ?", source, moved.log());
+        var event = insertAnalyticsEvent(source);
+        var service = pairingService(userCode(source));
+        var targetCode = pairingCode();
+        jdbc.execute("""
+                create function fail_after_analytics_origin() returns trigger language plpgsql as $$
+                begin
+                    if not exists (select 1 from analytics_events where user_id = old.id and excluded_origin_event) then
+                        raise exception 'analytics origin was missing before account deletion';
+                    end if;
+                    raise exception 'forced analytics merge rollback';
+                end;
+                $$
+                """);
+        jdbc.execute("""
+                create trigger fail_after_analytics_origin before delete on users for each row
+                execute function fail_after_analytics_origin()
+                """);
+        try {
+            assertThatThrownBy(() -> tx.execute(status -> service.pair(targetCode, source, "isolated rollback")))
+                    .hasStackTraceContaining("forced analytics merge rollback");
+            assertThat(analyticsOriginCount(moved.log(), moved.log())).isZero();
+            assertThat(jdbc.queryForObject("""
+                    select user_id = ? and not excluded_origin_event from analytics_events where event_id = ?
+                    """, Boolean.class, source, event)).isTrue();
+            assertThat(jdbc.queryForObject("select user_id = ? from watch_logs where id = ?",
+                    Boolean.class, source, moved.log())).isTrue();
+        } finally {
+            jdbc.execute("drop trigger fail_after_analytics_origin on users");
+            jdbc.execute("drop function fail_after_analytics_origin()");
+        }
+        tx.execute(status -> service.pair(targetCode, source, "isolated retry"));
+        tx.execute(status -> service.pair(targetCode, source, "isolated response retry"));
+        assertThat(analyticsOriginCount(moved.log(), moved.log())).isOne();
+        assertThat(jdbc.queryForObject("""
+                select user_id is null and excluded_origin_event from analytics_events where event_id = ?
+                """, Boolean.class, event)).isTrue();
+    }
+
+    private UUID insertAnalyticsEvent(UUID account) {
+        var event = UUID.randomUUID();
+        jdbc.update("""
+                insert into analytics_events (event_id, user_id, session_id, event_name, platform, occurred_at)
+                values (?, ?, ?, 'app_open', 'web', ?)
+                """, event, account, UUID.randomUUID().toString(), OLD);
+        return event;
+    }
+
+    private int analyticsOriginCount(UUID first, UUID second) {
+        return jdbc.queryForObject("select count(*) from analytics_excluded_watch_logs where watch_log_id in (?, ?)",
+                Integer.class, first, second);
+    }
+
+    private List<WatchLogHistoryDto> snapshots(UUID owner, UUID log) {
+        return tx.execute(status -> history.list(log, owner, 200).stream().map(WatchLogHistoryDto::from).toList());
+    }
+
+    private int pendingForPair(UUID target, UUID source) {
+        return jdbc.queryForObject("""
+                select count(*) from sync_pending_changes where entity_type = 'log' and entity_id in (?, ?)
+                """, Integer.class, target, source);
+    }
+
+    private UUID mergeSourceUser() {
+        UUID source = UUID.randomUUID();
+        jdbc.update("insert into users(id, pairing_code) values (?, ?)", source, source.toString().substring(0, 16));
+        return source;
+    }
+
+    private String pairingCode() {
+        return userCode(user);
+    }
+
+    private String userCode(UUID account) {
+        return jdbc.queryForObject("select pairing_code from users where id = ?", String.class, account);
+    }
+
+    private AuthService pairingService() {
+        return pairingService("");
+    }
+
+    private AuthService pairingService(String excludedCodes) {
+        var repositories = new JpaRepositoryFactory(SharedEntityManagerCreator.createSharedEntityManager(factory.getObject()));
+        return new AuthService(repositories.getRepository(com.watchlog.api.repo.UserRepository.class),
+                repositories.getRepository(com.watchlog.api.repo.UserDeviceRepository.class), logs, history,
+                repositories.getRepository(com.watchlog.api.repo.CommentRepository.class),
+                repositories.getRepository(com.watchlog.api.repo.DiscussionReactionRepository.class),
+                mock(AndroidReminderService.class), mock(RecommendationAccountStore.class), writes,
+                new AnalyticsObservation(jdbc, excludedCodes, ""));
     }
 
     private SyncPushResponse mixedWriteRace(Row row,Runnable currentWrite) throws Exception {

@@ -1,0 +1,58 @@
+# Strategic merge patch for the Argo CD notifications controller only.
+spec:
+  template:
+    spec:
+      containers:
+        - name: ott-notification-relay
+          image: docker.io/library/node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+          command: ["node", "/relay/relay.mjs"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - "fetch('http://127.0.0.1:18083/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+            periodSeconds: 30
+            timeoutSeconds: 4
+          volumeMounts:
+            - name: ott-relay-code
+              mountPath: /relay
+              readOnly: true
+            - name: ott-relay-credentials
+              mountPath: /run/telegram
+              readOnly: true
+            # Block the automatic Kubernetes API token mount in this container.
+            - name: ott-relay-no-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+      volumes:
+        - name: ott-relay-code
+          configMap:
+            name: ott-notification-relay
+        - name: ott-relay-credentials
+          secret:
+            secretName: ott-notification-relay
+            items:
+              - key: token
+                path: token
+              - key: chat
+                path: chat
+        - name: ott-relay-no-api
+          emptyDir: {}

@@ -9,10 +9,6 @@ import type { PersonaKey, UserProfile } from "@/lib/types";
 import ProfileAvatar from "./ProfileAvatar";
 import styles from "./ProfileEditor.module.css";
 
-function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
 export default function ProfileEditor({
   profile,
   onSaved,
@@ -71,8 +67,8 @@ export default function ProfileEditor({
       setNickname(saved.nickname ?? normalizedNickname);
       setMessage(t("saved"));
       onSaved?.(saved);
-    } catch (err) {
-      setError(getErrorMessage(err, t("saveFailed")));
+    } catch {
+      setError(t("saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -132,7 +128,7 @@ export default function ProfileEditor({
       </fieldset>
       <p className={styles.privacy}>
         {ko
-          ? "닉네임과 아바타는 내 화면에서만 보여요. 함께 화면에는 공개되지 않아요."
+          ? "닉네임과 아바타는 내 화면에서만 보여요. ‘함께’에는 공개되지 않아요."
           : "Your nickname and avatar stay on your own screens. They are not shown in Together."}
       </p>
       {error && (

@@ -383,6 +383,47 @@ try {
   }
 
   for (const locale of ["ko", "en"]) {
+    const english = locale === "en";
+    const prefix = english ? "/en" : "";
+    const context = await newContext(locale, 390);
+    const page = await context.newPage();
+    try {
+      await page.goto(new URL(prefix + "/faq", base).href);
+      const questions = page.getByRole("heading", { level: 2, name: /^Q\./ });
+      const themeToggle = page.getByRole("button", { name: /^(테마 변경:|Change theme:)/ });
+      for (const theme of ["light", "dark"]) {
+        if (theme === "dark") await themeToggle.click();
+        await page.waitForFunction((mode) => document.documentElement.dataset.theme === mode, theme);
+        const colors = await questions.evaluateAll((headings) => headings.map((heading) => ({
+          text: getComputedStyle(heading.nextElementSibling).color,
+          background: getComputedStyle(document.body).backgroundColor,
+        })));
+        assert.equal(colors.length, 8);
+        assert.ok(colors.every(({ text, background }) => contrast(text, background) >= 4.5));
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.getByRole("link", {
+        name: english ? "Browse the recording guides" : "기록 가이드 둘러보기",
+        exact: true,
+      }).focus();
+      await page.keyboard.press("Tab");
+      const aiGuide = page.getByRole("link", {
+        name: english ? "View AI connection guide" : "AI 연결 안내 보기",
+        exact: true,
+      });
+      assert.ok(await aiGuide.evaluate((link) =>
+        link === document.activeElement && link.matches(":focus-visible") &&
+        link.getBoundingClientRect().height >= 48,
+      ));
+      await page.keyboard.press("Enter");
+      await page.waitForURL(new URL(prefix + "/ai/connect", base).href);
+      passed.push(`${locale} 390px: all FAQ answers meet contrast in both themes, keyboard link opens the localized guide`);
+    } finally {
+      await context.close();
+    }
+  }
+
+  for (const locale of ["ko", "en"]) {
     const context = await newContext(locale, 390, "allow");
     const page = await context.newPage();
     page.setDefaultTimeout(15000);

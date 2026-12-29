@@ -159,7 +159,14 @@ export interface FeedbackMessage {
   createdAt: string;
 }
 
-export interface FeedbackThreadSummary {
+export interface FeedbackDiagnostics {
+  clientPlatform?: string | null;
+  appVersion?: string | null;
+  osFamily?: string | null;
+  locale?: string | null;
+}
+
+export interface FeedbackThreadSummary extends FeedbackDiagnostics {
   id: string;
   userId: string;
   category: FeedbackCategory;
@@ -170,9 +177,10 @@ export interface FeedbackThreadSummary {
   lastAuthorRole?: FeedbackAuthorRole | null;
   createdAt: string;
   updatedAt: string;
+  closedAt?: string | null;
 }
 
-export interface FeedbackThreadDetail {
+export interface FeedbackThreadDetail extends FeedbackDiagnostics {
   id: string;
   userId: string;
   category: FeedbackCategory;
@@ -180,17 +188,20 @@ export interface FeedbackThreadDetail {
   subject?: string | null;
   createdAt: string;
   updatedAt: string;
+  closedAt?: string | null;
   messages: FeedbackMessage[];
 }
 
-export interface CreateFeedbackThreadRequest {
+export interface CreateFeedbackThreadRequest extends FeedbackDiagnostics {
   category: FeedbackCategory;
   subject?: string | null;
   body: string;
+  clientThreadId?: string;
 }
 
 export interface CreateFeedbackMessageRequest {
   body: string;
+  clientMessageId?: string;
 }
 
 export interface SeasonItem {

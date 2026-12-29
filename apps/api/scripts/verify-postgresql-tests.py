@@ -8,7 +8,10 @@ REPORTS = Path(__file__).resolve().parents[1] / "build/test-results/test"
 REQUIRED_SUITES = (
     "com.watchlog.api.book.BookEditionRepositoryTest",
     "com.watchlog.api.repo.WatchLogPaginationRepositoryTest",
+    "com.watchlog.api.service.AdminRetentionDatabaseTest",
     "com.watchlog.api.service.AnalyticsMetricsQueryTest",
+    "com.watchlog.api.service.BriefingWorkflowDatabaseTest",
+    "com.watchlog.api.service.FeedbackWorkflowDatabaseTest",
     "com.watchlog.api.service.CuratedAnalyticsQueryTest",
     "com.watchlog.api.service.CuratedContentAdminServiceTest",
     "com.watchlog.api.service.CuratedContentServiceTest",

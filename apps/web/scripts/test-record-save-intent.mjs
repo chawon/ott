@@ -222,7 +222,7 @@ try {
         await page.getByRole("heading", { name: title.name }).waitFor();
         await page
           .getByRole("button", {
-            name: ko ? "나도 봤어요 남기기" : "Log as watched",
+            name: ko ? "나도 봤어요 남기기" : "Keep as watched",
           })
           .click();
         const save = page.getByTestId("record-save-initial");

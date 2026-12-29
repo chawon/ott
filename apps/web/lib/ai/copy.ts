@@ -14,7 +14,7 @@ export const aiCopy = {
     openFailed: "링크를 다시 눌러 브라우저에서 열어 주세요.",
     states: {
       loaded: "최근에 남긴 기록이에요.",
-      empty_timeline: "아직 남긴 기록이 없어요. ottline에 영화나 책 한 편을 기록해 보세요.",
+      empty_timeline: "아직 남긴 기록이 없어요. ottline에서 영화나 책을 하나 기록해 보세요.",
       no_matches: "이 조건에 맞는 기록이 없어요. 조건을 바꾸거나 지운 뒤 다시 조회해 보세요.",
       context_consent_required: "장소나 상황으로 찾으려면 추가 동의가 필요해요. 원하는 경우 ottline을 다시 연결하고 메모·장소·상황을 켜 주세요.",
       insufficient_scope: "기록을 읽을 권한이 없어요. ottline을 다시 연결하고 타임라인 읽기를 승인해 주세요.",
@@ -36,9 +36,9 @@ export const aiCopy = {
     openFailed: "Select the link again to open it in your browser.",
     states: {
       loaded: "Here are your recent records.",
-      empty_timeline: "Your timeline is empty. You can log a movie or book in ottline.",
+      empty_timeline: "Your timeline is empty. Keep a movie, series, or book record in ottline.",
       no_matches: "No records match these filters. Change or clear the filters and try again.",
-      context_consent_required: "Searching by place or occasion needs additional consent. To allow it, reconnect ottline and turn on Notes, places, and occasions.",
+      context_consent_required: "Searching by place or occasion needs additional consent. To allow it, reconnect ottline and turn on ‘Include notes, places, and occasions’.",
       insufficient_scope: "Permission to read your records is missing. Reconnect ottline and allow timeline access.",
       invalid_token: "Your connection has expired or was removed. Reconnect ottline to continue.",
       unavailable: "Your records couldn’t be loaded. Try again in a moment.",

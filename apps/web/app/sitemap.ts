@@ -5,19 +5,22 @@ import { loadLatestPublicLogDate } from "@/lib/sitemap-public.mjs";
 
 const CONTENT_DATE = new Date("2026-07-19T00:00:00+09:00");
 const HOME_CONTENT_DATE = new Date("2026-12-03T00:00:00+09:00");
-const FAQ_CONTENT_DATE = new Date("2026-11-08T00:00:00+09:00");
+const FAQ_CONTENT_DATE = new Date("2026-12-21T00:00:00+09:00");
+const AI_CONNECT_CONTENT_DATE = new Date("2026-12-19T00:00:00+09:00");
 const PRIVACY_DATE = new Date("2026-11-08T00:00:00+09:00");
 const ABOUT_CONTENT_DATE = new Date("2026-12-19T00:00:00+09:00");
 const GUIDE_HUB_CONTENT_DATE = new Date("2026-12-03T00:00:00+09:00");
 const STATIC_LAST_MODIFIED = {
   "/": HOME_CONTENT_DATE,
   "/about": ABOUT_CONTENT_DATE,
+  "/ai/connect": AI_CONNECT_CONTENT_DATE,
   "/faq": FAQ_CONTENT_DATE,
   "/privacy": PRIVACY_DATE,
 };
 const LOCALIZED_PATHS = [
   "/",
   "/about",
+  "/ai/connect",
   "/faq",
   "/privacy",
   "/public",

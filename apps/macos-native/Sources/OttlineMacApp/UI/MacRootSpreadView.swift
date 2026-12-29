@@ -234,6 +234,8 @@ public struct MacRootSpreadView: View {
         }
         .onChange(of: scenePhase) { _, nextPhase in
             if nextPhase == .active {
+                repository.calendarCoordinator.syncEnvironmentIfNeeded()
+                repository.calendarCoordinator.scheduleFlushCalendarEvents()
                 repository.initializeSessionAndSync()
                 RecapNotificationManager.shared.syncScheduleIfEnabled(prefs: repository.prefs)
                 RecapNotificationManager.shared.refreshEveningReminderIfEnabled(logs: repository.logs, prefs: repository.prefs)
@@ -258,7 +260,11 @@ public struct MacRootSpreadView: View {
         case .home:
             MacHomeSpreadView(repository: repository, appState: appState)
         case .timeline:
-            MacTimelineSpreadView(repository: repository, appState: appState)
+            MacTimelineSpreadView(
+                repository: repository,
+                appState: appState,
+                isVisible: appState.overlayStack.isEmpty
+            )
         case .together:
             MacTogetherSpreadView(repository: repository, appState: appState)
         case .mySpace:
@@ -273,6 +279,25 @@ public struct MacRootSpreadView: View {
             TitleDetailScreen(
                 titleId: tid,
                 repository: repository,
+                onBack: { _ = appState.overlayStack.popLast() },
+                onOpenQuickRecord: { req in appState.quickRecordRequest = req },
+                onOpenTitleDetail: { nextTid in appState.overlayStack.append(.titleDetail(nextTid)) },
+                onOpenShareCard: { log in appState.shareCardLog = log },
+                onReportUgc: { prefill in appState.overlayStack.append(.feedback(prefill)) }
+            )
+        case .titleDetailFromCalendar(let tid, let logId, let recallEvalId, let backToCalendar):
+            TitleDetailScreen(
+                titleId: tid,
+                repository: repository,
+                preferredLogId: logId,
+                backLabel: backToCalendar
+                    ? OttlineStrings.tr("달력으로 돌아가기", "Back to calendar", locale: locale)
+                    : OttlineStrings.tr("타임라인", "Timeline", locale: locale),
+                onAppearResolvedLog: { log in
+                    if let recallEvalId, (logId == nil || log.id == logId) {
+                        repository.calendarCoordinator.trackRecallDetailOpened(evaluationId: recallEvalId)
+                    }
+                },
                 onBack: { _ = appState.overlayStack.popLast() },
                 onOpenQuickRecord: { req in appState.quickRecordRequest = req },
                 onOpenTitleDetail: { nextTid in appState.overlayStack.append(.titleDetail(nextTid)) },

@@ -20,12 +20,10 @@ import java.util.Objects;
 @Component
 public class AnalyticsMetricsQuery {
 
-    static final String EXCLUDED_ADMIN_ID = "2777a431-5ccb-4761-9c8a-2b17a34ff566";
-    static final String EXCLUDED_ADMIN_ACTOR = "u:" + EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private static final String RESOLVED_EVENTS_CTES = """
-            client_identity as (
+    private static final String RESOLVED_EVENT_ROWS = """
+            , client_identity as (
                 select
                     client_id,
                     case
@@ -53,6 +51,7 @@ public class AnalyticsMetricsQuery {
                 left join client_identity ci on ci.client_id = e.client_id
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
+                  and %2$s
                   and e.event_name not like 'curated_%%'
             ),
             base as (
@@ -64,11 +63,14 @@ public class AnalyticsMetricsQuery {
                         else null
                     end as app_open_session_key
                 from resolved
-                where actor_key is distinct from ?
             )
             """;
 
-    private static final String RESOLVED_EVENTS_CTE = "with " + RESOLVED_EVENTS_CTES.formatted("analytics_events");
+    static final String RESOLVED_EVENTS_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + resolvedEventRows("analytics_events");
+
+    private static String resolvedEventRows(String source) {
+        return RESOLVED_EVENT_ROWS.formatted(source, AnalyticsObservation.EVENT_FILTER);
+    }
 
     private static final String ACTIVITY_AND_REACH_SELECT = """
             select
@@ -88,44 +90,42 @@ public class AnalyticsMetricsQuery {
             from base
             """;
 
-    // Web retains its historical identity evidence. Native actor links stay within
-    // a platform, and operator exclusions also use known links from other platforms.
-    private static final String CALENDAR_RESOLVED_EVENTS_CTE = """
-            with calendar_audience as (select cast(? as text) as native_platform),
-            calendar_evidence as not materialized (
+    // New native calendar events do not change the evidence used by the historical Web series.
+    static final String WEB_CALENDAR_RESOLVED_EVENTS_CTE = AnalyticsObservation.EXCLUDED_ACCOUNTS + """
+            , web_calendar_evidence as not materialized (
                 select * from analytics_events
                 where platform in ('web', 'pwa', 'twa')
                    or not (starts_with(event_name, 'calendar_') or starts_with(event_name, 'recall_'))
-                   or ((select native_platform from calendar_audience) is not null
-                       and properties->>'test' is distinct from 'true')
-            ), calendar_actor_events as not materialized (
-                select * from calendar_evidence
-                where (select native_platform from calendar_audience) is null
-                   or (platform = (select native_platform from calendar_audience)
-                       and (starts_with(event_name, 'calendar_') or starts_with(event_name, 'recall_')))
-            ),
-            """ + RESOLVED_EVENTS_CTES.formatted("calendar_actor_events");
+            )
+            """ + AnalyticsObservation.excludedEventLinks("web_calendar_evidence") + resolvedEventRows("web_calendar_evidence");
+
+    // Resolve native actors within the requested platform, using the shared cross-platform operator exclusions.
+    private static final String NATIVE_CALENDAR_RESOLVED_EVENTS_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + """
+            , native_calendar_evidence as not materialized (
+                select e.* from analytics_events e
+                where e.platform = ?
+                  and (starts_with(e.event_name, 'calendar_') or starts_with(e.event_name, 'recall_'))
+                  and
+            """ + AnalyticsObservation.EVENT_FILTER + """
+            )
+            """ + resolvedEventRows("native_calendar_evidence");
 
     private static final String CALENDAR_SELECT = """
-            , operator_clients as (
-                select distinct client_id from calendar_evidence
-                where user_id = cast(? as uuid) and client_id is not null and occurred_at < ?
-            ), calendar_events as (
+            , calendar_events as (
                 select e.actor_key, e.event_name, e.occurred_at,
                        e.properties->>'evaluationId' as evaluation_id,
                        e.properties->>'policyVersion' as policy_version,
                        e.properties->>'eligibility' as eligibility,
                        e.properties->>'complete' as complete
                 from base e
-                left join operator_clients operator on operator.client_id = e.client_id
                 where e.actor_key is not null
-                  and coalesce(e.platform = (select native_platform from calendar_audience),
-                               e.platform in ('web', 'pwa', 'twa'))
-                  and (e.user_id is not null or operator.client_id is null)
-                  and e.properties->>'test' is distinct from 'true'
                   and e.event_name in ('calendar_entry_impression', 'calendar_open', 'calendar_month_change',
                                        'calendar_day_select', 'recall_eligibility', 'recall_impression', 'recall_detail_open')
-            ), evaluations as (
+            )
+            """;
+
+    static final String CALENDAR_ROLLUP = """
+            , evaluations as (
                 select actor_key, evaluation_id, policy_version, eligibility, min(occurred_at) as evaluated_at
                 from calendar_events
                 where event_name = 'recall_eligibility' and evaluation_id is not null and policy_version is not null
@@ -159,9 +159,11 @@ public class AnalyticsMetricsQuery {
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
 
-    public AnalyticsMetricsQuery(JdbcTemplate jdbcTemplate) {
+    public AnalyticsMetricsQuery(JdbcTemplate jdbcTemplate, AnalyticsObservation observation) {
         this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
     }
 
     public PeriodSummary summarize(OffsetDateTime from, OffsetDateTime to) {
@@ -185,10 +187,7 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 
@@ -198,12 +197,15 @@ public class AnalyticsMetricsQuery {
 
     public AdminCalendarAnalyticsDto summarizeCalendar(OffsetDateTime from, OffsetDateTime to, String platform) {
         validateRange(from, to);
-        return jdbcTemplate.queryForObject(CALENDAR_RESOLVED_EVENTS_CTE + CALENDAR_SELECT,
+        String resolved = platform == null ? WEB_CALENDAR_RESOLVED_EVENTS_CTE : NATIVE_CALENDAR_RESOLVED_EVENTS_CTE;
+        Object[] parameters = platform == null ? observation.parameters(to, from, to)
+                : observation.parameters(platform, to, from, to);
+        return jdbcTemplate.queryForObject(resolved + CALENDAR_SELECT + CALENDAR_ROLLUP,
                 (row, number) -> new AdminCalendarAnalyticsDto(from, to,
                         row.getLong("entry_actors"), row.getLong("open_actors"), row.getLong("month_actors"),
                         row.getLong("day_actors"), row.getLong("eligible_actors"), row.getLong("ineligible_actors"),
                         row.getLong("unknown_actors"), row.getLong("impression_actors"), row.getLong("detail_actors")),
-                platform, to, from, to, EXCLUDED_ADMIN_ACTOR, EXCLUDED_ADMIN_ID, to);
+                parameters);
     }
 
     public List<DailySummary> summarizeDaily(OffsetDateTime from, OffsetDateTime to) {
@@ -247,10 +249,7 @@ public class AnalyticsMetricsQuery {
                                 rs.getLong("log_create_actors")
                         )
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 
@@ -282,10 +281,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("active_clients"),
                         rs.getLong("qualified_actors")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 
@@ -331,10 +327,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("events"),
                         rs.getLong("actors")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
     }
 
@@ -344,6 +337,42 @@ public class AnalyticsMetricsQuery {
 
     public CalendarWindows acquisitionCalendarWindows(int days, OffsetDateTime now) {
         return calendarWindows(days, 180, now);
+    }
+
+    public List<PlatformSummary> summarizeResolvedPlatforms(OffsetDateTime from, OffsetDateTime to) {
+        validateRange(from, to);
+        return jdbcTemplate.query(RESOLVED_EVENTS_CTE + """
+                , classified as (
+                    select base.*, """ + AnalyticsPlatform.CASE + """
+                        as resolved_platform from base base
+                ), ranked_starts as (
+                    select resolved_platform, row_number() over (partition by app_open_session_key
+                        """ + AnalyticsPlatform.SESSION_ORDER + """
+                        ) as representative
+                    from classified where event_name = 'app_open' and app_open_session_key is not null
+                ), sessions as (
+                    select resolved_platform, count(*) as session_count from ranked_starts
+                    where representative = 1 group by resolved_platform
+                ), counts as (
+                    select resolved_platform, count(*) as events,
+                        count(distinct actor_key) filter (where event_name = 'app_open') as actors,
+                        count(*) filter (where event_name = 'app_open') as raw_starts,
+                        count(distinct client_id) filter (where event_name = 'app_open') as active_clients,
+                        count(distinct actor_key) filter (where event_name in
+                            ('title_search', 'title_select', 'login_success', 'first_log_create', 'log_create')) as qualified
+                    from classified group by resolved_platform
+                )
+                select codes.platform, coalesce(events, 0) as events, coalesce(actors, 0) as actors,
+                    coalesce(raw_starts, 0) as raw_starts, coalesce(session_count, 0) as session_count,
+                    coalesce(active_clients, 0) as active_clients, coalesce(qualified, 0) as qualified
+                from (values ('web'), ('pwa_web'), ('pwa_unclassified'), ('android_twa'), ('android_native'),
+                    ('twa_unclassified'), ('ios_ipados_native'), ('macos_native'), ('apple_unclassified'),
+                    ('windows_native')) codes(platform)
+                left join counts on counts.resolved_platform = codes.platform
+                left join sessions on sessions.resolved_platform = codes.platform
+                """, (row, number) -> new PlatformSummary(row.getString("platform"), row.getLong("events"),
+                row.getLong("actors"), row.getLong("raw_starts"), row.getLong("session_count"),
+                row.getLong("active_clients"), row.getLong("qualified")), observation.parameters(to, from, to));
     }
 
     private CalendarWindows calendarWindows(int days, int maximumDays, OffsetDateTime now) {
@@ -401,7 +430,7 @@ public class AnalyticsMetricsQuery {
                 """.formatted(dimensionExpression, platformFilter, androidFilter);
 
         List<Object> args = new java.util.ArrayList<>(List.of(
-                to, from, to, EXCLUDED_ADMIN_ACTOR, propertyKey
+                to, from, to, propertyKey
         ));
         if (platform != null) args.add(platform);
 
@@ -414,7 +443,7 @@ public class AnalyticsMetricsQuery {
                         rs.getLong("app_open_sessions"),
                         rs.getLong("active_clients")
                 ),
-                args.toArray()
+                observation.parameters(args.toArray())
         );
     }
 

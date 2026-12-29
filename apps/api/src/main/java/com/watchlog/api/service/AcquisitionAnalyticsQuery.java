@@ -25,16 +25,14 @@ import java.util.Set;
 @Component
 public class AcquisitionAnalyticsQuery {
 
-    private static final String EXCLUDED_ADMIN_ACTOR =
-            "u:" + AnalyticsMetricsQuery.EXCLUDED_ADMIN_ID;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final Set<String> OWNED_ENTRY_SOURCES = Set.of(
             "android-watch-reminder",
             "android-revisit-reminder"
     );
 
-    private static final String SESSION_BASE_CTE = """
-            with client_identity as (
+    private static final String SESSION_BASE_CTE = AnalyticsObservation.EVENT_EXCLUSIONS + """
+            , client_identity as (
                 select
                     client_id,
                     case
@@ -62,25 +60,25 @@ public class AcquisitionAnalyticsQuery {
                 where e.occurred_at >= ?
                   and e.occurred_at < ?
                   and e.platform in ('web', 'pwa', 'twa')
-            ),
-            base as (
+            ), base as (
                 select
-                    resolved.*,
+                    e.*,
                     coalesce(
                         nullif(btrim(session_id), ''),
                         'event:' || event_id::text
                     ) as acquisition_session_key
-                from resolved
-                where actor_key is distinct from ?
-                  and (
+                from resolved e
+                where (
                       event_name in ('first_log_create', 'log_create')
                       and properties->>'entryPoint' = 'story_ticket'
                       and properties->>'viewerRole' = 'sender_self'
                   ) is not true
+                  and
+            """ + AnalyticsObservation.EVENT_FILTER + """
             )
             """;
 
-    private static final String SESSION_ENTRIES_CTE = SESSION_BASE_CTE + """
+    private static final String SESSION_ENTRIES_CTE = """
             , session_entries as (
                 select *
                 from base
@@ -91,7 +89,7 @@ public class AcquisitionAnalyticsQuery {
             )
             """;
 
-    private static final String SESSION_QUERY = SESSION_ENTRIES_CTE + """
+    private static final String SESSION_QUERY = """
             , ranked_entries as (
                 select
                     session_entries.*,
@@ -131,7 +129,7 @@ public class AcquisitionAnalyticsQuery {
             order by opening.occurred_at asc, opening.event_id asc
             """;
 
-    private static final String ORPHAN_QUERY = SESSION_ENTRIES_CTE + """
+    private static final String ORPHAN_QUERY = """
             select count(distinct conversion.acquisition_session_key)
             from base conversion
             where conversion.event_name in (
@@ -145,15 +143,18 @@ public class AcquisitionAnalyticsQuery {
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final AnalyticsObservation observation;
 
-    public AcquisitionAnalyticsQuery(JdbcTemplate jdbcTemplate) {
+    public AcquisitionAnalyticsQuery(JdbcTemplate jdbcTemplate, AnalyticsObservation observation) {
         this.jdbcTemplate = jdbcTemplate;
+        this.observation = observation;
     }
 
     public Result summarize(OffsetDateTime from, OffsetDateTime to) {
         validateRange(from, to);
+        String cte = SESSION_BASE_CTE + SESSION_ENTRIES_CTE;
         List<SessionRow> sessions = jdbcTemplate.query(
-                SESSION_QUERY,
+                cte + SESSION_QUERY,
                 (rs, rowNum) -> new SessionRow(
                         rs.getObject("opened_at", OffsetDateTime.class),
                         rs.getString("utm_source"),
@@ -167,18 +168,12 @@ public class AcquisitionAnalyticsQuery {
                         rs.getBoolean("first_log"),
                         rs.getBoolean("log_create")
                 ),
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
         Long orphanCount = jdbcTemplate.queryForObject(
-                ORPHAN_QUERY,
+                cte + ORPHAN_QUERY,
                 Long.class,
-                to,
-                from,
-                to,
-                EXCLUDED_ADMIN_ACTOR
+                observation.parameters(to, from, to)
         );
 
         MutableMetrics total = new MutableMetrics();

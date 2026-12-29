@@ -27,3 +27,20 @@ export function editedRecordDate(
   }
   return date.toISOString();
 }
+
+// Server record versions can retain fractions finer than a JavaScript Date.
+const zonedTimestamp =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,9}))?(?:Z|[+-]\d{2}:\d{2})$/i;
+
+export function compareRecordVersions(left?: string, right?: string) {
+  if (!left || !right) return null;
+  const first = zonedTimestamp.exec(left);
+  const second = zonedTimestamp.exec(right);
+  const epoch = Date.parse(left);
+  const previous = Date.parse(right);
+  if (!first || !second || !Number.isFinite(epoch) || !Number.isFinite(previous))
+    return null;
+  if (epoch !== previous) return epoch - previous;
+  const submillis = (fraction = "") => Number(fraction.padEnd(9, "0").slice(3));
+  return submillis(first[1]) - submillis(second[1]);
+}

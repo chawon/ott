@@ -3,6 +3,8 @@ package com.watchlog.api.domain;
 import jakarta.persistence.*;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Entity
@@ -28,18 +30,30 @@ public class FeedbackThreadEntity {
     private String subject;
 
     @Column(name = "created_at", nullable = false)
-    private OffsetDateTime createdAt = OffsetDateTime.now();
+    private OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
 
     @Column(name = "updated_at", nullable = false)
-    private OffsetDateTime updatedAt = OffsetDateTime.now();
+    private OffsetDateTime updatedAt = createdAt;
+
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
+
+    @Column(name = "client_thread_id")
+    private UUID clientThreadId;
+
+    @Embedded
+    private FeedbackEnvironment environment;
 
     protected FeedbackThreadEntity() {}
 
-    public FeedbackThreadEntity(UUID id, UUID userId, FeedbackCategory category, String subject) {
+    public FeedbackThreadEntity(UUID id, UUID userId, FeedbackCategory category, String subject,
+                                UUID clientThreadId, FeedbackEnvironment environment) {
         this.id = id;
         this.userId = userId;
         this.category = category;
         this.subject = subject;
+        this.clientThreadId = clientThreadId;
+        this.environment = environment;
     }
 
     public UUID getId() { return id; }
@@ -49,18 +63,16 @@ public class FeedbackThreadEntity {
     public String getSubject() { return subject; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public OffsetDateTime getClosedAt() { return closedAt; }
+    public FeedbackEnvironment getEnvironment() { return FeedbackEnvironment.orUnknown(environment); }
 
-    public void markAnswered() {
-        this.status = FeedbackStatus.ANSWERED;
-        this.updatedAt = OffsetDateTime.now();
-    }
-
-    public void markOpen() {
-        this.status = FeedbackStatus.OPEN;
-        this.updatedAt = OffsetDateTime.now();
-    }
-
-    public void touch() {
-        this.updatedAt = OffsetDateTime.now();
+    public void updateStatus(FeedbackStatus next, OffsetDateTime at) {
+        if (next == FeedbackStatus.CLOSED) {
+            this.closedAt = at;
+        } else {
+            this.closedAt = null;
+        }
+        this.status = next;
+        this.updatedAt = at;
     }
 }

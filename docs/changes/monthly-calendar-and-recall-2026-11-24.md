@@ -1,6 +1,6 @@
 # 포스터/표지 월간 기록 달력 및 저부담 회상 카드 기획 변경안
 
-> **12월 21일 Web/PWA 공개 · 네이티브 앱 구현 요청** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
+> **12월 21일 Web/PWA 공개 · 12월 22일 Android 공개 · 12월 23일 iPhone·iPad 공개 · 12월 24일 Mac·Windows 공개 확인** · 작성일 `2026-11-24` · 기준 `main` [`81b0a0c`](https://github.com/chawon/ott/commit/81b0a0c) · 연결: [#176](https://github.com/chawon/ott/issues/176) · [#158](https://github.com/chawon/ott/issues/158) · [#159](https://github.com/chawon/ott/issues/159) · [#169](https://github.com/chawon/ott/issues/169) · 기술 검토: [API #179](https://github.com/chawon/ott/issues/179) · [Web/PWA #180](https://github.com/chawon/ott/issues/180)
 
 > **2026년 12월 20일 본부 결정**. 12월 21일 Web/PWA 1단계를 [공개했다](#12월-21일-운영-확인). 기술 검토는 [API #179](https://github.com/chawon/ott/issues/179)와 [Web #180](https://github.com/chawon/ott/issues/180), 구현과 검증은 [월 조회 API #323](https://github.com/chawon/ott/issues/323)와 [Web/PWA #324](https://github.com/chawon/ott/issues/324)에서 추적한다. [1월 제품 계획](january-2027-product-plan-2026-12-06.md)의 첫 단계에 해당한다.
 
@@ -117,6 +117,76 @@
 - 각 팀은 이미 운영 중인 [월 조회·회상 계약](../product-contracts.md#월간-달력과-회상)을 사용한다. 위 완료 조건을 적용하고 기존 연결, 기록과 수정 이력 ID, 전송 대기열을 보존한다. 날짜 변경·삭제로 월이 바뀌면 양쪽 월을 다시 확인한다.
 - [API #344](https://github.com/chawon/ott/issues/344)에서 네이티브 이벤트 수신과 집계를 분리한다. 앱은 월 조회와 화면을 먼저 구현할 수 있다. 신규 이벤트는 운영 수신을 확인한 뒤 전송하고 Web/PWA의 28일 집계와 구분한다.
 - 각 담당은 한·영 화면, 월 경계와 부분 캐시, 상세 복귀, 오프라인 재시도 결과를 전용 PR의 검증 커밋과 함께 남긴다. Android의 휴대폰·큰 화면, Apple의 iPhone·iPad·Mac, Windows의 창 크기·배율과 키보드를 구분한다. 각 앱의 설치판 검증과 스토어 공개는 별도로 확인한다.
+
+### 12월 23일 Apple 심사 접수
+
+[PR #353](https://github.com/chawon/ott/pull/353)을 [`56df1ba`](https://github.com/chawon/ott/commit/56df1bacecf1e49d843a91f61f5d97699cc16175)에 병합했다. [서명 빌드의 기준 `e8d38ac`](https://github.com/chawon/ott/commit/e8d38acff0f6109ad000e1f8d4c2e83bb13988f1)과 Apple 공통·iOS·macOS 소스가 일치한다. 병합 후 [iOS 49건](https://github.com/chawon/ott/actions/runs/51092542993)과 [macOS 12건](https://github.com/chawon/ott/actions/runs/51092542939)이 통과했다. [iOS 2.0.5 (32) 아카이브 검사](https://github.com/chawon/ott/actions/runs/51092793182)에서 시뮬레이터 49건과 미서명 아카이브 생성이 통과했다. 이 검사에서는 TestFlight에 다시 업로드하지 않았다.
+
+| [Apple팀 검증 환경](https://github.com/chawon/ott/issues/346#issuecomment-7955905165) | 확인 범위 |
+| --- | --- |
+| iPhone, TestFlight `2.0.5 (32)` | 업데이트 후 연결·기록 유지, 작은 화면과 큰 글씨에서 날짜·건수, VoiceOver, 달력·회상 상세 복귀를 확인했다. |
+| Mac, TestFlight `2.0.4 (31) → 2.0.5 (32)` | 연결·기록·수정 이력 유지, 오프라인 편집 후 재접속 시 한 번 반영, 가용 폭 780pt 전후 레이아웃, 키보드와 VoiceOver, 출발 행 포커스를 확인했다. |
+| iPad, 시뮬레이터 | 49건이 통과했다. 한·영 회전과 창 너비 700pt 전후 전환, 상세 복귀를 시뮬레이터에서 확인했다. 영어 화면을 좁혔을 때 긴 목록의 위치가 바뀌었다. 외장 키보드와 실기기 확인이 남았다. |
+
+기록·이력 ID 대조, 전송 대기열 재시도, 월 조회 중 409 재조회와 계정 변경 전 응답 폐기는 격리 시험에서 확인했다.
+
+본부는 iPad 실기기 확인을 후속으로 두고 [기존 빌드로 심사 제출을 요청했다](https://github.com/chawon/ott/issues/346#issuecomment-7956259927). Apple팀은 12월 23일 00시 29분(KST)에 [iOS·iPadOS와 macOS의 TestFlight 2.0.5 (32)를 심사에 제출했다](https://github.com/chawon/ott/issues/346#issuecomment-7956902480). 두 플랫폼 모두 승인 후 자동 출시하도록 설정했다.
+
+[PR #355](https://github.com/chawon/ott/pull/355)는 두 앱의 `project.yml`에서 버전과 빌드 번호만 제출본에 맞췄다. 병합본 `576d9fe`의 [iOS](https://github.com/chawon/ott/actions/runs/51098978056)와 [macOS](https://github.com/chawon/ott/actions/runs/51098977732) 검사도 통과했다. [회상 카드 노출 판정](https://github.com/chawon/ott/pull/353#issuecomment-7956152688)을 보완하고 [#344의 운영 수신](https://github.com/chawon/ott/issues/344#issuecomment-7903020240)을 확인할 때까지 신규 계측은 끈 상태를 유지한다.
+
+### 12월 23일 Apple 공개와 후속 확인
+
+[한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)에서 2.0.5 공개를 확인했다. [한국](https://itunes.apple.com/lookup?id=6780318110&country=kr&entity=software)과 [미국](https://itunes.apple.com/lookup?id=6780318110&country=us&entity=software) 버전 정보의 출시 시각은 06:38:03(KST)이다. 정오에 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)은 2.0.4였다. 당시 Mac은 기존 제출을 유지했다.
+
+[Apple팀의 iPad 시뮬레이터 검증](https://github.com/chawon/ott/issues/346#issuecomment-7958270259)에서 같은 날 기록 30건을 열면 두 단 달력의 월 밖 빈칸이 늘어나는 현상을 확인했다. [2.0.6에서 우선 수정하기로 했다](https://github.com/chawon/ott/issues/346#issuecomment-7977230472). [달력 높이 #356](https://github.com/chawon/ott/pull/356#issuecomment-7977228856)과 [회상 카드 노출 #357](https://github.com/chawon/ott/pull/357#issuecomment-7977229573)은 iOS 검사를 통과했다. 당시 macOS에서는 두 화면 검사 모두 Metal 오류로 중단됐고 [12월 26일 재검증](#12월-26일-apple-보완판-심사-제출)에서 통과했다.
+
+### 12월 23일 Windows 검증
+
+[PR #354 `60ebcb0`](https://github.com/chawon/ott/pull/354#issuecomment-7957177227)에서 조건 초기화, 월 조회 후 목록 갱신, 상세를 열었던 행 복귀를 확인했다. [CI 162건과 x64·ARM64 패키지 검사](https://github.com/chawon/ott/actions/runs/51093626549)가 통과했다. Windows팀은 격리된 시연 창에서 [한·영 내레이터 음성](https://github.com/chawon/ott/issues/347#issuecomment-7977591862)을 직접 확인했다. 날짜와 건수(0건·14건, 아껴둔 이야기 포함 전후 2건→3건), 회상 카드 닫기, 상세에서 뒤로 가기나 Esc로 복귀한 행의 제목과 동작이 읽혔다.
+
+[PR #354](https://github.com/chawon/ott/pull/354) 병합본 [`cd7b2f0`](https://github.com/chawon/ott/commit/cd7b2f087f81df37a6d676309e7a6206e9a881a4)의 [Windows CI](https://github.com/chawon/ott/actions/runs/51241778546)와 [2.0.7.0 제출용 빌드](https://github.com/chawon/ott/actions/runs/51241823189)에서 각각 162건을 통과했다. [번들](https://github.com/chawon/ott/actions/runs/51241823189/artifacts/17623414120) 안의 x64·ARM64 패키지와 개별 파일이 일치했다. 번들 SHA-256은 `c5920cf6f7a27338c5a0e53705986797292bf71664cf54ade9a3a159ee39d9cc`다.
+
+12월 23일 13시 05분(KST)에 본부가 Microsoft Store 인증을 요청했다. 13시 08분에 제출 번호 `1152921505702806564`가 `CommitStarted`에서 `CommitFailed`로 바뀌었다. 오류는 기존 리소스와의 충돌을 뜻하는 `InvalidState` 한 건이었다. 충돌 대상은 확인되지 않았다. [Windows팀에 현재 제출 확인과 재처리를 요청했다](https://github.com/chawon/ott/issues/347#issuecomment-7978874791). 당시 한국·미국 공개판은 2.0.6.0이었다.
+
+### 12월 24일 Mac과 Windows 공개 확인
+
+[한국](https://apps.apple.com/kr/app/id6780318110?platform=mac)·[미국](https://apps.apple.com/us/app/id6780318110?platform=mac) Mac App Store의 Mac용 버전 기록에 [2.0.5](https://github.com/chawon/ott/issues/346#issuecomment-8018187526)가 표시됐다. 출시 시각은 12월 24일 02시 29분 26초(KST)다. 빌드 32에서 수행한 TestFlight 검증과 별도로 Apple팀이 정식판 업데이트 후 기기 연결, 기록·이력과 미전송 대기열 보존을 확인한다.
+
+[Windows팀이 12월 23일 재접수한 제출](https://github.com/chawon/ott/issues/347#issuecomment-7979471450) 번호는 `1152921505702806830`이다. 병합본의 번들과 x64·ARM64 패키지 해시가 팀의 제출 기록과 일치했다. 12월 24일 11시 49분(KST) [한국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=KR&languages=ko-KR)·[미국](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9NSVNZGDMGF5&market=US&languages=en-US) Microsoft Store 카탈로그에서 [2.0.7.0](https://github.com/chawon/ott/issues/347#issuecomment-8018186782)의 x64·ARM64 공개를 확인했다.
+
+[Windows팀이 Windows 11 ARM64 정식판](https://github.com/chawon/ott/issues/347#issuecomment-8018208181)에서 [2.0.6.0](https://github.com/chawon/ott/issues/275#issuecomment-7977601588)을 삭제하지 않고 2.0.7.0으로 업데이트했다. 기기 연결, 기록 ID와 수정 이력, 미전송 상태가 유지됐다. 한·영 화면에서 월 이동·날짜 선택과 상세 복귀를 확인했다. 오프라인 편집 후 앱을 완전히 종료하고 다시 열어도 편집이 남았고, 재연결 뒤 다른 기기에 한 번만 반영됐다.
+
+[본부 인수](https://github.com/chawon/ott/issues/347#issuecomment-8018290733)에서 응답 유실은 [기록 재전송과 타 기기 조회 자동 검사](https://github.com/chawon/ott/blob/cd7b2f087f81df37a6d676309e7a6206e9a881a4/apps/windows-native/tests/Ottline.Tests/FeelingScoreAndCsvContractTests.cs#L626-L667)로 확인했다. 정식판에서 응답을 강제로 끊는 시험은 하지 않았다. x64는 패키지만 검증했다. #344 신규 계측은 운영 수신 확인 전까지 꺼 둔다.
+
+### 12월 28일 Apple 모바일 공개 확인
+
+12월 28일 12시 33분(KST)에 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)와 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)의 최신 공개 버전은 **2.0.6**이었다. Apple 조회 API의 [한국](https://itunes.apple.com/lookup?country=kr&id=6780318110)·[미국](https://itunes.apple.com/lookup?country=us&id=6780318110) 출시 시각은 모두 12월 27일 07시 01분(KST)이다. iPad 실기기의 두 단 달력과 외장 키보드 확인은 남아 있다.
+
+같은 시각 [한국 Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)·[미국 Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)의 최신 공개 버전은 **2.0.5**였다. Apple팀은 2.0.6 공개 후 정식판 업데이트와 서가 분류를 확인한다. 여섯 공개 페이지의 앱 이름과 부제는 [제출 문구](https://github.com/chawon/ott/issues/187#issuecomment-8087430792)와 일치했다.
+
+### 12월 26일 Apple 보완판 심사 제출
+
+[Apple팀의 제출 보고](https://github.com/chawon/ott/issues/346#issuecomment-8087433150)에 따르면 16시 14분(KST) iOS·iPadOS와 macOS의 **2.0.6 (33)**이 모두 심사 대기(`Waiting for Review`) 상태였다. 양쪽 모두 승인 후 자동 출시하도록 설정했다. 본부가 16시 28분에 확인한 [한국 iPhone](https://apps.apple.com/kr/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/kr/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/kr/app/id6780318110?platform=mac)과 [미국 iPhone](https://apps.apple.com/us/app/id6780318110?platform=iphone)·[iPad](https://apps.apple.com/us/app/id6780318110?platform=ipad)·[Mac](https://apps.apple.com/us/app/id6780318110?platform=mac)의 공개판은 모두 2.0.5였다.
+
+- [병합본 `75a94f7`](https://github.com/chawon/ott/commit/75a94f7fdc41d830120032b24c0f434d240b717d)에 [두 단 달력의 빈칸 높이](https://github.com/chawon/ott/pull/356), [회상 카드 노출 판정](https://github.com/chawon/ott/pull/357), [Mac 서가 분류](https://github.com/chawon/ott/pull/364) 수정을 포함했다. [iOS](https://github.com/chawon/ott/actions/runs/51904933997)와 [macOS](https://github.com/chawon/ott/actions/runs/51904934093) 검사를 통과했다. [버전 PR #374](https://github.com/chawon/ott/pull/374#issuecomment-8087633072)의 `c9099d4`는 두 앱의 버전과 빌드 번호만 바꿨다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인할 때까지 신규 계측은 꺼 둔다.
+- [한·미 등록 문구](https://github.com/chawon/ott/issues/187#issuecomment-8087633438)는 두 플랫폼 모두 제출 화면에서 저장 후 다시 열어 확인했다. 공개 후에는 마케팅팀이 스토어의 이름과 부제를 대조한다.
+- [Apple팀](https://github.com/chawon/ott/issues/346#issuecomment-8087633788)은 Mac 정식판 2.0.5에서 2.0.6으로 업데이트한 뒤 기기 연결, 기록·수정 이력 ID, 미전송 대기열 보존과 [서가의 미분류·재시도](https://github.com/chawon/ott/issues/363)를 확인한다. iPad 실기기와 외장 키보드 확인도 남았다. [Mac 최소 창의 상단 문구 잘림](https://github.com/chawon/ott/issues/373#issuecomment-8087632742)은 다음 정기 업데이트에서 다룬다.
+
+### 12월 22일 Android 공개와 설치판 검증
+
+[Android #345](https://github.com/chawon/ott/issues/345)의 [PR #350](https://github.com/chawon/ott/pull/350)을 `2965779`에 병합했다. [병합 후 CI](https://github.com/chawon/ott/actions/runs/50967825979)와 [2.0.12 (36) 서명 빌드](https://github.com/chawon/ott/actions/runs/50967891720)가 통과했다. 기존 Play 2.0.11 (35) 제출본과 업로드 인증서가 일치했다. 본부는 Play 업로드를 생략하고(`track=none`) [Android팀에 정식 제출을 요청했다](https://github.com/chawon/ott/issues/345#issuecomment-7936592616). 월 조회와 회상에는 기존 운영 API를 사용한다.
+
+[Android 17 별도 디버그 앱](https://github.com/chawon/ott/issues/345#issuecomment-7905951457)에서 세로 한 단과 가로 두 단, 회전과 상세 복귀, 한·영 접근성 이름을 확인했다. [최종 보완](https://github.com/chawon/ott/issues/345#issuecomment-7936143079)에서는 가로 목록 맨 위 복귀와 월 전환, 조회 중 빈 달 안내가 나타나지 않는지 자동 검사했다.
+
+Android팀이 12월 22일 15시 38분(KST)에 [`main` `65781d7`에서 정식 트랙에 제출했다](https://github.com/chawon/ott/actions/runs/50991878523). [제출 보고](https://github.com/chawon/ott/issues/345#issuecomment-7940094788)와 [스토어 공개 보고](https://github.com/chawon/ott/issues/345#issuecomment-7942360698)를 대조했다. 16시 57분에 [한국](https://play.google.com/store/apps/details?id=app.ottline&hl=ko&gl=KR)·[미국](https://play.google.com/store/apps/details?id=app.ottline&hl=en&gl=US) Google Play에서 **2.0.12 (36)** 공개를 확인했다. 본부는 18시 02분에 두 스토어의 버전과 정식 트랙 상태(`completed`)를 다시 확인했다. Play에 등록된 AAB와 서명 후보의 SHA-256이 일치했다.
+
+| [Android팀 검증 환경](https://github.com/chawon/ott/issues/345#issuecomment-7944391178) | 확인한 결과 |
+| --- | --- |
+| Android 17 휴대폰, Play 정식 앱 `2.0.11 (35) → 2.0.12 (36)` | 기존 기기 연결과 기록, 알림 채널과 예약이 유지됐다. 달력에서 월과 날짜를 선택하고 상세에서 돌아왔을 때 이전 상태가 유지됐다. 회상 카드, 가로 두 단과 멀티윈도우도 확인했다. |
+| 정식 앱의 TalkBack | 한·영 음성 합성과 날짜 간 포커스 이동을 확인했다. 실제 안내 문구를 듣고 상세에서 돌아온 뒤 포커스가 복원되는지 확인하는 일이 남았다. |
+| 별도 앱 `app.ottline.dev`, 합성 계정 | 오프라인 편집 후 앱을 업데이트해도 연결 정보와 기록·이력 ID, 미전송 편집이 유지됐다. 서버 오류 두 차례와 추가 편집 후 재연결했을 때 서버가 변경을 한 번 수락했고 대기열이 비었다. 정식 앱에서는 내부 DB와 미전송 편집을 직접 대조하지 않았다. |
+
+[Android #345](https://github.com/chawon/ott/issues/345)에서 TalkBack 확인과 폴더블 접기·펼치기, 태블릿의 600dp·700dp 화면 전환을 이어간다. [#344](https://github.com/chawon/ott/issues/344)의 운영 수신을 확인할 때까지 신규 달력·회상 이벤트 전송은 꺼 둔다.
 
 ## 선행 기술 검토 연결 (`#179` · `#180`)
 

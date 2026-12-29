@@ -2,6 +2,7 @@ package com.watchlog.api.service;
 
 import com.watchlog.api.domain.UserDeviceEntity;
 import com.watchlog.api.domain.UserEntity;
+import com.watchlog.api.domain.WatchLogEntity;
 import com.watchlog.api.dto.AuthPairResponse;
 import com.watchlog.api.dto.AuthRegisterResponse;
 import com.watchlog.api.dto.UpdateUserProfileRequest;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -47,31 +49,37 @@ public class AuthService {
     private final UserRepository userRepository;
     private final UserDeviceRepository userDeviceRepository;
     private final WatchLogRepository watchLogRepository;
+    private final WatchLogHistoryService watchLogHistoryService;
     private final CommentRepository commentRepository;
     private final DiscussionReactionRepository discussionReactionRepository;
     private final AndroidReminderService androidReminderService;
     private final RecommendationAccountStore recommendationAccounts;
     private final AccountWriteLock writeLock;
+    private final AnalyticsObservation analyticsObservation;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(
             UserRepository userRepository,
             UserDeviceRepository userDeviceRepository,
             WatchLogRepository watchLogRepository,
+            WatchLogHistoryService watchLogHistoryService,
             CommentRepository commentRepository,
             DiscussionReactionRepository discussionReactionRepository,
             AndroidReminderService androidReminderService,
             RecommendationAccountStore recommendationAccounts,
-            AccountWriteLock writeLock
+            AccountWriteLock writeLock,
+            AnalyticsObservation analyticsObservation
     ) {
         this.userRepository = userRepository;
         this.userDeviceRepository = userDeviceRepository;
         this.watchLogRepository = watchLogRepository;
+        this.watchLogHistoryService = watchLogHistoryService;
         this.commentRepository = commentRepository;
         this.discussionReactionRepository = discussionReactionRepository;
         this.androidReminderService = androidReminderService;
         this.recommendationAccounts = recommendationAccounts;
         this.writeLock = writeLock;
+        this.analyticsObservation = analyticsObservation;
     }
 
     @Transactional
@@ -240,36 +248,58 @@ public class AuthService {
 
     private void mergeUsers(java.util.UUID fromUserId, java.util.UUID toUserId) {
         writeLock.acquire(fromUserId, toUserId);
+        var analyticsOrigin = analyticsObservation.beginMerge(fromUserId, toUserId);
+        var movedLogs = new ArrayList<UUID>();
         recommendationAccounts.merge(fromUserId, toUserId);
         var fromLogs = watchLogRepository.findByUserId(fromUserId);
         for (var log : fromLogs) {
-            var existing = watchLogRepository.findByTitle_IdAndUserIdAndDeletedAtIsNull(log.getTitle().getId(), toUserId);
-            if (existing.isPresent()) {
-                var target = existing.get();
-                var sourceUpdated = log.getUpdatedAt() == null ? log.getCreatedAt() : log.getUpdatedAt();
-                var targetUpdated = target.getUpdatedAt() == null ? target.getCreatedAt() : target.getUpdatedAt();
-                if (sourceUpdated != null && targetUpdated != null && sourceUpdated.isAfter(targetUpdated)) {
-                    target.setStatus(log.getStatus());
-                    target.setRating(log.getRating());
-                    target.setNote(log.getNote());
-                    target.setSpoiler(log.isSpoiler());
-                    target.setOtt(log.getOtt());
-                    target.setWatchedAt(log.getWatchedAt());
-                    target.setPlace(log.getPlace());
-                    target.setOccasion(log.getOccasion());
-                    target.setUpdatedAt(sourceUpdated);
-                }
-                watchLogRepository.delete(log);
-            } else {
-                log.setUserId(toUserId);
+            if (log.getDeletedAt() != null) {
+                moveLog(log, toUserId, movedLogs);
+                continue;
             }
+            var existing = watchLogRepository.findByTitle_IdAndUserIdAndDeletedAtIsNull(log.getTitle().getId(), toUserId);
+            if (existing.isEmpty()) {
+                moveLog(log, toUserId, movedLogs);
+                continue;
+            }
+            var target = existing.get();
+            watchLogHistoryService.mergeHistory(log, target);
+            applyNewerVersion(log, target);
+            watchLogRepository.delete(log);
         }
 
         commentRepository.assignUser(fromUserId, toUserId);
         discussionReactionRepository.deleteDuplicatesForMerge(fromUserId, toUserId);
         discussionReactionRepository.assignUser(fromUserId, toUserId);
         userDeviceRepository.deleteByUser_Id(fromUserId);
+        analyticsObservation.recordMerge(analyticsOrigin, fromUserId, toUserId, movedLogs);
         userRepository.deleteById(fromUserId);
+    }
+
+    private static void moveLog(WatchLogEntity log, UUID targetUserId, java.util.List<UUID> movedLogs) {
+        log.setUserId(targetUserId);
+        movedLogs.add(log.getId());
+    }
+
+    private static void applyNewerVersion(WatchLogEntity source, WatchLogEntity target) {
+        var sourceUpdated = source.getUpdatedAt() == null ? source.getCreatedAt() : source.getUpdatedAt();
+        var targetUpdated = target.getUpdatedAt() == null ? target.getCreatedAt() : target.getUpdatedAt();
+        if (sourceUpdated == null || targetUpdated == null || !sourceUpdated.isAfter(targetUpdated)) return;
+
+        target.setStatus(source.getStatus());
+        target.setRating(source.getRating());
+        target.setNote(source.getNote());
+        target.setSpoiler(source.isSpoiler());
+        target.setOtt(source.getOtt());
+        target.setWatchedAt(source.getWatchedAt());
+        target.setSeasonNumber(source.getSeasonNumber());
+        target.setEpisodeNumber(source.getEpisodeNumber());
+        target.setSeasonPosterUrl(source.getSeasonPosterUrl());
+        target.setSeasonYear(source.getSeasonYear());
+        target.setOrigin(source.getOrigin());
+        target.setPlace(source.getPlace());
+        target.setOccasion(source.getOccasion());
+        target.setUpdatedAt(sourceUpdated);
     }
 
     private String generateCode() {

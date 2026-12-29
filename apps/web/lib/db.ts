@@ -8,7 +8,12 @@ import type {
 
 export type LocalTitle = Title & { updatedAt: string };
 export type LocalWatchLog = WatchLog & { titleId: string; updatedAt: string; cachedFor?: string };
-export type LocalWatchLogHistory = WatchLogHistory & { cachedFor?: string; recoveredFor?: string };
+export type LocalWatchLogHistory = WatchLogHistory & {
+  cachedFor?: string;
+  recoveredFor?: string;
+  cachedFromServer?: boolean;
+  acknowledgedEdit?: { userId: string; version: string; serverRating?: number | null };
+};
 export type DetachedRecord = {
   userId: string;
   logId: string;

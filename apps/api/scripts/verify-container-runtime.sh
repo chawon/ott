@@ -124,6 +124,8 @@ echo "PASS story ticket analytics storage excludes account and client IDs"
 CALENDAR_TEST_ADMIN_TOKEN="$story_ticket_admin_token" \
   python3 scripts/verify-monthly-calendar.py --base-url "$base_url"
 
+python3 scripts/verify-pair-history.py --base-url "$base_url"
+
 if [[ -n "${API_RUNTIME_BASELINE_IMAGE:-}" ]]; then
   : "${API_RUNTIME_BASELINE_VERSION:?Set the baseline APP_VERSION}"
   docker logs "$api_name"

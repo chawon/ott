@@ -51,11 +51,13 @@ class AuthServiceProfileTest {
                 userRepository,
                 userDeviceRepository,
                 repositoryProxy(WatchLogRepository.class, this::defaultRepositoryReturn),
+                org.mockito.Mockito.mock(WatchLogHistoryService.class),
                 repositoryProxy(CommentRepository.class, this::defaultRepositoryReturn),
                 repositoryProxy(DiscussionReactionRepository.class, this::defaultRepositoryReturn),
                 null,
                 org.mockito.Mockito.mock(RecommendationAccountStore.class),
-                org.mockito.Mockito.mock(AccountWriteLock.class)
+                org.mockito.Mockito.mock(AccountWriteLock.class),
+                org.mockito.Mockito.mock(AnalyticsObservation.class)
         );
     }
 

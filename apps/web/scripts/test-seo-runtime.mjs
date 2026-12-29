@@ -40,6 +40,12 @@ function tags(html, name) {
   );
 }
 
+function jsonLd(html) {
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter((script) => attributes(script[1]).type === "application/ld+json")
+    .map((script) => JSON.parse(script[2]));
+}
+
 async function request(pathname, expectedStatus = 200) {
   const response = await fetch(new URL(pathname, base), {
     redirect: "manual",
@@ -69,8 +75,11 @@ const entries = [...sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(
     alternates: tags(match[1], "xhtml:link"),
   }),
 );
-assert.equal(entries.length, 19, "Sitemap contains only the 19 public URLs");
+assert.equal(entries.length, 21, "Sitemap contains only the 21 public URLs");
 assert.equal(new Set(entries.map((entry) => entry.url)).size, entries.length);
+for (const path of ["/ai/connect", "/en/ai/connect", "/chatgpt", "/faq", "/en/faq"]) {
+  assert.ok(entries.some((entry) => entry.url === origin + path), path);
+}
 
 const checkedImages = new Set();
 const guideDates = { ko: [], en: [] };
@@ -128,11 +137,7 @@ for (const entry of entries) {
       /<script\b[^>]*>[\s\S]*?<\/script>/gi,
       "",
     );
-    const structuredData = [
-      ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
-    ]
-      .filter((script) => attributes(script[1]).type === "application/ld+json")
-      .map((script) => JSON.parse(script[2]));
+    const structuredData = jsonLd(html);
     if (localPath === "/about") {
       const application = structuredData.find(
         (data) => data["@id"] === `${origin}/#software-application`,
@@ -151,6 +156,9 @@ for (const entry of entries) {
           : /ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천/,
       );
       assert.doesNotMatch(application.description, /Toss|토스/);
+      assert.equal(application.featureList.length, 6);
+      assert.match(application.featureList[3], english ? /My space.*recovery card/ : /내 공간.*복구 카드/);
+      assert.match(application.featureList[4], english ? /Read-only.*remote MCP/ : /MCP 읽기 전용/);
       const extension = structuredData.find(
         (data) => data["@id"] === `${origin}/#browser-extension`,
       );
@@ -247,8 +255,38 @@ for (const entry of entries) {
   if (localPath === "/faq") {
     assert.equal(
       Date.parse(entry.lastmod),
-      Date.parse("2026-11-08T00:00:00+09:00"),
-      `${pathname}: retains the FAQ's actual edit date`,
+      Date.parse("2026-12-21T00:00:00+09:00"),
+      `${pathname}: reflects the FAQ content revision`,
+    );
+    const faq = jsonLd(html).find((data) => data["@type"] === "FAQPage");
+    assert.equal(faq?.url, entry.url);
+    assert.equal(faq.inLanguage, english ? "en-US" : "ko-KR");
+    const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const questions = [...body.matchAll(/<h2\b[^>]*>(Q\.[^<]*)<\/h2>\s*<p\b([^>]*)>([\s\S]*?)<\/p>/g)];
+    assert.equal(questions.length, 8);
+    const visibleQuestions = questions.map(([, question, attrs, answer]) => {
+      assert.ok(attributes(attrs).class.split(" ").includes("text-muted-foreground"));
+      return {
+        "@type": "Question",
+        name: decode(question),
+        acceptedAnswer: { "@type": "Answer", text: decode(answer.replace(/<[^>]*>/g, "")) },
+      };
+    });
+    assert.deepEqual(faq.mainEntity, visibleQuestions);
+    assert.match(faq.mainEntity[6].acceptedAnswer.text, english
+      ? /story ticket.*send a share card image yourself.*alone doesn’t send/
+      : /이야기 티켓.*공유 카드.*저장하는 것만으로는 다른 사람에게 전송되지 않아요/);
+    assert.match(faq.mainEntity[7].acceptedAnswer.text, english
+      ? /off by default.*My space before copying.*ottline approval page when connecting/
+      : /기본 제외.*내 공간에서 복사 전에.*ottline 승인 화면에서 직접 선택/);
+    assert.ok(tags(body, "a").some((tag) => tag.href === (english ? "/en/ai/connect" : "/ai/connect")));
+    assert.doesNotMatch(JSON.stringify(faq), /토스 인앱|Toss in-app|Claude/i);
+  }
+  if (localPath === "/ai/connect") {
+    assert.equal(
+      Date.parse(entry.lastmod),
+      Date.parse("2026-12-19T00:00:00+09:00"),
+      `${pathname}: reflects the AI connection guide revision`,
     );
   }
   if (localPath === "/about") {
@@ -482,8 +520,13 @@ const llms = await (await request("/llms.txt")).text();
 assert.match(llms, /^> ottline\(오티티라인\)은 /m);
 assert.match(
   llms,
-  /ChatGPT용 ottline\(ottline 승인 화면에서 기록 연결 코드 입력\)과 원격 MCP 연결로 읽기 전용 조회·추천/,
+  /ChatGPT용 ottline과 원격 MCP 연결.*읽기 전용 조회·추천.*복구 카드.*기록 연결 코드.*메모·장소·상황은 기본 제외.*ottline 승인 화면/,
 );
+assert.match(llms, /read-only timeline lookup.*ottline for ChatGPT.*remote MCP.*recovery card.*ottline approval page.*off by default/);
+const dataGuide = llms.split("## How data works")[1].split("## Main pages")[0];
+assert.match(dataGuide, /메모·장소·상황은 기본 제외.*복사 전에 내 공간에서 직접 선택/);
+assert.match(dataGuide, /Notes, places, and occasions are off by default.*in My space before copying/);
+assert.match(dataGuide, /저장하는 것만으로는 외부에 전송되지 않습니다.*saving a share card image to your device alone does not send it/);
 assert.match(
   llms,
   /\(https:\/\/ottline\.app\/ai\/connect\): ChatGPT용 ottline과 원격 MCP 연결 방법/,
@@ -492,6 +535,9 @@ assert.match(
   llms,
   /\(https:\/\/ottline\.app\/en\/ai\/connect\): ottline for ChatGPT and remote MCP setup/,
 );
+const mainLinks = llms.split("## Main pages")[1].split("## Product boundaries")[0];
+assert.equal(Array.from(mainLinks.matchAll(/^- \[[^\]]+\]\(https:\/\/ottline\.app[^)]*\)/gm)).length, 12);
+assert.match(mainLinks, /\[FAQ in English\]\(https:\/\/ottline\.app\/en\/faq\)/);
 assert.doesNotMatch(llms, previousChatgptCopy);
 assert.doesNotMatch(llms, /토스 인앱|Toss in-app|Claude/i);
 console.log(

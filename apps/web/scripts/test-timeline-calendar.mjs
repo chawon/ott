@@ -53,7 +53,9 @@ async function fixture(browser, locale, timeZone, options = {}) {
   const context = await browser.newContext({
     locale: locale === "ko" ? "ko-KR" : "en-US", timezoneId: timeZone,
     colorScheme: locale === "ko" ? "light" : "dark",
-    viewport: locale === "ko" ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+    viewport: locale === "ko" || options.compact
+      ? { width: 390, height: 844 }
+      : { width: 1280, height: 900 },
     reducedMotion: "reduce", serviceWorkers: "block",
   });
   await context.addCookies([{ name: "NEXT_LOCALE", value: locale, url: base.href }]);
@@ -110,10 +112,11 @@ async function fixture(browser, locale, timeZone, options = {}) {
     }
     if (url.pathname === "/api/logs/calendar/recall") {
       const eligible = options.recall && owner === identity.user;
+      const window = Object.hasOwn(options, "recallWindow") ? options.recallWindow : "year";
       return reply({
         eligibility: eligible ? "eligible" : "ineligible", policyVersion: "v1", evaluationId,
         evaluatedAt: now, localDate: "2026-12-21", weekStart: "2026-12-21",
-        candidate: eligible ? { window: "year", record: memory } : null,
+        candidate: eligible ? { window, record: memory } : null,
       });
     }
     if (url.pathname === "/api/nalytic/events") {
@@ -186,7 +189,7 @@ try {
     assert.equal(await day(page, "2026-11-02").getAttribute("aria-label").then((label) => label.includes("기록")), false);
     await nov30.getByText("Harbor Film").waitFor();
     await nov30.getByText("+1", { exact: true }).waitFor();
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: "아껴둔 이야기 포함" }).check();
     await nov30.getByText("+2", { exact: true }).waitFor();
 
     await day(page, "2026-11-29").press("ArrowRight");
@@ -228,7 +231,7 @@ try {
     await page.getByTestId("record-history").getByText("Synthetic previous revision").waitFor();
     await page.waitForFunction(() => document.activeElement?.id === "record-history");
     await page.goBack();
-    await page.getByRole("button", { name: "이 회상 카드 닫기" }).click();
+    await page.getByRole("button", { name: "회상 카드 닫기" }).click();
     await page.reload();
     await page.getByRole("heading", { name: /11월/ }).first().waitFor();
     assert.equal(await recallLink.count(), 0);
@@ -265,6 +268,73 @@ try {
     console.log("PASS KO 390px: cursor restart at page 2, filters, focus/scroll restore, exact recall history, weekly dismissal, offline and empty");
   } finally {
     await context.close();
+  }
+
+  for (const [locale, copy] of Object.entries({
+    ko: {
+      heading: "다시 꺼내 보는 기억", dismiss: "회상 카드 닫기", toggle: "아껴둔 이야기 포함",
+      calendar: "달력", count: /기록 3건/,
+      timing: ["1년 전 이맘때", "반년 전 이맘때", "한 달 전 이맘때"],
+    },
+    en: {
+      heading: "A memory from your timeline", dismiss: "Dismiss memory card", toggle: "Include saved for later",
+      calendar: "Calendar", count: /3 records/,
+      timing: ["Around a year ago", "Around six months ago", "Around a month ago"],
+    },
+  })) {
+    const options = { compact: true, recall: true, recallWindow: "year" };
+    const { page, context, state, path } = await fixture(browser, locale, "Asia/Seoul", options);
+    try {
+      await page.goto(new URL(path + "?view=calendar&month=2026-11", base).href, { waitUntil: "domcontentloaded" });
+      const date = day(page, "2026-11-30");
+      await date.getByText("+1", { exact: true }).waitFor();
+      const toggle = page.getByRole("checkbox", { name: copy.toggle });
+      await toggle.press("Space");
+      await date.getByText("+2", { exact: true }).waitFor();
+      assert.match(await date.getAttribute("aria-label"), copy.count);
+      assert.equal(await toggle.evaluate((input) => {
+        const label = input.labels[0];
+        return label.clientWidth >= label.scrollWidth && label.getBoundingClientRect().right <= innerWidth;
+      }), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+      const recall = page.getByRole("region", { name: copy.heading, exact: true });
+      await recall.getByText(copy.timing[0], { exact: true }).waitFor();
+      const windows = ["six_months", "month", undefined, "constructor", { toString: null }];
+      for (const [index, window] of windows.entries()) {
+        options.recallWindow = window;
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await recall.getByRole("link", { name: "Winter Light", exact: true }).waitFor();
+        if (index < 2) {
+          const timing = recall.getByText(copy.timing[index + 1], { exact: true });
+          assert.equal(await recall.getAttribute("aria-describedby"), await timing.getAttribute("id"));
+          assert.equal(await timing.isVisible(), true);
+        } else {
+          assert.equal(await recall.getAttribute("aria-describedby"), null);
+          for (const label of copy.timing) {
+            assert.equal(await recall.getByText(label, { exact: true }).count(), 0);
+          }
+        }
+      }
+
+      await recall.getByRole("button", { name: copy.dismiss, exact: true }).press("Enter");
+      await recall.waitFor({ state: "hidden" });
+      const selectedView = page.getByRole("button", { name: copy.calendar, exact: true, pressed: true });
+      assert.equal(await selectedView.evaluate((node) => node === document.activeElement), true);
+      const key = "watchlog.timelineCalendar.dismissed." + identity.user;
+      assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key), {
+        weekStart: "2026-12-21", ids: ["recall"],
+      });
+      const evaluated = page.waitForResponse((response) => response.url().includes("/calendar/recall") && response.ok());
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await evaluated;
+      await date.getByText("+2", { exact: true }).waitFor();
+      assert.equal(await recall.count(), 0);
+      assert.deepEqual(state.errors, []);
+      console.log(`PASS ${locale.toUpperCase()} 390px: wishlist 2→3, all recall windows and fallbacks, keyboard dismissal and weekly suppression`);
+    } finally {
+      await context.close();
+    }
   }
 
   const paused = gate();

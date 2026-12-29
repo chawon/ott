@@ -60,8 +60,14 @@ public sealed record AboutPlatformCard(
     string Description,
     string LinkLabel,
     string Url,
-    bool IsCurrentPlatform = false
-);
+    bool IsCurrentPlatform = false,
+    string? SecondaryLinkLabel = null,
+    string? SecondaryUrl = null
+)
+{
+    public bool HasSecondaryLink =>
+        !string.IsNullOrWhiteSpace(SecondaryLinkLabel) && !string.IsNullOrWhiteSpace(SecondaryUrl);
+}
 
 public sealed record AboutLinkItem(
     string Label,
@@ -249,7 +255,7 @@ public static class InfoPagesContent
                         "생각이 달라지면 기록을 이어 고쳐요",
                         new[]
                         {
-                            "보는 중이던 시리즈를 다 봤거나, 시간이 지나 느낌과 메모가 달라졌다면 기존 기록을 수정할 수 있어요. 바뀐 내용은 히스토리에 남아 처음의 인상과 나중의 마음을 함께 돌아볼 수 있어요."
+                            "보는 중이던 시리즈를 다 봤거나, 시간이 지나 느낌과 메모가 달라졌다면 기존 기록을 수정할 수 있어요. 바뀐 내용은 지난 기록에 남아 처음의 인상과 나중의 마음을 함께 돌아볼 수 있어요."
                         },
                         Array.Empty<GuideStepItem>()
                     )
@@ -448,28 +454,36 @@ public static class InfoPagesContent
 
     private static AboutPageContent BuildKoreanAbout() => new(
         Title: "가입 없이 남기는 영화·시리즈·책 기록 타임라인",
-        Description: "ottline은 넷플릭스, 티빙, 디즈니+ 같은 OTT의 시청 기록과 영화·시리즈·책 감상 기록을 빠르게 남겨 내 타임라인에 모으는 서비스예요. 번거로운 가입 없이 시작하고, 웹·Android·iPhone·iPad·macOS·Windows 앱과 토스 인앱에서도 같은 기록을 이어볼 수 있어요.",
+        Description: "ottline은 넷플릭스·티빙·디즈니+ 등 OTT 시청 기록과 영화·시리즈·책 기록을 가입 없이 비공개 타임라인에 모으는 무료 기록 서비스예요. 웹과 설치형 PWA, iPhone·iPad·macOS·Android·Windows 앱에서 같은 기록을 이어 쓰고, ChatGPT용 ottline을 연결해 다음 볼 작품이나 읽을 책도 추천받아 볼 수 있어요.",
         PairingTitle: "기록은 한 번 시작하면 계속 이어져요.",
-        PairingDescription: "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 기기나 웹의 ‘내 공간’에 같은 코드를 입력하면 타임라인을 그대로 이어볼 수 있어요.",
+        PairingDescription: "기록이 있는 기기의 ‘내 공간’에서 기록 연결 코드를 확인해 주세요. 새 iPhone·iPad·Mac·Android·Windows 앱이나 웹의 ‘내 공간’에 같은 코드를 입력하면 타임라인을 이어볼 수 있어요.",
         PlatformsTitle: "어디서든 같은 타임라인으로",
         PlatformsDescription: "기기에 맞는 앱을 고르고, 기록 연결 코드로 같은 타임라인을 이어가세요.",
         Platforms: new[]
         {
-            new AboutPlatformCard("01", "웹과 설치형 PWA", "브라우저에서 바로 쓰고, 홈 화면이나 데스크톱에 설치해 앱처럼 다시 열 수 있어요.", "웹에서 열기 ↗", "https://ottline.app/ko"),
+            new AboutPlatformCard("01", "웹과 설치형 PWA", "브라우저에서 바로 쓰고, 홈 화면이나 데스크톱에 설치해 앱처럼 다시 열 수 있어요.", "웹에서 열기 ↗", "https://ottline.app/"),
             new AboutPlatformCard("02", "Android 앱", "Google Play에서 설치해 홈 화면, 위젯, 시청 기록 알림 설정으로 더 빠르게 기록 화면에 들어갈 수 있어요.", "Google Play에서 받기 ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
             new AboutPlatformCard("03", "iPhone·iPad 앱", "App Store에서 설치해 iPhone과 iPad에서도 같은 기록과 타임라인을 이어가요. iOS·iPadOS 16 이상에서 사용할 수 있어요.", "App Store에서 받기 ↗", "https://apps.apple.com/app/id6780318110"),
             new AboutPlatformCard("04", "macOS 앱", "Mac에서도 영상과 책을 기록하고 돌아보세요. 기록 연결 코드로 iPhone·iPad·웹의 기록을 이어 쓸 수 있어요. macOS 14 이상에서 사용할 수 있어요.", "Mac App Store에서 받기 ↗", "https://apps.apple.com/app/id6780318110?platform=mac"),
-            new AboutPlatformCard("05", "Windows 앱", "기기에 기록을 보관해 오프라인에서도 꺼내 볼 수 있는 Windows 네이티브 앱이에요. Windows 11 위젯과 Ctrl+Shift+O로 빠르게 기록하고, 기록 연결 코드로 기존 기록도 이어가요.", "Microsoft Store에서 받기 ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
-            new AboutPlatformCard("06", "토스 인앱", "내 OTT 타임라인을 앱 설치 없이 토스에서 바로 열 수 있어요.", "토스에서 열기 ↗", "https://minion.toss.im/XYvjpUB2")
+            new AboutPlatformCard("05", "Windows 앱", "기기에 기록을 보관해 오프라인에서도 볼 수 있는 Windows 네이티브 앱이에요. Windows 11 위젯이나 Ctrl+Shift+O로 기록을 시작하고, 기록 연결 코드로 기존 영상·책 타임라인도 이어가요.", "Microsoft Store에서 받기 ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
+            new AboutPlatformCard(
+                "06",
+                "ChatGPT용 ottline",
+                "ChatGPT에서 ottline을 열고, ottline 승인 화면에 기록 연결 코드를 입력하면 내 타임라인을 바탕으로 다음 볼 작품이나 읽을 책을 물어볼 수 있어요. 읽기 전용이며 메모·장소·상황은 직접 동의한 경우에만 공유돼요.",
+                "ChatGPT에서 열기 ↗",
+                "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec",
+                SecondaryLinkLabel: "AI 연결 안내 ↗",
+                SecondaryUrl: "https://ottline.app/ai/connect"
+            )
         },
         CompanionToolsTitle: "보조 도구",
         ExtensionTitle: "데스크톱 브라우저 확장",
         ExtensionDescription: "지원하는 OTT 페이지에서 작품 제목을 가져와 기록 창을 열어요. Windows 앱이 있으면 작품을 앱으로 넘겨 바로 기록할 수 있어요.",
         ExtensionLinks: new[]
         {
-            new AboutLinkItem("Chrome Web Store ↗", "https://chromewebstore.google.com/detail/ottline-helper/pbbkgfcmkpfmefngkhmlggckjjlljkhf"),
-            new AboutLinkItem("Edge Add-ons ↗", "https://microsoftedge.microsoft.com/addons/detail/ottline-helper/eodpkekdfhnmhlnjfjmkpddmlddfnhll"),
-            new AboutLinkItem("Whale Store ↗", "https://store.whale.naver.com/detail/cjkdbefdhkcgpmnjhnhghlbgdhfkbgcd")
+            new AboutLinkItem("Chrome Web Store ↗", "https://chromewebstore.google.com/detail/achangjgnpbideilpolbohbkmmkmojpo?hl=ko"),
+            new AboutLinkItem("Edge Add-ons ↗", "https://microsoftedge.microsoft.com/addons/detail/egghbkekjopgknhggoeiekgdooofihbo?hl=ko"),
+            new AboutLinkItem("Whale Store ↗", "https://store.whale.naver.com/detail/fdifiinpckjcafdndikchfhmkejhdfhc")
         },
         HowToUseTitle: "어떻게 사용하나요?",
         Steps: new[]
@@ -499,9 +513,9 @@ public static class InfoPagesContent
 
     private static AboutPageContent BuildEnglishAbout() => new(
         Title: "Movie, series, and book timelines without sign-up",
-        Description: "ottline helps you keep OTT watch history from services like Netflix, TVING, and Disney+, along with films, series, and books, on your own timeline. Start without signing up and continue across the web, Android, iPhone, iPad, macOS, Windows, and Toss in-app.",
+        Description: "ottline is a free, private-first personal timeline for OTT watch history, movies, TV series, and books—with no mandatory sign-up or star-rating pressure. Start on the web, continue across the installable PWA, iPhone, iPad, macOS, Android, and Windows apps, and connect ottline in ChatGPT for recommendations from your timeline.",
         PairingTitle: "Once you start recording, your timeline keeps going.",
-        PairingDescription: "Find your record connection code in My space on a device that has your records. Enter it in My space on another device or the web to continue the same timeline.",
+        PairingDescription: "Find your record connection code in My space on a device that has your records. Enter it in My space on iPhone, iPad, Mac, Android, Windows, or the web to continue the same timeline.",
         PlatformsTitle: "One timeline across your devices",
         PlatformsDescription: "Choose the app that fits your device and use your record connection code to continue the same timeline.",
         Platforms: new[]
@@ -510,17 +524,25 @@ public static class InfoPagesContent
             new AboutPlatformCard("02", "Android app", "Install from Google Play to reach the record window from your home screen, widget, or watch reminder settings.", "Get it on Google Play ↗", "https://play.google.com/store/apps/details?id=app.ottline"),
             new AboutPlatformCard("03", "iPhone & iPad app", "Install from the App Store and continue the same records and timeline on iPhone and iPad. Requires iOS or iPadOS 16 or later.", "Get it on the App Store ↗", "https://apps.apple.com/app/id6780318110"),
             new AboutPlatformCard("04", "macOS app", "Record and revisit movies, shows, and books on your Mac. Use your record connection code to continue the same timeline. Requires macOS 14 or later.", "Get it on the Mac App Store ↗", "https://apps.apple.com/app/id6780318110?platform=mac"),
-            new AboutPlatformCard("05", "Windows app", "The native Windows app keeps your records on your device for offline viewing. Use Windows 11 widgets or Ctrl+Shift+O to start a record, and connect existing history with your code.", "Get it from Microsoft Store ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
-            new AboutPlatformCard("06", "Toss in-app", "Open your OTT timeline directly inside Toss without installing another app.", "Open in Toss ↗", "https://minion.toss.im/XYvjpUB2")
+            new AboutPlatformCard("05", "Windows app", "The native Windows app keeps your records on your device for offline viewing. Use Windows 11 widgets or Ctrl+Shift+O to start a record, and continue your existing video and book timeline with your record connection code.", "Get it from Microsoft Store ↗", "https://apps.microsoft.com/detail/9NSVNZGDMGF5", IsCurrentPlatform: true),
+            new AboutPlatformCard(
+                "06",
+                "ottline for ChatGPT",
+                "Open ottline in ChatGPT and enter your record connection code on the ottline approval page to ask what to watch or read next from your timeline. Access is read-only. Notes, places, and occasions are shared only if you opt in.",
+                "Open in ChatGPT ↗",
+                "https://chatgpt.com/plugins/plugin_asdk_app_69e47fae02948191b2d0187c2d7939ec",
+                SecondaryLinkLabel: "AI connection guide ↗",
+                SecondaryUrl: "https://ottline.app/en/ai/connect"
+            )
         },
         CompanionToolsTitle: "Companion tools",
         ExtensionTitle: "Desktop browser extension",
         ExtensionDescription: "Bring a title from a supported streaming page into the record window. If you have the Windows app, you can send the title straight there to record it.",
         ExtensionLinks: new[]
         {
-            new AboutLinkItem("Chrome Web Store ↗", "https://chromewebstore.google.com/detail/ottline-helper/pbbkgfcmkpfmefngkhmlggckjjlljkhf"),
-            new AboutLinkItem("Edge Add-ons ↗", "https://microsoftedge.microsoft.com/addons/detail/ottline-helper/eodpkekdfhnmhlnjfjmkpddmlddfnhll"),
-            new AboutLinkItem("Whale Store ↗", "https://store.whale.naver.com/detail/cjkdbefdhkcgpmnjhnhghlbgdhfkbgcd")
+            new AboutLinkItem("Chrome Web Store ↗", "https://chromewebstore.google.com/detail/achangjgnpbideilpolbohbkmmkmojpo?hl=en"),
+            new AboutLinkItem("Edge Add-ons ↗", "https://microsoftedge.microsoft.com/addons/detail/egghbkekjopgknhggoeiekgdooofihbo?hl=en"),
+            new AboutLinkItem("Whale Store ↗", "https://store.whale.naver.com/detail/fdifiinpckjcafdndikchfhmkejhdfhc")
         },
         HowToUseTitle: "How it works",
         Steps: new[]
@@ -555,11 +577,11 @@ public static class InfoPagesContent
         {
             new FaqEntry(
                 "Q. 가입 없이 기록은 어떻게 보관되나요?",
-                "ottline은 로컬 퍼스트(Local-first) 방식으로 기록을 먼저 기기 내부 저장소에 보관해요. 가입하지 않아도 같은 기기에서 기록을 이어볼 수 있어요. 다른 기기로 옮기려면 기록을 동기화한 뒤 ‘기록 연결 코드’를 보관해 주세요."
+                "기록은 현재 기기에 먼저 저장해요. 가입 없이 같은 기기에서 기록을 이어볼 수 있고, 인터넷에 연결되면 서버와 동기화돼요. 기기를 바꾸기 전에는 동기화를 마친 뒤 내 공간의 기록 연결 코드를 복구 카드로 저장해 두세요."
             ),
             new FaqEntry(
                 "Q. 기기를 변경해도 기록을 볼 수 있나요?",
-                "네. 기록이 남아 있는 기기의 내 공간에서 ‘기록 연결 코드’를 확인한 뒤, 새 기기에 입력해 주세요. 여러 기기의 기록을 같은 타임라인으로 이어볼 수 있어요."
+                "네. 기록이 남아 있는 기기의 내 공간이나 저장해 둔 복구 카드에서 기록 연결 코드를 확인해 새 기기에 입력하면 같은 타임라인을 이어볼 수 있어요. 같은 기기에 Windows 앱을 다시 설치했다면 기기에 남은 연결 정보가 확인될 때 동기화된 기록이 자동으로 복구돼요."
             ),
             new FaqEntry(
                 "Q. 기기를 연결하면 기록은 어떻게 합쳐지나요?",
@@ -567,15 +589,23 @@ public static class InfoPagesContent
             ),
             new FaqEntry(
                 "Q. 기록을 삭제하고 싶으면 어떻게 하나요?",
-                "개별 기록 삭제는 제공하지 않지만, ‘내 공간 > 서버 데이터 전체 삭제’로 계정에 연결된 서버 기록을 한 번에 삭제할 수 있어요. 현재 기기만 비우고 싶다면 ‘내 공간 > 로컬 데이터 초기화’를 사용해 주세요."
+                "개별 기록을 정정하려면 작품 상세에서 수정해 주세요. 이전 내용은 지난 기록에 남아요. 개별 기록 삭제는 제공하지 않아요. 내 공간 > 기록과 연결 데이터 관리에서 로컬 데이터 초기화로 현재 기기를 비우거나, 서버 데이터 전체 삭제로 서버에 저장된 계정 데이터를 삭제할 수 있어요."
             ),
             new FaqEntry(
                 "Q. 내 기록을 파일로 내려받을 수 있나요?",
-                "네. ‘내 공간 > 내 기록 내보내기’나 타임라인에서 CSV 파일로 내려받아 엑셀 같은 스프레드시트 앱으로 정리할 수 있어요."
+                "네. 타임라인이나 내 공간 > 내 기록 내보내기에서 CSV 파일로 내려받아 엑셀이나 다른 스프레드시트 앱에서 열 수 있어요. CSV에는 숫자형 평점과 느낌 열이 함께 들어 있어요."
             ),
             new FaqEntry(
                 "Q. 서비스 이용료가 있나요?",
                 "모든 기능을 무료로 사용할 수 있어요. 편하게 기록을 남겨보세요."
+            ),
+            new FaqEntry(
+                "Q. 남긴 기록과 메모는 다른 사람에게 공개되나요?",
+                "아니요. 모든 기록과 메모는 기본 비공개로 내 타임라인에만 보관돼요. 별점 대신 세 가지 느낌(영상은 최고예요·볼만해요·아쉬워요, 책은 인생책·무난해요·아쉬워요)과 메모를 부담 없이 남길 수 있어요. 직접 함께 나누기로 공개하거나 만든 공유 카드 이미지를 직접 외부에 보낼 때만 해당 내용이 공유돼요. 공유 카드 이미지를 기기에 저장하는 것만으로는 다른 사람에게 전송되지 않아요."
+            ),
+            new FaqEntry(
+                "Q. AI에 내 기록을 연결해 다음 볼 작품이나 읽을 책을 추천받을 수 있나요?",
+                "네. 웹 내 공간에서 연결 없이 추천 질문을 복사하거나, ChatGPT용 ottline과 원격 MCP 주소(https://ottline.app/mcp)로 내 타임라인을 읽기 전용으로 연결할 수 있어요. 다른 기기의 기록을 연결할 때는 내 공간이나 저장해 둔 복구 카드에서 확인한 기록 연결 코드를 ottline 승인 화면에 입력해요. 메모·장소·상황은 기본 제외되며 직접 선택했을 때만 포함돼요. 연결된 AI는 내 공간 > 연결된 기기에서 언제든 해제할 수 있어요."
             )
         },
         GuideTitle: "조금 더 자세한 기록 방법이 궁금한가요?",
@@ -585,16 +615,16 @@ public static class InfoPagesContent
 
     private static FaqPageContent BuildEnglishFaq() => new(
         Title: "FAQ",
-        Description: "Find answers about data storage and sign-up free usage of ottline.",
+        Description: "See how ottline keeps your records and works across devices without sign-up.",
         Items: new[]
         {
             new FaqEntry(
                 "Q. How are records kept without signing up?",
-                "ottline uses Local-first storage. Your records are kept in your device’s local storage first, so you can return to them without signing up. To move to another device, let your records sync and keep your record connection code."
+                "Records save to your device first. You can return to them on the same device without signing up, and they sync when you go online. Before switching devices, let your records sync and save the record connection code from My space on a recovery card."
             ),
             new FaqEntry(
                 "Q. Can I see my records on a different device?",
-                "Yes! Find your record connection code in My space on a device that has your records, then enter it on the new device. Records from your devices can share the same timeline."
+                "Yes. Find your record connection code in My space on a device that has your records or on your saved recovery card, then enter it on your new device to continue the same timeline. If you reinstall the Windows app on the same PC and its saved connection can be verified, your synced records are restored automatically."
             ),
             new FaqEntry(
                 "Q. How are records merged when I connect a device?",
@@ -602,15 +632,23 @@ public static class InfoPagesContent
             ),
             new FaqEntry(
                 "Q. How do I delete records?",
-                "Individual record deletion is not supported, but you can remove synced account data at once in My space > Delete all server data. If you only want to clear the current device, use My space > Reset local data."
+                "To correct a record, edit it from title details. Earlier versions stay in its edit history. To clear records, go to My space > Manage records and connection data. Reset local data clears this device. Delete all server data removes the account data stored on the server. Individual record deletion is unavailable."
             ),
             new FaqEntry(
                 "Q. Can I download my records?",
-                "Yes. You can download a CSV file in My space > Export my records or Timeline and organize it in Excel or another spreadsheet app."
+                "Yes. Download a CSV from your timeline or from My space > Export my records and open it in Excel or another spreadsheet app. The CSV includes both numeric Rating and Feeling columns."
             ),
             new FaqEntry(
                 "Q. Is there a usage fee?",
                 "All features are free. Keep your records at your own pace."
+            ),
+            new FaqEntry(
+                "Q. Are my records and notes visible to other people?",
+                "No. Every record and note stays private by default on your personal timeline. Instead of star ratings, you can optionally choose one of three feelings (Excellent, Worth watching, or Disappointing for video; Life-changing, Not bad, or Disappointing for books) and leave a note at your own pace. Nothing is shared unless you publish with Share in Together or send a share card image yourself. Saving a share card image to your device alone doesn’t send it to anyone."
+            ),
+            new FaqEntry(
+                "Q. Can I use my timeline with AI to get movie, series, or book recommendations?",
+                "Yes. You can copy a recommendation prompt in My space on the web without connecting, or connect your timeline in read-only mode through ottline for ChatGPT and the remote MCP URL (https://ottline.app/mcp). To link records from another device, enter the record connection code from My space or your saved recovery card on the ottline approval page. Notes, places, and occasions stay off by default and are included only if you opt in. You can disconnect any AI connection anytime under My space > Connected devices."
             )
         },
         GuideTitle: "Looking for a little more detail?",
