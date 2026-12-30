@@ -21,6 +21,17 @@ spec:
           image: yny.ocir.io/axvqyylkrvmi/ott-web:e58425563a577c584f3a9cd4d1c739889f469ced
           ports:
             - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /.well-known/ottline-version
+              port: 3000
+            periodSeconds: 3
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 3
           env:
             - name: APP_VERSION
               value: "e584255"
